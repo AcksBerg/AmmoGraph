@@ -19,14 +19,16 @@ public sealed record AmmoComparison(double Delta, string Arrow, string Tone, boo
         if (!before.HasValue || !after.HasValue) return null;
         var delta = after.Value - before.Value;
         var direction = Math.Sign(delta);
-        // Mass, velocity, projectile count, sound and ballistic coefficients depend on the intended use.
-        var betterDirection = key switch
-        {
-            "Damage" or "PenetrationPower" or "ArmorDamage" or "AmmoAccr" or "HeavyBleedingDelta" or "LightBleedingDelta" => 1,
-            "AmmoRec" or "MisfireChance" or "MalfMisfireChance" or "MalfFeedChance" or "DurabilityBurnModificator" or "HeatFactor" or "RicochetChance" => -1,
-            _ => 0
-        };
+        var betterDirection = BetterDirection(key);
         return new(delta, direction > 0 ? "↑" : direction < 0 ? "↓" : "=",
             direction == 0 || betterDirection == 0 ? "neutral" : direction == betterDirection ? "better" : "worse");
     }
+
+    // Mass, velocity, projectile count, sound and ballistic coefficients depend on the intended use.
+    public static int BetterDirection(string key) => key switch
+    {
+        "Damage" or "PenetrationPower" or "ArmorDamage" or "AmmoAccr" or "HeavyBleedingDelta" or "LightBleedingDelta" => 1,
+        "AmmoRec" or "MisfireChance" or "MalfMisfireChance" or "MalfFeedChance" or "DurabilityBurnModificator" or "HeatFactor" or "RicochetChance" => -1,
+        _ => 0
+    };
 }

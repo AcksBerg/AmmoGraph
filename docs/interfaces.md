@@ -24,7 +24,7 @@ flowchart LR
 
 The configuration flow represents read access by the mod. Personal changes in the browser pass through page state into cookies.
 
-The simulator adds `SimulationCatalog`, captured in the same startup hook from templates, presets and globals. `SimulatorDraft` contains caliber, `MagazineRecipe`, armor ID, slot choices, zone and seed. `SimulationRequest` supplies that draft and a run count to the server-side `BallisticsEngine`; `SimulationResult` contains per-shot means, component durability and an example trace. There is no simulation REST API or client bridge. Optional `simulationMode` and `simulator` preferences keep older cookies compatible. See [the simulator guide](simulation.md).
+The simulator adds `SimulationCatalog`, captured in the same startup hook from templates, presets and globals. `SimulatorDraft` contains caliber, `MagazineRecipe`, armor ID, slot choices, zone and seed. `SimulationRequest` supplies that draft and a run count to the server-side `BallisticsEngine`; `SimulationResult` contains per-shot means, component durability and an example trace. The simulator runs through the Blazor page. The client reference endpoint exports catalog data for display and comparison. Optional `simulationMode` and `simulator` preferences keep older cookies compatible. See [the simulator guide](simulation.md).
 
 `SimulatorWorkspace` shares magazine capacity, equipment, and `SimulatorDraft.PelletHitPercent` across calibers while retaining separate ammunition patterns. Capacity ranges from 1–100. The pellet percentage ranges from 0–100 and defaults to 100 in older preferences. `ShotStatistics.MeanPelletHits` reports the sampled mean; `ExampleShot.PelletHits` reports the example's actual count. Only hitting projectiles are processed by the damage and armor calculations, with a minimum of one hit per cartridge.
 
@@ -194,6 +194,12 @@ This object maps caliber keys to display names. The `Caliber` prefix is optional
 | `nameContains` | Substrings matched case-insensitively against internal or English names. |
 
 A valid file replaces the built-in exclusion rules entirely. Missing fields are treated as empty lists; `{}` means no default exclusions. `null`, empty list entries, or invalid ammunition IDs cause a fallback to defaults. Exclusions affect visibility but do not remove templates from the snapshot.
+
+## Client reference endpoint
+
+`GET /ammograph/client/v1/reference?locale=de` serves the prepared ammunition and armor reference catalog used by AmmoGraph. The endpoint requires a registered SPT session. It exports localized names, graph and comparison metrics, Shots to Kill outcomes, armor and carrier reference data, and server defaults. The v1 interface was verified on SPT 4.1.6.
+
+An unsupported locale falls back to English. Responses include a locale-specific `ETag` and return `304` for a matching `If-None-Match` header. The catalog returns `503` during startup and `426` for an unsupported interface major. The dataset is read-only and contains catalog data only. See the [projection](../ClientApi/ReferenceDataset.cs) and [HTTP listener](../ClientApi/ReferenceHttpListener.cs) for the response schema and request handling.
 
 ## 8. Personal preferences and cookies
 

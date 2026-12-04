@@ -191,6 +191,7 @@ using (var usability = System.Text.Json.JsonDocument.Parse(usabilityStream))
     }
 }
 SimulationChecks.Run();
+ReferenceInterfaceChecks.Run(Check);
 Console.WriteLine("All core checks passed.");
 
 static class TestValues
