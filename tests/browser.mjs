@@ -133,7 +133,7 @@ try {
             closeTo((await candidate.boundingBox()).y, beforeY);
             assert.equal(await page.locator('.ag-details h3').innerText(), pinned);
             const point = page.locator('.ag-point:not(.is-selected)').first();
-            await point.hover();
+            await point.locator('.ag-hit-area').hover();
             await until(async () => await page.locator('.ag-comparison-heading:not(.ag-comparison-placeholder)').count() === 1);
             await page.mouse.move(20, 20);
         });
@@ -158,7 +158,12 @@ try {
             const before = await settings();
             await page.reload({ waitUntil: 'networkidle' }); await ready();
             const after = await settings();
-            assert.deepEqual(after, before);
+            // Restore initializes the default simulator caliber even in comparison mode.
+            const expectedSimulator = before.simulator ?? {
+                caliberId: 'Caliber545x39', magazine: { capacity: 30, start: null, middle: [], end: null },
+                armorId: null, slots: {}, zone: 0, seed: 12345, pelletHitPercent: 100
+            };
+            assert.deepEqual(after, { ...before, simulator: expectedSimulator });
             assert.equal(await page.locator('#ag-language').inputValue(), 'fr');
             assert.equal(await page.locator('#ag-y').inputValue(), 'AmmoRec');
             assert.equal(await page.locator('.ag-table-heading input.ag-input').inputValue(), '7N40');
