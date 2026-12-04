@@ -1,4 +1,4 @@
-﻿# SPT Ammo Graph
+# SPT Ammo Graph
 
 AmmoGraph is a server mod for **SPT 4.1.4 and later / .NET 10**. It displays the ammunition loaded by your SPT installation at `/AmmoGraph`, including changes made by other mods that finish before AmmoGraph captures the data during startup. It has been tested in both clean and modded SPT installations.
 
