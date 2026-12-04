@@ -1,0 +1,234 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Text;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
+
+namespace AmmoGraph.Client
+{
+    public enum StorageStatus { Ready, Saved, Recovered, Invalid, Incompatible, WriteFailed, CapacityExceeded }
+
+    public sealed class WorkspaceLoad
+    {
+        public StorageStatus Status { get; }
+        public LocalWorkspace Workspace { get; }
+
+        internal WorkspaceLoad(StorageStatus status, LocalWorkspace workspace = null)
+        {
+            Status = status;
+            Workspace = workspace;
+        }
+    }
+
+    public sealed class WorkspaceStore
+    {
+        public const int LimitBytes = 32 * 1024 * 1024;
+        public const int MaximumPresets = 128;
+        public const int MaximumResults = 64;
+        readonly string filePath;
+        readonly object gate = new object();
+
+        public WorkspaceStore(string directory)
+        {
+            filePath = Path.Combine(directory, "workspace.json");
+        }
+
+        public WorkspaceLoad Load()
+        {
+            lock (gate)
+                return Read();
+        }
+
+        WorkspaceLoad Read()
+        {
+            if (!File.Exists(filePath) && !File.Exists(BackupPath))
+                return new WorkspaceLoad(StorageStatus.Ready, new LocalWorkspace());
+            try
+            {
+                return new WorkspaceLoad(StorageStatus.Ready, ReadFile(filePath));
+            }
+            catch (FutureSchema)
+            {
+                return new WorkspaceLoad(StorageStatus.Incompatible);
+            }
+            catch (Exception error) when (IsReadError(error))
+            {
+                try { return new WorkspaceLoad(StorageStatus.Recovered, ReadFile(BackupPath)); }
+                catch (FutureSchema) { return new WorkspaceLoad(StorageStatus.Incompatible); }
+                catch (Exception backupError) when (IsReadError(backupError))
+                {
+                    return new WorkspaceLoad(StorageStatus.Invalid);
+                }
+            }
+        }
+
+        string BackupPath => filePath + ".backup";
+
+        public StorageStatus Save(LocalWorkspace workspace)
+        {
+            lock (gate)
+            {
+                string temporary = filePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+                try
+                {
+                    if (workspace?.Presets?.Count > MaximumPresets || workspace?.Results?.Count > MaximumResults)
+                        return StorageStatus.CapacityExceeded;
+                    Validate(workspace);
+                    var current = Read();
+                    if (current.Status == StorageStatus.Invalid || current.Status == StorageStatus.Incompatible)
+                        return current.Status;
+                    var bytes = Encoding.UTF8.GetBytes(ClientJson.Write(workspace));
+                    if (bytes.Length > LimitBytes)
+                        return StorageStatus.CapacityExceeded;
+
+                    Directory.CreateDirectory(Path.GetDirectoryName(filePath));
+                    using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                    {
+                        stream.Write(bytes, 0, bytes.Length);
+                        stream.Flush(true);
+                    }
+                    if (File.Exists(filePath))
+                    {
+                        string backup = current.Status == StorageStatus.Recovered
+                            ? filePath + ".damaged-" + Guid.NewGuid().ToString("N")
+                            : BackupPath;
+                        File.Replace(temporary, filePath, backup);
+                    }
+                    else
+                    {
+                        File.Move(temporary, filePath);
+                    }
+                    return StorageStatus.Saved;
+                }
+                catch (Exception error) when (IsReadError(error) || error is NotSupportedException)
+                {
+                    return StorageStatus.WriteFailed;
+                }
+                finally
+                {
+                    try { File.Delete(temporary); }
+                    catch (IOException) { }
+                    catch (UnauthorizedAccessException) { }
+                }
+            }
+        }
+
+        static LocalWorkspace ReadFile(string path)
+        {
+            using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                if (stream.Length > LimitBytes)
+                    throw new InvalidDataException("Workspace exceeds its storage limit");
+                using (var input = new StreamReader(stream, Encoding.UTF8))
+                using (var json = new JsonTextReader(input) { MaxDepth = 64, DateParseHandling = DateParseHandling.None })
+                {
+                    var document = JObject.Load(json, new JsonLoadSettings { DuplicatePropertyNameHandling = DuplicatePropertyNameHandling.Error });
+                    if (json.Read())
+                        throw new InvalidDataException("Trailing JSON in workspace");
+                    Migrate(document);
+                    var workspace = document.ToObject<LocalWorkspace>(ClientJson.Create());
+                    Validate(workspace);
+                    return workspace;
+                }
+            }
+        }
+
+        static void Migrate(JObject document)
+        {
+            var token = document.GetValue("schemaVersion", StringComparison.OrdinalIgnoreCase);
+            if (token?.Type == JTokenType.Integer && token.Value<long>() > LocalWorkspace.CurrentSchema)
+                throw new FutureSchema();
+            if (token == null || token.Type == JTokenType.Integer && token.Value<int>() == 0)
+            {
+                // Prototype v0 stored the same named fields with an optional version.
+                if (document.GetValue("graph", StringComparison.OrdinalIgnoreCase) == null)
+                    throw new InvalidDataException("Legacy workspace requires graph settings");
+                if (token != null)
+                    ((JProperty)token.Parent).Remove();
+                document["SchemaVersion"] = LocalWorkspace.CurrentSchema;
+                return;
+            }
+            if (token.Type != JTokenType.Integer || token.Value<long>() != LocalWorkspace.CurrentSchema)
+                throw new InvalidDataException("Invalid workspace schema");
+            if (new[] { "Graph", "Presets", "Results", "ComparisonResults" }
+                .Any(key => document.GetValue(key, StringComparison.OrdinalIgnoreCase) == null))
+                throw new InvalidDataException("Incomplete workspace");
+        }
+
+        static void Validate(LocalWorkspace data)
+        {
+            if (data == null || data.SchemaVersion != LocalWorkspace.CurrentSchema || !ValidGraph(data.Graph) ||
+                !ValidRequest(data.Draft) || data.Presets == null || data.Results == null || data.ComparisonResults == null ||
+                data.Presets.Count > MaximumPresets || data.Results.Count > MaximumResults ||
+                data.Presets.Any(preset => preset == null || !ValidLabel(preset.Id) || !ValidLabel(preset.Name) ||
+                    preset.Request == null || !ValidRequest(preset.Request)) ||
+                data.Presets.Select(preset => preset.Id).Distinct().Count() != data.Presets.Count ||
+                data.Results.Any(result => result == null || !ValidLabel(result.Id) || !IsCompleted(result.Result)) ||
+                data.Results.Select(result => result.Id).Distinct().Count() != data.Results.Count ||
+                !ValidList(data.ComparisonResults))
+                throw new InvalidDataException("Invalid AmmoGraph workspace");
+        }
+
+        static bool ValidGraph(GraphPreferences graph) => graph?.Viewport != null &&
+            Finite(graph.Viewport.Scale) && graph.Viewport.Scale > 0 && Finite(graph.Viewport.X) && Finite(graph.Viewport.Y) &&
+            graph.TableHeight > 0 && graph.TableWidth > 0 && ValidLabel(graph.XAxis) && ValidLabel(graph.YAxis) && ValidLabel(graph.SortKey) &&
+            graph.PersonalCaliberNames != null && graph.PersonalCaliberNames.Count <= 4096 &&
+            graph.PersonalCaliberNames.All(entry => ValidLabel(entry.Key) && ValidLabel(entry.Value)) &&
+            new[] { graph.Calibers, graph.AxisAttributes, graph.YAxisAttributes, graph.TooltipAttributes, graph.DetailAttributes, graph.Columns,
+                graph.ExcludedCalibers, graph.ExcludedTemplates, graph.IncludedDefaultCalibers, graph.IncludedDefaultTemplates }.All(ValidList);
+
+        static bool ValidList(string[] values) => values != null && values.Length <= 8192 && values.All(ValidLabel);
+        static bool ValidLabel(string text) => !string.IsNullOrWhiteSpace(text) && text.Length <= 256;
+        static bool Finite(double value) => !double.IsNaN(value) && !double.IsInfinity(value);
+
+        static bool ValidRequest(SimulationRequest request) =>
+            request == null || (request.FiringOrder.All(ValidLabel) && (request.HitZone == null || ValidLabel(request.HitZone)) &&
+                Finite(request.PelletHitPercent) && request.PelletHitPercent >= 0 && request.PelletHitPercent <= 100 &&
+                Enum.IsDefined(typeof(ImpactApproach), request.Approach) &&
+                (request.MagazineTemplate == null || ValidLabel(request.MagazineTemplate)) &&
+                (!request.ImportedMagazineCapacity.HasValue || request.ImportedMagazineCapacity > 0) &&
+                ValidPattern(request.EditorPattern) && request.Equipment.All(ValidEquipment));
+
+        static bool ValidPattern(MagazinePattern pattern) => pattern == null ||
+            pattern.Loaded >= 0 && pattern.Loaded <= EditorDraft.MaximumGeneratedRounds &&
+            pattern.Start.Concat(pattern.Middle).Concat(pattern.End).All(group =>
+                group != null && ValidLabel(group.Template) && group.Count > 0 && group.Count <= EditorDraft.MaximumGeneratedRounds);
+
+        static bool ValidEquipment(EquipmentSpec item) => item != null && ValidLabel(item.Slot) && ValidLabel(item.Template) &&
+            new[] { item.Durability, item.MaxDurability, item.OriginalMaxDurability }.All(value => !value.HasValue || Finite(value.Value)) &&
+            (item.RepairBuff == null || ValidLabel(item.RepairBuff.Rarity) && Finite(item.RepairBuff.DamageMultiplier) &&
+                Finite(item.RepairBuff.ThresholdDurability)) && item.Children.All(ValidEquipment);
+
+        internal static bool IsCompleted(SimulationResult result)
+        {
+            if (result?.Status != SimulationStatus.Completed || result.Request == null || !ValidLabel(result.Request.HitZone) ||
+                !ValidRequest(result.Request) || !ValidLabel(result.Adapter) || string.IsNullOrWhiteSpace(result.LoadedDataProvenance) ||
+                !ValidLabel(result.ReferencePose) || result.Runs.Count != SimulationRequest.MagazineRuns)
+                return false;
+            for (int index = 0; index < result.Runs.Count; index++)
+            {
+                var run = result.Runs[index];
+                if (run?.Status != SimulationStatus.Completed || run.Index != index + 1 ||
+                    run.Cartridges.Count == 0 || run.Cartridges.Count > result.Request.FiringOrder.Count)
+                    return false;
+                for (int shot = 0; shot < run.Cartridges.Count; shot++)
+                {
+                    var observed = run.Cartridges[shot];
+                    if (observed == null || observed.Index != shot + 1 || observed.Template != result.Request.FiringOrder[shot] ||
+                        !Finite(observed.HealthBefore) || !Finite(observed.HealthAfter) || !observed.Alive && shot != run.Cartridges.Count - 1)
+                        return false;
+                }
+                if (!run.DeathShot.HasValue && run.Cartridges.Count != result.Request.FiringOrder.Count)
+                    return false;
+            }
+            return true;
+        }
+
+        static bool IsReadError(Exception error) => error is IOException || error is UnauthorizedAccessException ||
+            error is JsonException || error is FormatException || error is OverflowException || error is ArgumentException ||
+            error is InvalidOperationException || error is NullReferenceException;
+
+        sealed class FutureSchema : Exception { }
+    }
+}

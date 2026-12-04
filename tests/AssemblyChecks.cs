@@ -1,0 +1,161 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Mono.Cecil;
+
+internal static class AssemblyChecks
+{
+    static int checks;
+
+    static int Main(string[] args)
+    {
+        if (args.Length != 2)
+        {
+            Console.Error.WriteLine("Expected EFT Assembly-CSharp.dll and AmmoGraph.Client.dll");
+            return 2;
+        }
+        try
+        {
+            using (var game = ModuleDefinition.ReadModule(args[0]))
+            using (var addon = ModuleDefinition.ReadModule(args[1]))
+                Inspect(game, addon);
+            Console.WriteLine(checks + " assembly checks passed");
+            return 0;
+        }
+        catch (Exception error)
+        {
+            Console.Error.WriteLine(error.Message);
+            return 1;
+        }
+    }
+
+    static void Inspect(ModuleDefinition game, ModuleDefinition addon)
+    {
+        Require(game.Mvid == new Guid("cc2d80b0-6d5b-4cb1-a581-6d2cc901d4c7"), "Verified SPT module identity");
+        Require(game.GetType("EFT.IEftSession") != null, "Named SPT session type");
+        var shot = game.GetType("EFT.Ballistics.Shot");
+        var damage = game.GetType("EFT.Ballistics.DamageInfo");
+        var player = game.GetType("EFT.Player");
+        var armor = game.GetType("EFT.InventoryLogic.ArmorComponent");
+        var health = game.GetType("EFT.HealthSystem.ActiveHealthController");
+        var inventory = game.GetType("EFT.InventoryLogic.Inventory");
+
+        var status = One(player, "SetShotStatus", "BodyPartCollider", shot.FullName, "UnityEngine.Vector3", "UnityEngine.Vector3", "UnityEngine.Vector3");
+        var throughput = One(player, "ProceedDamageThroughArmor", damage.FullName + "&", "EBodyPartColliderType", "EArmorPlateCollider", "System.Boolean");
+        var applyDamage = One(health, "ApplyDamage", "EBodyPart", "System.Single", damage.FullName);
+        var armorDamage = armor.Methods.Single(method => method.Name == "ApplyDamage");
+        var durability = armor.Methods.Single(method => method.Name == "ApplyDurabilityDamage");
+        var nativeOrdering = inventory.Methods.Single(method => method.Name == "GetPutOnArmorsNonAlloc");
+        var templateFactory = One(game.GetType("EFT.ItemFactory"), "CreateItem", "System.String", "System.String", "UnparsedData");
+        var calculator = game.GetType("EFT.Ballistics.BallisticsCalculator");
+        var calculation = One(calculator, "GetAmmoPenetrationPower", "EFT.InventoryLogic.Ammo", "System.Int32", "EFT.GameRandoms.IRandom");
+
+        Calls(status, "GetPutOnArmorsNonAlloc", "ShotMatches", "Deflects", "SetPenetrationStatus");
+        Calls(throughput, "GetPutOnArmorsNonAlloc", "ShotMatches", "ApplyDamage", "get_BluntThroughput");
+        Calls(nativeOrdering, "Sort");
+        Calls(armorDamage, "ApplyDurabilityDamage", "RealResistance");
+        Calls(durability, "RaiseRefreshEvent");
+        Calls(applyDamage, "ChangeHealth", "DestroyBodyPart", "Kill", "GetOverDamage");
+        Calls(One(health, "DestroyBodyPart", "EBodyPart", "EFT.EDamageType"), "Invoke");
+        Calls(templateFactory, "TryGetValue");
+        Calls(calculation, "GetNormalDistributedRandomFloat");
+        Calls(One(shot, "FormTrajectory", "UnityEngine.Vector3", "UnityEngine.Vector3", "System.Single", "System.Single",
+            "System.Single", "EFT.Ballistics.TrajectoryCalculator&"), "get_Instance", "Withdraw", "Initialize");
+        Calls(One(calculator, "Create", "UnityEngine.GameObject", "System.Int32", "EFT.ShotDelegate", "System.Boolean"),
+            "get_DefaultHitBody", "AddComponent");
+        Calls(One(calculator, "CreateShot", "EFT.InventoryLogic.Ammo", "UnityEngine.Vector3", "UnityEngine.Vector3",
+            "System.Int32", "System.String", "EFT.InventoryLogic.Item", "System.Single", "System.Int32"), "get_DefaultHitBody", "Create");
+        Calls(One(calculator, "CreateMultiProjectileShot", "EFT.InventoryLogic.Ammo", "UnityEngine.Vector3", "UnityEngine.Vector3",
+            "System.Single", "System.Collections.Generic.List`1<EFT.Ballistics.Shot>", "System.String", "EFT.InventoryLogic.Item"),
+            "get_ProjectileCount", "GetRandomDirection", "CreateShot");
+        Calls(One(calculator, "ManualUpdate", "System.Single"), "UpdateShots");
+        Calls(One(calculator, "UpdateShots", "System.Single"), "Tick", "get_AreAllFragmentsFinished", "Release");
+        Calls(One(shot, "Release", shot.FullName), "ReturnShotToPool");
+        Calls(One(shot, "CreateFragments"), "IsTargetPenetrated", "IsBulletFragmented", "CreateBulletFragments", "CreateDeviatedFragment");
+        Calls(One(player, "SetupBodyPartCollider", "BodyPartCollider", "System.Boolean"), "SetUpPlayer", "set_layer");
+        Calls(One(game.GetType("PlayerBones"), "SetArmorPlateCollidersState", "EArmorPlateCollider"), "HasFlag", "SetActive");
+
+        var stack = game.GetType("EFT.InventoryLogic.StackSlot");
+        Calls(stack.Methods.Single(method => method.Name == "PopToNowhere"), "Last", "Remove", "SplitToNowhere");
+        var fire = addon.GetType("AmmoGraph.Client.NativeRun").Methods.Single(method => method.Name == "Fire");
+        Calls(fire, "GetAmmoPenetrationPower", "SetShotStatus", "ProcessArmor", "ApplyDamage");
+        Calls(addon.GetType("AmmoGraph.Client.DiagnosticTarget").Methods.Single(method => method.Name == "ProcessArmor"),
+            "ProceedDamageThroughArmor");
+        var calls = addon.GetTypes().SelectMany(type => type.Methods).Where(method => method.HasBody)
+            .SelectMany(References).ToArray();
+        Require(!calls.Any(call => call.Name == "RunNetworkTransaction" || call.Name == "TryRunNetworkTransaction"
+            || call.Name == "PopToNowhere"), "Addon IL contains no calls to the inventory transaction or magazine consumption entry points");
+        Require(!References(fire).Any(call => call.DeclaringType.FullName == shot.FullName &&
+            (call.Name == "Create" || call.Name == "Release" || call.Name == "Tick")), "Direct contact avoids trajectory and pool dependencies");
+        var magazine = addon.GetType("AmmoGraph.Client.FlightMagazine");
+        Calls(One(magazine, "BeginCartridge", "System.String"), "Create");
+        Calls(magazine.NestedTypes.SelectMany(type => type.Methods).Concat(magazine.Methods)
+            .Single(method => method.HasBody && References(method).Any(call => call.Name == "CreateMultiProjectileShot")),
+            "CreateShot", "CreateMultiProjectileShot");
+        Calls(One(magazine, "OnNativeImpact", shot.FullName), "ApplyHit");
+        var hooks = addon.GetType("AmmoGraph.Client.FlightHooks");
+        Calls(hooks.Methods.Single(method => method.Name == "Raycast"), "Raycast", "RaycastNonAlloc");
+        Calls(hooks.Methods.Single(method => method.Name == "Dispose"), "UnpatchSelf");
+        Require(!calls.Any(call => call.Name == "CreateGameWorld" || call.Name == "StartRaid" ||
+            (call.DeclaringType.FullName.Contains("Singleton`1<EFT.GameWorld>") && call.Name != "get_Instance" &&
+                call.Name != "get_Instantiated")), "Addon does not create, register or start a raid world");
+
+        var validation = addon.GetType("AmmoGraph.Client.SimulationValidation");
+        Calls(validation.Methods.Single(method => method.Name == "Validate"), "get_MaxCount", "CheckCompatibility");
+        var equipment = addon.GetType("AmmoGraph.Client.VirtualEquipmentBuilder");
+        Calls(equipment.Methods.Single(method => method.Name == "Install"), "CheckCompatibility", "Add", "AddWithoutRestrictions");
+        var catalog = addon.GetType("AmmoGraph.Client.NativeHitZoneCatalog");
+        Calls(catalog.Methods.Single(method => method.Name == "Resolve"), "Raycast");
+        var scheduler = addon.GetType("AmmoGraph.Client.NativeSimulation");
+        Calls(scheduler.Methods.Single(method => method.Name == "Step"), "Validate", "BeginCartridge", "Advance", "Snapshot");
+        var editor = addon.GetType("AmmoGraph.Client.SimulatorEditorView");
+        var editorData = addon.GetType("AmmoGraph.Client.NativeEditorData");
+        var preview = addon.GetType("AmmoGraph.Client.NativeProtectionPreview");
+        var art = addon.GetType("AmmoGraph.Client.GraphItemArt");
+        Calls(art.Methods.Single(method => method.Name == "Find"), "CreateDetached", "LoadItemIcon");
+        Calls(editorData.Methods.Single(method => method.Name == "MagazineIssue"), "get_MaxCount", "CheckCompatibility");
+        Calls(preview.Methods.Single(method => method.Name == "Inspect"), "CreateScene", "GetPhysicsScene",
+            "SetArmorPlateCollidersState", "Resolve", "Raycast", "UnloadSceneAsync");
+        var editorCalls = new[] { editor, editorData, preview, art }.SelectMany(Methods).Where(method => method.HasBody)
+            .SelectMany(References).ToArray();
+        Require(!editorCalls.Any(call =>
+            call.DeclaringType.Name == "ItemView" || call.DeclaringType.Name == "GridView" || call.DeclaringType.Name == "SlotView" ||
+            call.DeclaringType.Name == "ItemUiContext" || call.DeclaringType.Name == "InventoryController" ||
+            call.Name == "Fire" || call.Name == "CreateShot" || call.Name == "CreateMultiProjectileShot"),
+            "Editor and coverage preview call neither inventory presentation and transaction paths nor native projectile creation");
+        if (addon.GetType("AmmoGraph.Client.DiagnosticPlugin") == null)
+            Require(new[] { "DiagnosticPlugin", "TrajectoryDiagnostic", "DiagnosticFlightGeometry", "ProductionDiagnostic", "InfrastructureDiagnostic", "CharacterUiDiagnostic", "EditorUiDiagnostic" }
+                .All(name => addon.GetType("AmmoGraph.Client." + name) == null), "Integration build excludes diagnostic fixtures");
+    }
+
+    static IEnumerable<MethodDefinition> Methods(TypeDefinition type) =>
+        type.Methods.Concat(type.NestedTypes.SelectMany(Methods));
+
+    static MethodDefinition One(TypeDefinition type, string name, params string[] parameters)
+    {
+        var result = type.Methods.SingleOrDefault(method => method.Name == name &&
+            method.Parameters.Select(parameter => parameter.ParameterType.FullName).SequenceEqual(parameters));
+        Require(result != null, type.FullName + "." + name + " signature");
+        return result;
+    }
+
+    static IEnumerable<MethodReference> References(MethodDefinition method)
+    {
+        return method.Body.Instructions.Select(instruction => instruction.Operand).OfType<MethodReference>();
+    }
+
+    static void Calls(MethodDefinition method, params string[] names)
+    {
+        var references = References(method).Select(call => call.Name).ToArray();
+        foreach (string name in names)
+            Require(references.Contains(name), method.DeclaringType.Name + "." + method.Name + " calls " + name);
+    }
+
+    static void Require(bool expected, string message)
+    {
+        if (!expected)
+            throw new InvalidOperationException("FAIL " + message);
+        Console.WriteLine("PASS " + message);
+        checks++;
+    }
+}

@@ -1,0 +1,356 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Net.Http;
+using System.Threading;
+using System.Threading.Tasks;
+using AmmoGraph.Client;
+using Newtonsoft.Json;
+
+internal static class InfrastructureChecks
+{
+    const string Template = "aaaaaaaaaaaaaaaaaaaaaaaa";
+    const string Missing = "bbbbbbbbbbbbbbbbbbbbbbbb";
+    static int checks;
+
+    static void Main()
+    {
+        Reference().GetAwaiter().GetResult();
+        StateAndStorage();
+        EditorConfiguration();
+        Console.WriteLine(checks + " client infrastructure checks passed");
+    }
+
+    static async Task Reference()
+    {
+        var clock = DateTimeOffset.UtcNow;
+        string original = new string('a', 64), changed = new string('b', 64), german = new string('c', 64);
+        Graph();
+        var transport = new Transport();
+        var service = new ReferenceDatasetService(transport, () => clock);
+        transport.Responses.Enqueue(Ok("en", original));
+        var state = await service.Load("en", false, default);
+        Require(state.Status == ReferenceStatus.Ready && state.Catalog.FindCartridge(Template).VariantId == Template &&
+            state.Catalog.FindCartridge(Missing) == null, "validated DTOs resolve stable template identifiers");
+        var first = state.Catalog;
+        var cartridge = first.FindCartridge(Template);
+        Require(ReferenceCatalog.DifferingAmmoFields(cartridge, "test", 1, 59, 0, 0, 0).Count == 0 &&
+            ReferenceCatalog.DifferingAmmoFields(cartridge, "modded", 1, 60, 0, 0, 0).SequenceEqual(new[] { "Caliber", "Damage" }),
+            "effective client differences remain distinct from the intact reference record");
+        Require((await service.Load("en", false, default)).Catalog == first && transport.Calls == 1, "fresh conditional cache avoids repeated network requests");
+        clock += ReferenceDatasetService.RefreshInterval;
+        transport.Responses.Enqueue(new ReferenceResponse(304, Tag(original)));
+        Require((await service.Load("en", false, default)).Catalog == first && transport.LastTag == Tag(original),
+            "expired cache revalidates with its ETag");
+
+        transport.Responses.Enqueue(Ok("de", german));
+        var localized = await service.Load("ge", false, default);
+        Require(localized.Catalog.Data.Language == "de" && transport.LastLocale == "de" && transport.LastTag == null,
+            "game alias selects another validated locale cache");
+        Require(new ClientText("de", localized.Catalog)["Damage"] == "Schaden" &&
+            new ClientText("fr")["Native.Completed"] == "Native simulation completed.", "exported localization and local English fallback");
+
+        transport.Responses.Enqueue(Ok("en", changed));
+        Require((await service.Load("en", true, default)).Catalog.Data.Revision == changed, "new server revision replaces the locale");
+        foreach (var status in new[] { 404, 426, 503, 401 })
+        {
+            transport.Responses.Enqueue(new ReferenceResponse(status));
+            var outcome = await service.Load("en", true, default);
+            var expected = status == 404 ? ReferenceStatus.InterfaceMissing : status == 426 ? ReferenceStatus.Incompatible :
+                status == 503 ? ReferenceStatus.ServerStarting : ReferenceStatus.SessionUnavailable;
+            Require(outcome.Status == expected && outcome.Catalog == null, "HTTP " + status + " does not expose stale reference data");
+        }
+        transport.Responses.Enqueue(new ReferenceResponse(200, Tag(changed), "{"));
+        Require((await service.Load("en", false, default)).Status == ReferenceStatus.InvalidData, "invalid response invalidates earlier cached success");
+        transport.Responses.Enqueue(Ok("en", changed, major: 2));
+        Require((await service.Load("en", true, default)).Status == ReferenceStatus.Incompatible, "future major is recognized");
+        transport.Responses.Enqueue(Ok("en", changed, cappedAsNumber: true));
+        Require((await service.Load("en", true, default)).Status == ReferenceStatus.InvalidData, "numeric capped STK is rejected");
+        transport.Responses.Enqueue(new ReferenceResponse(200, Tag(original), Dataset("en", changed)));
+        Require((await service.Load("en", true, default)).Status == ReferenceStatus.InvalidData, "mismatched ETag and payload revision rejected");
+        transport.Responses.Enqueue(null);
+        Require((await service.Load("en", true, default)).Status == ReferenceStatus.TransportFailure, "temporary connection failure reported");
+    }
+
+    static void Graph()
+    {
+        var document = Newtonsoft.Json.Linq.JObject.Parse(Dataset("en", new string('a', 64)));
+        var rows = (Newtonsoft.Json.Linq.JArray)document["ammunition"];
+        var baseline = rows[0];
+        baseline["name"] = "9×18 baseline";
+        baseline["caliber"] = "9×18 test";
+        baseline["caliberId"] = "Caliber9x18";
+        var sample = baseline.DeepClone();
+        sample["templateId"] = sample["variantId"] = Missing;
+        sample["name"] = "Candidate";
+        sample["defaultExclusionReason"] = "Configured";
+        sample["values"]["Damage"] = 64;
+        sample["referenceShotsToKill"]["ShotsToKillClass1"]["state"] = "success";
+        sample["referenceShotsToKill"]["ShotsToKillClass1"]["shots"] = 100;
+        sample["referenceShotsToKill"]["ShotsToKillClass1"]["successfulRuns"] = 10;
+        rows.Add(sample);
+        ((Newtonsoft.Json.Linq.JObject)document["metrics"][0])["graphAxis"] = true;
+        var reference = new ReferenceCatalog(document.ToObject<ReferenceDataset>(ClientJson.Create()));
+        var catalog = new GraphCatalog(reference);
+        var preferences = new GraphPreferences { Calibers = new[] { "Caliber9x18" }, Search = "9x18" };
+        var localization = new ClientText("en", reference);
+        Require(catalog.Selector(preferences).Visible(localization, null).Single().VariantId == Template,
+            "graph remains searchable while original exclusions are enforced");
+        var hiddenAmmo = catalog.Selector(preferences).Navigate(Missing);
+        Require(hiddenAmmo.VariantId == Missing && preferences.Calibers.Length == 1 && preferences.SelectedVariant == Missing &&
+            preferences.Search == "" && catalog.Selector(preferences).Visible(localization, Missing).Length == 2 &&
+            catalog.Selector(preferences).Visible(localization, null).Length == 1,
+            "ID navigation selects the row and reveals an exclusion temporarily");
+        Require(catalog.Selector(preferences).Navigate("missing-id") == null && preferences.SelectedVariant == Missing,
+            "missing navigation template preserves current selection");
+        var included = catalog.Selector(preferences).Visible(localization, Missing);
+        var sorted = catalog.Selector(preferences).Sort(included, localization, "ShotsToKillClass1");
+        Require(sorted[0].VariantId == Missing && GraphCatalog.Value(sorted[0], "ShotsToKillClass1") == 100 &&
+            GraphCatalog.Value(sorted[1], "ShotsToKillClass1") == null &&
+            catalog.Display(sorted[1], "ShotsToKillClass1", preferences, localization) == "100+",
+            "successful 100 sorts before capped and capped has no numeric coordinate");
+        var delta = catalog.Compare(sorted[1], sorted[0], "ShotsToKillClass1");
+        var damage = catalog.Compare(sorted[1], sorted[0], "Damage");
+        Require(delta.Quality == 1 && !delta.Delta.HasValue && damage.Quality == 1 && damage.Delta == 5,
+            "STK and ordinary deltas use direction without inventing numeric caps");
+        preferences.Calibers = Array.Empty<string>();
+        preferences.CaliberSelectionInitialized = true;
+        catalog.Initialize(preferences);
+        Require(preferences.Calibers.Length == 0, "intentional clear remains clear on reference reload");
+        preferences.PersonalCaliberNames["9x18"] = "Personal";
+        Require(catalog.CaliberName(sorted[0], preferences, localization) == "Personal", "personal caliber names retain stable identifiers");
+        preferences.IncludedDefaultTemplates = new[] { Missing };
+        preferences.Calibers = new[] { "Caliber9x18" };
+        Require(catalog.Selector(preferences).Visible(localization, null).Length == 2, "default exclusions are reversible");
+    }
+
+    static void StateAndStorage()
+    {
+        var request = new SimulationRequest(new[] { Template }, Array.Empty<EquipmentSpec>(), "Eyes");
+        var another = new SimulationRequest(new[] { Missing }, Array.Empty<EquipmentSpec>(), "Eyes");
+        bool context = true;
+        var adapter = new Adapter(() => context);
+        var simulation = new SimulationApplicationService(() => adapter, () => context, id => id == Template);
+        var app = new ApplicationState(new LocalWorkspace(), simulation);
+        app.Navigate(new NavigationRequest(Template, request));
+        app.Graph.Search = "مقارنة";
+        Require(!simulation.Running && app.Graph.SelectedVariant == Template && app.TakeNavigation().Simulation == request,
+            "screen-independent navigation updates draft without starting native work");
+        Require(simulation.Start() && simulation.FinishedRuns == 0, "manual application start");
+        simulation.SetDraft(another);
+        simulation.Advance();
+        Require(simulation.FinishedRuns == 5 && simulation.Running && simulation.MostRecentResult == null,
+            "progress visible until cleanup publishes terminal result");
+        simulation.Advance();
+        var complete = simulation.MostRecentResult;
+        Require(complete?.Runs.Count == 10 && complete.Request == request && simulation.ResultOutdated, "execution snapshot survives draft edits");
+        Require(simulation.ValidateDraft() == "Native.MissingTemplate" && TemplateReferences.Missing(another, id => id == Template).Single() == Missing,
+            "missing loaded template detected without editing request");
+
+        simulation.SetDraft(request);
+        Require(simulation.Start(), "start a second execution");
+        simulation.Cancel();
+        simulation.Advance();
+        Require(simulation.LastAttempt.Status == SimulationStatus.Cancelled && simulation.MostRecentResult == complete &&
+            simulation.Draft == request, "cancellation leaves draft and completed observations intact");
+        Require(simulation.Start(), "start a context-loss execution");
+        context = false;
+        simulation.Advance();
+        Require(simulation.LastAttempt.Status == SimulationStatus.ContextLost && simulation.MostRecentResult == complete,
+            "native context-loss status is forwarded");
+        context = true;
+        adapter.Unsupported = true;
+        Require(!simulation.Start() && simulation.Issue == "Native.Unsupported", "unsupported adapter surfaced separately");
+
+        app.KeepResult("past", complete);
+        app.PutPreset("p1", "First", request);
+        app.PutPreset("p2", "Second", another);
+        app.PutPreset("p1", "Edited", another);
+        app.SelectedPreset = "p2";
+        app.SetComparison(new[] { "past" });
+        var snapshot = app.Snapshot();
+        app.Graph.Search = "later edit";
+
+        string directory = Path.Combine(Path.GetTempPath(), "AmmoGraph-check-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            var store = new WorkspaceStore(directory);
+            Require(store.Save(snapshot) == StorageStatus.Saved, "persistent workspace save");
+            var loaded = store.Load();
+            var restored = new ApplicationState(loaded.Workspace,
+                new SimulationApplicationService(() => adapter, () => context, id => id == Template));
+            Require(loaded.Status == StorageStatus.Ready && restored.Graph.Search == "مقارنة" &&
+                restored.Presets.Count == 2 && restored.Results[0].Result.Request.FiringOrder[0] == Template &&
+                restored.Presets[0].Request.FiringOrder[0] == Missing && restored.SelectedPreset == "p2" &&
+                restored.ComparisonResults[0] == "past", "restoration preserves graph, missing-template presets and immutable history");
+            Require(store.Save(app.Snapshot()) == StorageStatus.Saved, "atomic replacement creates previous copy");
+            string file = Path.Combine(directory, "workspace.json");
+            File.WriteAllText(file, "{broken");
+            Require(store.Load().Status == StorageStatus.Recovered && store.Load().Workspace.Graph.Search == "مقارنة",
+                "corrupt primary recovers the previous valid revision");
+            Require(store.Save(snapshot) == StorageStatus.Saved && Directory.GetFiles(directory, "*.damaged-*").Length == 1,
+                "saving after recovery preserves damaged primary");
+            File.WriteAllText(file, "{\"Graph\":{\"Search\":\"legacy\"}}");
+            Require(store.Load().Workspace.Graph.Search == "legacy" && store.Load().Workspace.SchemaVersion == 1,
+                "versionless prototype settings are migrated");
+            File.WriteAllText(file, "{\"schemaVersion\":999}");
+            Require(store.Load().Status == StorageStatus.Incompatible && store.Save(snapshot) == StorageStatus.Incompatible,
+                "future schema and historical file preserved");
+            Require(new WorkspaceStore(file).Save(snapshot) == StorageStatus.WriteFailed && File.Exists(file),
+                "failed write leaves existing file intact");
+        }
+        finally { Directory.Delete(directory, true); }
+    }
+
+    static string Tag(string revision) => "\"" + revision + "\"";
+
+    static void EditorConfiguration()
+    {
+        const string fixtureMagazine = "cccccccccccccccccccccccc";
+        var mutableOrder = new[] { Template, Missing, Template };
+        var import = new MagazineImport(fixtureMagazine, 30, mutableOrder);
+        mutableOrder[0] = Missing;
+        var draft = EditorDraft.Import(EditorDraft.Empty, import);
+        Require(draft.FiringOrder.SequenceEqual(new[] { Template, Missing, Template }) && draft.ImportedMagazineCapacity == 30 &&
+            draft.FiringOrder.Count < draft.ImportedMagazineCapacity && draft.EditorPattern == null,
+            "partial magazine import preserves capacity and exact detached order");
+        Require(EditorDraft.Import(draft, new MagazineImport(fixtureMagazine, 30, Array.Empty<string>())).FiringOrder.Count == 0 &&
+            EditorDraft.CartridgeId(Template + ":pellet") == Template && EditorDraft.CartridgeId(Template) == Template,
+            "empty import remains empty and pellet variants resolve to the physical cartridge");
+        var pattern = new MagazinePattern(new[] { new CartridgeGroup(Template, 1) },
+            new[] { new CartridgeGroup(Missing, 1), new CartridgeGroup(Template, 2) },
+            new[] { new CartridgeGroup(Missing, 1) }, 6);
+        var patterned = EditorDraft.ApplyPattern(draft, pattern);
+        Require(patterned.FiringOrder.SequenceEqual(new[] { Template, Missing, Template, Template, Missing, Missing }) &&
+            patterned.EditorPattern == pattern, "pattern reserves the explicit end and trims the last middle repetition");
+        var emptyMiddle = new MagazinePattern(pattern.Start, null, pattern.End, 6);
+        Require(EditorDraft.ApplyPattern(draft, emptyMiddle).FiringOrder.Count == 0 &&
+            EditorDraft.ApplyPattern(draft, emptyMiddle).EditorPattern == emptyMiddle,
+            "incomplete pattern remains editable without an executable sequence");
+        var plate = new EquipmentSpec("front", Template, 30, 40, true, 50, null, null);
+        var back = new EquipmentSpec("back", Missing);
+        var vest = new EquipmentSpec("vest", Template, children: new[] { plate, back });
+        var head = new EquipmentSpec("head", Missing);
+        var roots = new[] { vest, head };
+        var path = new[] { vest.Slot, plate.Slot };
+        var worn = EditorDraft.WithCondition(plate, 17, 26);
+        var changed = EditorDraft.Replace(roots, path, EditorDraft.WithToggle(worn, false));
+        Require(EditorDraft.At(roots, path).Durability == 30 && EditorDraft.At(changed, path).Durability == 17 &&
+            EditorDraft.At(changed, path).MaxDurability == 26 && EditorDraft.At(changed, path).OriginalMaxDurability == 50 &&
+            EditorDraft.At(changed, path).Toggle == false && changed[0].Children[1] == back && changed[1] == head,
+            "nested immutable edits preserve parent context, siblings and all three condition values");
+        bool rejected = false;
+        try { EditorDraft.WithCondition(worn, 51, 51); }
+        catch (ArgumentOutOfRangeException) { rejected = true; }
+        Require(rejected && EditorDraft.At(EditorDraft.Replace(changed, path, null), path) == null,
+            "editor rejects excess durability and can remove a specific optional branch");
+        var target = EditorDraft.WithTarget(EditorDraft.WithEquipment(patterned, changed), "NeckFront", ImpactApproach.Front, 35);
+        var roundTrip = ClientJson.Read<SimulationRequest>(ClientJson.Write(target), 64);
+        Require(roundTrip.FiringOrder.SequenceEqual(target.FiringOrder) && roundTrip.EditorPattern.Expand().SequenceEqual(target.FiringOrder) &&
+            EditorDraft.At(roundTrip.Equipment, path).MaxDurability == 26 && roundTrip.HitZone == "NeckFront" &&
+            roundTrip.Approach == ImpactApproach.Front && roundTrip.PelletHitPercent == 35 && roundTrip.RunCount == 10,
+            "serialized editor configuration keeps explicit order, pattern, nested condition and target values");
+        Require(TemplateReferences.Missing(target, id => id != Missing).Contains(Missing), "unavailable template remains in its serialized draft");
+        var simulation = new SimulationApplicationService(() => null, () => true, _ => true);
+        var state = new ApplicationState(new LocalWorkspace(), simulation);
+        simulation.SetDraft(target);
+        state.Navigate(new NavigationRequest(import));
+        Require(state.TakeNavigation().Magazine == import && simulation.Draft.FiringOrder.SequenceEqual(import.FiringOrder) &&
+            simulation.Draft.HitZone == target.HitZone && simulation.Draft.Equipment[0] == target.Equipment[0] && !simulation.Running,
+            "magazine navigation edits only magazine values and retains target and equipment");
+    }
+    static ReferenceResponse Ok(string language, string revision, int major = 1, bool cappedAsNumber = false) =>
+        new ReferenceResponse(200, Tag(revision), Dataset(language, revision, major, cappedAsNumber));
+
+    static string Dataset(string language, string revision, int major = 1, bool cappedAsNumber = false) =>
+        JsonConvert.SerializeObject(new
+        {
+            interfaceMajor = major, interfaceMinor = 0, serverVersion = "0.25.5", minimumSptVersion = "4.1.6", revision, language,
+            languages = new[] { new { id = "en", name = "English" }, new { id = "de", name = "Deutsch" } },
+            metrics = new[] {
+                new { id = "Damage", label = "Damage", representation = "number", betterDirection = 1 },
+                new { id = "ShotsToKillClass1", label = "STK", representation = "referenceStk", betterDirection = -1 }
+            },
+            ammunition = new[] { new {
+                templateId = Template, variantId = Template, caliberId = "test", name = "Ammo", caliber = "Test",
+                variant = "cartridge", values = new { Damage = 59 },
+                referenceShotsToKill = new { ShotsToKillClass1 = new
+                    { state = "capped", shots = cappedAsNumber ? (int?)100 : null, successfulRuns = 1 } }
+            } },
+            armor = Array.Empty<object>(), carriers = Array.Empty<object>(),
+            defaults = new {
+                caliberNames = new Dictionary<string,string>(), excludedCalibers = Array.Empty<string>(),
+                excludedTemplateIds = Array.Empty<string>(), excludedNameMarkers = Array.Empty<string>()
+            },
+            text = new { Damage = language == "de" ? "Schaden" : "Damage" }
+        });
+
+    static SimulationResult Completed(SimulationRequest request, SimulationStatus status)
+    {
+        var runs = status != SimulationStatus.Completed ? Array.Empty<MagazineResult>() : Enumerable.Range(1, 10).Select(index =>
+            new MagazineResult(index, index, SimulationStatus.Completed, null, new[] {
+                new CartridgeResult(1, Template, 59, 440, 381, true, 1, 0, 0, Array.Empty<BodyHealth>(), Array.Empty<ArmorObservation>(),
+                    Array.Empty<ProjectileObservation>(), Array.Empty<ImpactObservation>())
+            })).ToArray();
+        return new SimulationResult("fixture", "loaded sampled fingerprint", "pose", Array.Empty<string>(), request, status, null, runs);
+    }
+
+    sealed class Adapter : IBallisticsAdapter
+    {
+        readonly Func<bool> context;
+        internal bool Unsupported;
+        internal Adapter(Func<bool> context) { this.context = context; }
+        public string Identity => "fixture";
+        public IReadOnlyList<HitZoneDescriptor> GetHitZones() => Array.Empty<HitZoneDescriptor>();
+        public ISimulationExecution Start(SimulationRequest request, CancellationToken cancellation = default) =>
+            Unsupported ? throw new NotSupportedException() : new Execution(request, cancellation, context);
+        public void Dispose() { }
+    }
+
+    sealed class Execution : ISimulationExecution
+    {
+        readonly SimulationRequest request;
+        readonly CancellationToken cancellation;
+        readonly Func<bool> context;
+        public int FinishedRuns { get; private set; }
+        public SimulationResult Result { get; private set; }
+        internal Execution(SimulationRequest request, CancellationToken cancellation, Func<bool> context)
+        {
+            this.request = request; this.cancellation = cancellation; this.context = context;
+        }
+        public bool Advance(double budgetMilliseconds = 2)
+        {
+            if (cancellation.IsCancellationRequested || !context())
+                Result = Completed(request, cancellation.IsCancellationRequested ? SimulationStatus.Cancelled : SimulationStatus.ContextLost);
+            else if ((FinishedRuns += 5) == 10)
+                Result = Completed(request, SimulationStatus.Completed);
+            return Result != null;
+        }
+        public void Dispose() { }
+    }
+
+    sealed class Transport : IReferenceTransport
+    {
+        internal readonly Queue<ReferenceResponse> Responses = new Queue<ReferenceResponse>();
+        internal int Calls;
+        internal string LastTag, LastLocale;
+        public Task<ReferenceResponse> Fetch(string language, string tag, CancellationToken cancellation)
+        {
+            Calls++;
+            LastTag = tag;
+            LastLocale = language;
+            var response = Responses.Dequeue();
+            return response == null ? Task.FromException<ReferenceResponse>(new HttpRequestException("probe")) : Task.FromResult(response);
+        }
+    }
+
+    static void Require(bool expected, string message)
+    {
+        if (!expected)
+            throw new InvalidOperationException("FAIL " + message);
+        Console.WriteLine("PASS " + message);
+        checks++;
+    }
+}

@@ -1,0 +1,282 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Comfort.Common;
+using EFT;
+using EFT.InventoryLogic;
+
+namespace AmmoGraph.Client
+{
+    internal sealed class EditorIssue
+    {
+        internal readonly string Key, Detail;
+        internal EditorIssue(string key, string detail = null) { Key = key; Detail = detail; }
+        internal string Text(ClientText text) => text[Key] + (string.IsNullOrEmpty(Detail) ? "" : " · " + Detail);
+    }
+
+    internal sealed class EditorItem
+    {
+        internal readonly string Id, Name, ShortName, Caliber;
+        internal readonly int ArmorClass, Durability, Projectiles;
+        internal readonly string Material;
+        internal readonly bool Supported;
+
+        internal EditorItem(ItemTemplate template, bool supported)
+        {
+            Id = template.StringId;
+            Name = NativeEditorData.Localize(template.NameLocalizationKey, template.Name ?? template.StringId);
+            ShortName = NativeEditorData.Localize(template.ShortNameLocalizationKey, template.ShortName ?? Name);
+            var armor = template as IArmorComponentTemplate;
+            ArmorClass = armor?.ArmorClass ?? 0;
+            Material = armor?.Material.ToString();
+            Durability = (template as IRepairableComponentTemplate)?.MaxDurability ?? 0;
+            Caliber = (template as AmmoTemplate)?.Caliber;
+            Projectiles = (template as AmmoTemplate)?.ProjectileCount ?? 0;
+            Supported = supported;
+        }
+    }
+
+    internal sealed class EditorSlot
+    {
+        internal readonly string Id, Name;
+        internal readonly bool Locked, Required;
+        internal readonly EditorItem[] Choices;
+
+        internal EditorSlot(Slot slot, string id, IEnumerable<EditorItem> choices)
+        {
+            Id = id;
+            string name = slot.LocalizedName();
+            Name = string.IsNullOrWhiteSpace(name) ? id : name;
+            Locked = slot.Locked;
+            Required = slot.Required;
+            Choices = choices.ToArray();
+        }
+    }
+
+    internal sealed class NativeEditorData
+    {
+        readonly ItemFactory factory;
+        readonly ItemTemplate[] templates;
+        readonly ItemTemplate[] protection;
+        readonly Dictionary<string, EditorItem> descriptions = new Dictionary<string, EditorItem>(StringComparer.Ordinal);
+        readonly Dictionary<string, EditorSlot[]> slots = new Dictionary<string, EditorSlot[]>(StringComparer.Ordinal);
+        readonly Dictionary<string, int> capacities = new Dictionary<string, int>(StringComparer.Ordinal);
+        readonly Dictionary<string, EditorItem[]> rounds = new Dictionary<string, EditorItem[]>(StringComparer.Ordinal);
+        EditorSlot[] roots;
+        NativeBallisticsAdapter adapter;
+        bool disposed;
+        internal bool IsCurrent => !disposed && Singleton<ItemFactory>.Instantiated &&
+            ReferenceEquals(factory, Singleton<ItemFactory>.Instance);
+
+        internal NativeEditorData()
+        {
+            NativeMenuContext.RequireMainThread();
+            if (!LocalTemplateData.NativeSupported || !Singleton<ItemFactory>.Instantiated)
+                throw new NotSupportedException("Loaded EFT item factory is unavailable for this build");
+            factory = Singleton<ItemFactory>.Instance;
+            templates = factory.ItemTemplates.Values.Where(value => value != null && value._type == NodeType.Item).ToArray();
+            protection = templates.Where(template => (template as IArmorComponentTemplate)?.ArmorClass > 0).ToArray();
+        }
+
+        internal static string Localize(string key, string fallback)
+        {
+            var value = LocalizationManager.Instance?.LocalizedValue(key);
+            return string.IsNullOrWhiteSpace(value) || value == key ? fallback : value;
+        }
+
+        ItemTemplate Find(string id) =>
+            !string.IsNullOrWhiteSpace(id) && id.Length == 24 && id.All(Uri.IsHexDigit) &&
+            factory.ItemTemplates.TryGetValue(new MongoID(id), out var template) ? template : null;
+
+        internal EditorItem Describe(string id) => Find(id) is ItemTemplate item ? Describe(item) : null;
+
+        EditorItem Describe(ItemTemplate item)
+        {
+            if (!descriptions.TryGetValue(item.StringId, out var cached))
+            {
+                cached = new EditorItem(item, ConstructorKey(item) is string key && JsonTypes.ItemConstructors.ContainsKey(key));
+                descriptions.Add(item.StringId, cached);
+            }
+            return cached;
+        }
+
+        static string ConstructorKey(ItemTemplate item) =>
+            item._type == NodeType.Node ? item.StringId : item.ParentId?.ToString();
+
+        internal Item Create(string id)
+        {
+            if (Describe(id)?.Supported != true)
+                throw new EquipmentPlacementException("Editor.Missing", id, "Missing or unsupported loaded template " + id);
+            return NativeBallisticsAdapter.CreateDetached(factory, id);
+        }
+
+        InventoryEquipment EquipmentRoot() => Create(NativeBallisticsAdapter.EquipmentTemplateId) as InventoryEquipment
+            ?? throw new NotSupportedException("Native equipment root is unavailable");
+
+        // The installed ItemFilter matches an exact ID or a TypeTable class for every filter.
+        // This is a leaf-template prefilter. Native CheckCompatibility and Slot.Add remain authoritative.
+        static bool Possible(ItemTemplate template, ItemFilter[] filters)
+        {
+            var key = ConstructorKey(template);
+            Type type = key != null && JsonTypes.TypeTable.TryGetValue(key, out var native) ? native : null;
+            return filters == null || filters.All(filter => filter != null &&
+                filter.Filter != null && filter.Filter.Any(id => Match(id, template, type)) &&
+                (filter.ExcludedFilter == null || !filter.ExcludedFilter.Any(id => Match(id, template, type))));
+        }
+
+        static bool Match(MongoID id, ItemTemplate item, Type type) => id.ToString() == item.StringId ||
+            type != null && JsonTypes.TypeTable.TryGetValue(id.ToString(), out var accepted) && accepted.IsAssignableFrom(type);
+
+        bool HasProtection(ItemTemplate value) => (value as IArmorComponentTemplate)?.ArmorClass > 0 ||
+            value is CompoundItemTemplate compound && compound.Slots != null && compound.Slots.Any(slot =>
+                slot.Filters?.Any(filter => filter?.Plate != null) == true ||
+                slot.Filters?.Length > 0 && protection.Any(part => Possible(part, slot.Filters)));
+
+        static IEnumerable<EditorItem> ByName(IEnumerable<EditorItem> values) =>
+            values.OrderBy(item => item.Name, StringComparer.CurrentCultureIgnoreCase).ThenBy(item => item.Id, StringComparer.Ordinal);
+
+        internal EditorSlot[] Roots()
+        {
+            if (roots != null) return roots;
+            var equipment = EquipmentRoot();
+            var result = new List<EditorSlot>();
+            var protective = new Dictionary<string, bool>(StringComparer.Ordinal);
+            foreach (var id in InventoryEquipment.AllSlotNames)
+            {
+                var slot = equipment.GetSlot(id);
+                if (slot == null || slot.Locked) continue;
+                // Unfiltered equipment slots would include all armor. Require a loaded root-slot filter.
+                if (slot.Filters == null || slot.Filters.Length == 0) continue;
+                var choices = ByName(templates.Where(template => Possible(template, slot.Filters)).Where(template =>
+                {
+                    if (!protective.TryGetValue(template.StringId, out bool hasProtection))
+                        protective.Add(template.StringId, hasProtection = HasProtection(template));
+                    return hasProtection;
+                }).Select(Describe)).ToArray();
+                if (choices.Length != 0) result.Add(new EditorSlot(slot, id.ToString(), choices));
+            }
+            return roots = result.ToArray();
+        }
+
+        internal EditorSlot[] Attachments(string id)
+        {
+            if (slots.TryGetValue(id, out var cached)) return cached;
+            var loaded = Create(id) as CompoundItem;
+            if (loaded == null) return Array.Empty<EditorSlot>();
+            return slots[id] = loaded.Slots.Select(slot => new EditorSlot(slot, slot.ID,
+                slot.Locked ? Enumerable.Empty<EditorItem>() :
+                    ByName(templates.Where(template => Possible(template, slot.Filters)).Select(Describe)))).ToArray();
+        }
+
+        internal EquipmentSpec Default(string slot, string id)
+        {
+            var root = Create(id);
+            var preset = factory.SavedPresets?.FirstOrDefault(candidate => candidate.Encyclopedia == id &&
+                candidate.Item?.StringTemplateId == id && candidate.Item.Owner == null && candidate.Item.CurrentAddress == null);
+            var parts = preset == null ? null : VirtualEquipmentBuilder.Capture(slot, preset.Item);
+            return DefaultPart(slot, root, parts, new HashSet<string>());
+        }
+
+        EquipmentSpec DefaultPart(string slot, Item item, EquipmentSpec preset, HashSet<string> branch)
+        {
+            var value = VirtualEquipmentBuilder.Capture(slot, item);
+            if (!(item is CompoundItem compound) || !branch.Add(item.StringTemplateId))
+                return value;
+            var children = new List<EquipmentSpec>();
+            foreach (var child in compound.Slots)
+            {
+                var existing = value.Children.FirstOrDefault(part => part.Slot == child.ID);
+                var configured = preset?.Children.FirstOrDefault(part => part.Slot == child.ID);
+                var plateIds = child.Filters?.Where(filter => filter?.Plate != null)
+                    .Select(filter => filter.Plate.Value.ToString()).Distinct(StringComparer.Ordinal).ToArray();
+                string template = existing?.Template ?? configured?.Template ??
+                    (child.Locked && plateIds?.Length == 1 ? plateIds[0] : null);
+                if (template == null || branch.Contains(template) || Describe(template)?.Supported != true)
+                    continue;
+                var partItem = Create(template);
+                if (child.CheckCompatibility(partItem))
+                    children.Add(DefaultPart(child.ID, partItem, configured, branch));
+            }
+            branch.Remove(item.StringTemplateId);
+            return new EquipmentSpec(slot, value.Template, value.Durability, value.MaxDurability,
+                preset?.Toggle ?? value.Toggle, value.OriginalMaxDurability, value.RepairBuff, children);
+        }
+
+        internal int Capacity(string id)
+        {
+            if (id == null) return 0;
+            if (!capacities.TryGetValue(id, out int capacity))
+            {
+                capacity = (Create(id) as Magazine)?.MaxCount ?? 0;
+                capacities.Add(id, capacity);
+            }
+            return capacity;
+        }
+
+        internal EditorItem[] Magazines() => ByName(templates.OfType<MagazineTemplate>().Select(Describe)).ToArray();
+
+        internal EditorItem[] Cartridges(string magazineId)
+        {
+            string key = magazineId ?? "";
+            if (rounds.TryGetValue(key, out var cached)) return cached;
+            if (magazineId != null && (Create(magazineId) as Magazine) == null)
+                return Array.Empty<EditorItem>();
+            var filter = (Find(magazineId) as MagazineTemplate)?.Cartridges?.FirstOrDefault()?.Filters;
+            return rounds[key] = ByName(templates.OfType<AmmoTemplate>()
+                .Where(template => Possible(template, filter)).Select(Describe)).ToArray();
+        }
+
+        internal EditorIssue EquipmentIssue(IReadOnlyList<EquipmentSpec> equipment, bool complete)
+        {
+            try
+            {
+                new VirtualEquipmentBuilder(Create, complete).Build(EquipmentRoot(), null, equipment);
+                return null;
+            }
+            catch (Exception error) { return Issue(error); }
+        }
+
+        internal static EditorIssue Issue(Exception error)
+        {
+            if (error is EquipmentPlacementException placement)
+                return new EditorIssue(placement.Key, placement.Detail);
+            if (error is ArgumentOutOfRangeException)
+                return new EditorIssue("Editor.ConditionInvalid");
+            return new EditorIssue("Editor.Unsupported", error.Message);
+        }
+
+        internal EditorIssue MagazineIssue(SimulationRequest draft)
+        {
+            try
+            {
+                Magazine magazine = null;
+                if (draft.MagazineTemplate != null)
+                {
+                    magazine = Create(draft.MagazineTemplate) as Magazine;
+                    if (magazine == null) return new EditorIssue("Editor.MagazineUnsupported", draft.MagazineTemplate);
+                    if (draft.FiringOrder.Count > magazine.MaxCount ||
+                        draft.ImportedMagazineCapacity.HasValue && draft.ImportedMagazineCapacity != magazine.MaxCount)
+                        return new EditorIssue("Editor.CapacityInvalid", magazine.MaxCount.ToString());
+                }
+                var cartridgeIds = draft.FiringOrder.Concat(draft.EditorPattern == null ? Enumerable.Empty<string>() :
+                    draft.EditorPattern.Start.Concat(draft.EditorPattern.Middle).Concat(draft.EditorPattern.End).Select(group => group.Template));
+                foreach (var id in cartridgeIds.Distinct(StringComparer.Ordinal))
+                {
+                    var item = Create(id) as Ammo;
+                    if (item == null || item.ProjectileCount < 1 || item.ProjectileCount > 32 ||
+                        item.GetItemComponent<ExplosiveAmmoComponent>() != null)
+                        return new EditorIssue("Editor.AmmoUnsupported", Describe(id)?.Name ?? id);
+                    if (magazine != null && !magazine.CheckCompatibility(item))
+                        return new EditorIssue("Editor.MagazineRejects", Describe(id)?.Name ?? id);
+                }
+                return null;
+            }
+            catch (Exception error) { return Issue(error); }
+        }
+
+        internal IReadOnlyList<HitZoneDescriptor> Zones() => Adapter().GetHitZones();
+        internal NativeBallisticsAdapter Adapter() => disposed ? throw new ObjectDisposedException(nameof(NativeEditorData)) :
+            adapter ?? (adapter = new NativeBallisticsAdapter());
+        internal void Dispose() { disposed = true; adapter?.Dispose(); }
+    }
+}
