@@ -1,5 +1,7 @@
 # Game screenshots
 
+[Phase 4.1 graph and simulator workflows](phase-4-1/README.md)
+
 The [Phase 4 gallery](phase-4/README.md) shows the native simulator editor. The captures below document Phase 3.
 
 These images were captured from the running Unity client in the disposable SPT 4.1.6 test environment. The main sequence uses a 1280×720 render window. The packaged capture uses 1914×1048, the larger desktop capture uses 2554×1408, and the legacy-server error capture uses the 3434×1368 ultrawide render window.

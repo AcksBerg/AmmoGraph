@@ -136,6 +136,19 @@ namespace AmmoGraph.Client
 
         static void Migrate(JObject document)
         {
+            if (document.GetValue("graph", StringComparison.OrdinalIgnoreCase) is JObject graph &&
+                graph.GetValue("yAxisAttributes", StringComparison.OrdinalIgnoreCase) is JArray y)
+            {
+                var oldX = graph.GetValue("axisAttributes", StringComparison.OrdinalIgnoreCase);
+                if (oldX == null || oldX is JArray)
+                {
+                    if (oldX != null) ((JProperty)oldX.Parent).Remove();
+                    var x = oldX as JArray;
+                    graph["AxisAttributes"] = x == null || x.Count == 0 || y.Count == 0 ? new JArray() :
+                        new JArray(x.Concat(y).Distinct(JToken.EqualityComparer).Select(value => value.DeepClone()));
+                    ((JProperty)y.Parent).Remove();
+                }
+            }
             var token = document.GetValue("schemaVersion", StringComparison.OrdinalIgnoreCase);
             if (token?.Type == JTokenType.Integer && token.Value<long>() > LocalWorkspace.CurrentSchema)
                 throw new FutureSchema();
@@ -175,7 +188,7 @@ namespace AmmoGraph.Client
             graph.TableHeight > 0 && graph.TableWidth > 0 && ValidLabel(graph.XAxis) && ValidLabel(graph.YAxis) && ValidLabel(graph.SortKey) &&
             graph.PersonalCaliberNames != null && graph.PersonalCaliberNames.Count <= 4096 &&
             graph.PersonalCaliberNames.All(entry => ValidLabel(entry.Key) && ValidLabel(entry.Value)) &&
-            new[] { graph.Calibers, graph.AxisAttributes, graph.YAxisAttributes, graph.TooltipAttributes, graph.DetailAttributes, graph.Columns,
+            new[] { graph.Calibers, graph.AxisAttributes, graph.ExcludedMagazines, graph.TooltipAttributes, graph.DetailAttributes, graph.Columns,
                 graph.ExcludedCalibers, graph.ExcludedTemplates, graph.IncludedDefaultCalibers, graph.IncludedDefaultTemplates }.All(ValidList);
 
         static bool ValidList(string[] values) => values != null && values.Length <= 8192 && values.All(ValidLabel);

@@ -9,6 +9,7 @@ using BepInEx.Bootstrap;
 using EFT.UI;
 using EFT.UI.Screens;
 using UnityEngine;
+using UnityEngine.UI;
 
 [BepInPlugin("com.acksberg.ammograph.client.tests.package", "AmmoGraph packaged Character probe", "0.1.0")]
 [BepInDependency("com.acksberg.ammograph.client")]
@@ -28,7 +29,7 @@ public sealed class PackagedCharacterProbe : BaseUnityPlugin
     string previous;
     int stage;
     bool resolutionSet;
-    bool editor, restart;
+    bool editor, restart, passiveWindows;
     Task editorSave;
     float next;
 
@@ -36,7 +37,8 @@ public sealed class PackagedCharacterProbe : BaseUnityPlugin
     {
         var args = Environment.GetCommandLineArgs();
         restart = args.Contains("-ammograph-phase4-package-restart");
-        editor = restart || args.Contains("-ammograph-phase4-package");
+        passiveWindows = args.Contains("-ammograph-phase411-package");
+        editor = passiveWindows || restart || args.Contains("-ammograph-phase4-package");
         Logger.LogInfo("Packaged Character probe initialized");
     }
 
@@ -132,6 +134,12 @@ public sealed class PackagedCharacterProbe : BaseUnityPlugin
                 CheckEditorDraft(state);
                 editorSave = (Task)app.GetType().GetMethod("SaveLocal").Invoke(app, Array.Empty<object>());
                 ScreenCapture.CaptureScreenshot(restart ? "phase4-packaged-restart.png" : "phase4-packaged.png");
+                if (passiveWindows)
+                {
+                    stage = 15;
+                    next = Time.unscaledTime + .45f;
+                    return;
+                }
             }
             else
             {
@@ -141,6 +149,42 @@ public sealed class PackagedCharacterProbe : BaseUnityPlugin
             }
             next = Time.unscaledTime + 0.6f;
             stage++;
+            return;
+        }
+        if (stage == 15)
+        {
+            Click(GameObject.Find(EditorPanel), "Inspect");
+            next = Time.unscaledTime + .45f;
+            stage = 16;
+            return;
+        }
+        if (stage == 16)
+        {
+            var inspect = GameObject.Find("Native Inspect");
+            if (inspect == null) throw new InvalidOperationException("Packaged Inspect did not open");
+            RequirePassive(inspect);
+            ScreenCapture.CaptureScreenshot("phase411-packaged-inspect.png");
+            next = Time.unscaledTime + .45f;
+            stage = 17;
+            return;
+        }
+        if (stage == 17)
+        {
+            Click(GameObject.Find("Native Inspect"), "Close");
+            Click(GameObject.Find(EditorPanel), "Magazine");
+            next = Time.unscaledTime + .45f;
+            stage = 18;
+            return;
+        }
+        if (stage == 18)
+        {
+            var magazine = GameObject.Find("Native Magazine Presets");
+            if (magazine == null) throw new InvalidOperationException("Packaged magazine preset editor did not open");
+            RequirePassive(magazine);
+            ScreenCapture.CaptureScreenshot("phase411-packaged-magazine.png");
+            Logger.LogInfo("Phase 4.1 packaged passive native windows verified");
+            next = Time.unscaledTime + .45f;
+            stage = 2;
             return;
         }
         if (stage == 2)
@@ -162,6 +206,16 @@ public sealed class PackagedCharacterProbe : BaseUnityPlugin
         Logger.LogInfo(editor ? "Phase 4 packaged probe passed with exact partial order, nested condition, target, persistence and clean plugin shutdown" :
             "Phase 3 packaged probe passed with production UI, stable-ID selection and clean plugin shutdown");
         stage = -1;
+    }
+
+    static void Click(GameObject root, string caption) => root.GetComponentsInChildren<Button>(false)
+        .First(button => button.name == caption).onClick.Invoke();
+
+    static void RequirePassive(GameObject modal)
+    {
+        if (modal.GetComponentsInChildren<MonoBehaviour>(false).Any(behavior =>
+            behavior.GetType().Assembly == typeof(InfoWindow).Assembly))
+            throw new InvalidOperationException("A native controller survived in the packaged window");
     }
 
     static object Read(object instance, string name) => instance?.GetType().GetProperty(name)?.GetValue(instance);

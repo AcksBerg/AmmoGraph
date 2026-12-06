@@ -27,6 +27,7 @@ namespace AmmoGraph.Client
         Task<StorageStatus> pendingSave = Task.FromResult(StorageStatus.Saved);
 
         public GameState Game { get; private set; } = new GameState(ClientGameContext.Starting);
+        internal int SessionRevision { get; private set; }
         public string Language { get; private set; } = "en";
         public ClientText Text => new ClientText(Language, Reference.Catalog);
         public ReferenceState Reference { get; private set; } = new ReferenceState(ReferenceStatus.Offline);
@@ -76,6 +77,7 @@ namespace AmmoGraph.Client
             if (!ReferenceEquals(session, currentSession))
             {
                 session = currentSession;
+                SessionRevision++;
                 ResetReference(true);
                 ResetEditorData();
             }
@@ -101,6 +103,8 @@ namespace AmmoGraph.Client
             }
             return editorData;
         }
+
+        internal NativeMagazinePresetImport[] ReadGameMagazinePresets() => NativeMagazinePresetImport.Snapshot(session);
 
         void ResetEditorData()
         {
@@ -140,7 +144,8 @@ namespace AmmoGraph.Client
 
         void BeginReference(bool force)
         {
-            Reference = new ReferenceState(ReferenceStatus.Loading, Language);
+            if (Reference.Catalog == null)
+                Reference = new ReferenceState(ReferenceStatus.Loading, Language);
             try
             {
                 if (references == null)

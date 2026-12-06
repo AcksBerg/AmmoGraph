@@ -455,7 +455,7 @@ namespace AmmoGraph.Client
         static void GoBack() => Resources.FindObjectsOfTypeAll<MenuTaskBar>()
             .First(bar => bar.isActiveAndEnabled).TranslateCommand(EFT.InputSystem.ECommand.ToggleInventory);
 
-        static Dictionary<string,string> Audit()
+        internal static Dictionary<string,string> Audit()
         {
             var context = ItemUiContext.Instance;
             var profile = context?.Session?.Profile ?? throw new InvalidOperationException("No disposable menu profile");

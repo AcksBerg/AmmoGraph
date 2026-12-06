@@ -62,6 +62,8 @@ namespace AmmoGraph.Client
         readonly Dictionary<string, EditorSlot[]> slots = new Dictionary<string, EditorSlot[]>(StringComparer.Ordinal);
         readonly Dictionary<string, int> capacities = new Dictionary<string, int>(StringComparer.Ordinal);
         readonly Dictionary<string, EditorItem[]> rounds = new Dictionary<string, EditorItem[]>(StringComparer.Ordinal);
+        readonly Dictionary<string, bool> projectileSupport = new Dictionary<string, bool>(StringComparer.Ordinal);
+        readonly Dictionary<string, HashSet<string>> magazineCompatibility = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
         EditorSlot[] roots;
         NativeBallisticsAdapter adapter;
         bool disposed;
@@ -214,6 +216,42 @@ namespace AmmoGraph.Client
         }
 
         internal EditorItem[] Magazines() => ByName(templates.OfType<MagazineTemplate>().Select(Describe)).ToArray();
+
+        internal bool HasMultipleProjectiles(IEnumerable<string> order) => order.Distinct(StringComparer.Ordinal).Any(id =>
+            Describe(id)?.Projectiles > 1 && SupportsCartridge(id));
+
+        bool SupportsCartridge(string id)
+        {
+            if (id == null) return false;
+            if (projectileSupport.TryGetValue(id, out bool supported)) return supported;
+            var value = Describe(id);
+            return projectileSupport[id] = value?.Supported == true && value.Projectiles >= 1 && value.Projectiles <= 32 &&
+                Create(id) is Ammo ammo && ammo.GetItemComponent<ExplosiveAmmoComponent>() == null;
+        }
+
+        internal EditorItem[] AvailableMagazines(GraphCatalog catalog, GraphPreferences preferences)
+        {
+            if (catalog == null) return Array.Empty<EditorItem>();
+            var selection = catalog.Selector(preferences);
+            var allowed = new HashSet<string>(catalog.Reference.Data.Ammunition.Where(entry => entry.Variant != "pellet" &&
+                selection.Allowed(entry) && SupportsCartridge(entry.TemplateId)).Select(entry => entry.TemplateId), StringComparer.Ordinal);
+            var excluded = new HashSet<string>(preferences.ExcludedMagazines, StringComparer.Ordinal);
+            return Magazines().Where(item => item.Supported && !excluded.Contains(item.Id) &&
+                CompatibleCartridges(item.Id).Overlaps(allowed)).ToArray();
+        }
+
+        internal HashSet<string> CompatibleCartridges(string magazineId)
+        {
+            if (magazineCompatibility.TryGetValue(magazineId, out var saved)) return saved;
+            var magazine = Create(magazineId) as Magazine;
+            var compatible = new HashSet<string>(StringComparer.Ordinal);
+            if (magazine != null)
+                foreach (var item in Cartridges(magazineId))
+                    if (SupportsCartridge(item.Id) && Create(item.Id) is Ammo ammo && magazine.CheckCompatibility(ammo))
+                        compatible.Add(item.Id);
+            magazineCompatibility.Add(magazineId, compatible);
+            return compatible;
+        }
 
         internal EditorItem[] Cartridges(string magazineId)
         {

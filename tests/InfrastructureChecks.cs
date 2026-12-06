@@ -169,7 +169,9 @@ internal static class InfrastructureChecks
         app.PutPreset("p1", "Edited", another);
         app.SelectedPreset = "p2";
         app.SetComparison(new[] { "past" });
+        app.Graph.ExcludedMagazines = new[] { Missing };
         var snapshot = app.Snapshot();
+        app.Graph.ExcludedMagazines[0] = Template;
         app.Graph.Search = "later edit";
 
         string directory = Path.Combine(Path.GetTempPath(), "AmmoGraph-check-" + Guid.NewGuid().ToString("N"));
@@ -184,7 +186,7 @@ internal static class InfrastructureChecks
             Require(loaded.Status == StorageStatus.Ready && restored.Graph.Search == "مقارنة" &&
                 restored.Presets.Count == 2 && restored.Results[0].Result.Request.FiringOrder[0] == Template &&
                 restored.Presets[0].Request.FiringOrder[0] == Missing && restored.SelectedPreset == "p2" &&
-                restored.ComparisonResults[0] == "past", "restoration preserves graph, missing-template presets and immutable history");
+                restored.ComparisonResults[0] == "past" && restored.Graph.ExcludedMagazines.SequenceEqual(new[] { Missing }), "restoration preserves graph, missing-template presets and immutable history");
             Require(store.Save(app.Snapshot()) == StorageStatus.Saved, "atomic replacement creates previous copy");
             string file = Path.Combine(directory, "workspace.json");
             File.WriteAllText(file, "{broken");
@@ -195,6 +197,12 @@ internal static class InfrastructureChecks
             File.WriteAllText(file, "{\"Graph\":{\"Search\":\"legacy\"}}");
             Require(store.Load().Workspace.Graph.Search == "legacy" && store.Load().Workspace.SchemaVersion == 1,
                 "versionless prototype settings are migrated");
+            File.WriteAllText(file, "{\"Graph\":{\"AxisAttributes\":[\"Damage\"],\"YAxisAttributes\":[\"PenetrationPower\"],\"XAxis\":\"Damage\",\"YAxis\":\"PenetrationPower\"}}");
+            var axes = store.Load().Workspace.Graph;
+            Require(axes.AxisAttributes.SequenceEqual(new[] { "Damage", "PenetrationPower" }) &&
+                axes.XAxis == "Damage" && axes.YAxis == "PenetrationPower", "legacy axes merge into a shared set with independent selections");
+            File.WriteAllText(file, "{\"Graph\":{\"AxisAttributes\":[\"Damage\"],\"YAxisAttributes\":[]}}");
+            Require(store.Load().Workspace.Graph.AxisAttributes.Length == 0, "an empty legacy axis list preserves the default all-axis set");
             File.WriteAllText(file, "{\"schemaVersion\":999}");
             Require(store.Load().Status == StorageStatus.Incompatible && store.Save(snapshot) == StorageStatus.Incompatible,
                 "future schema and historical file preserved");

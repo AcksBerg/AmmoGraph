@@ -179,9 +179,13 @@ namespace AmmoGraph.Client
             includedAmmo = new HashSet<string>(preferences.IncludedDefaultTemplates, StringComparer.Ordinal);
         }
 
-        internal bool Allowed(ReferenceAmmo ammo) =>
-            !(excludedCalibers.Contains(ammo.CaliberId) || ammo.DefaultCaliberExcluded && !includedCalibers.Contains(ammo.CaliberId)) &&
-            !excludedAmmo.Contains(ammo.TemplateId) && (ammo.DefaultExclusionReason == null || includedAmmo.Contains(ammo.TemplateId));
+        internal bool CaliberExcluded(ReferenceAmmo ammo) => excludedCalibers.Contains(ammo.CaliberId) ||
+            ammo.DefaultCaliberExcluded && !includedCalibers.Contains(ammo.CaliberId);
+
+        internal bool AmmoExcluded(ReferenceAmmo ammo) => excludedAmmo.Contains(ammo.TemplateId) ||
+            ammo.DefaultExclusionReason != null && !includedAmmo.Contains(ammo.TemplateId);
+
+        internal bool Allowed(ReferenceAmmo ammo) => !CaliberExcluded(ammo) && !AmmoExcluded(ammo);
 
         internal bool VariantVisible(ReferenceAmmo ammo) => preferences.ShowPellets || ammo.Variant != "pellet";
         internal bool Selected(string caliber) => selected.Contains(caliber);

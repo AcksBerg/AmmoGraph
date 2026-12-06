@@ -112,10 +112,14 @@ internal static class AssemblyChecks
         var editorData = addon.GetType("AmmoGraph.Client.NativeEditorData");
         var preview = addon.GetType("AmmoGraph.Client.NativeProtectionPreview");
         var art = addon.GetType("AmmoGraph.Client.GraphItemArt");
+        var passive = addon.GetType("AmmoGraph.Client.PassiveEftVisuals");
+        var preset = addon.GetType("AmmoGraph.Client.NativeMagazinePresetImport");
         Calls(art.Methods.Single(method => method.Name == "Find"), "CreateDetached", "LoadItemIcon");
         Calls(editorData.Methods.Single(method => method.Name == "MagazineIssue"), "get_MaxCount", "CheckCompatibility");
         Calls(preview.Methods.Single(method => method.Name == "Inspect"), "CreateScene", "GetPhysicsScene",
             "SetArmorPlateCollidersState", "Resolve", "Raycast", "UnloadSceneAsync");
+        Calls(preset.Methods.Single(method => method.Name == "Import"), "RequireMainThread", "GetMagTemplate", "ToArray", "Reverse");
+        Calls(passive.Methods.Single(method => method.Name == "Place"), "Instantiate", "SetActive", "Destroy");
         var editorCalls = new[] { editor, editorData, preview, art }.SelectMany(Methods).Where(method => method.HasBody)
             .SelectMany(References).ToArray();
         Require(!editorCalls.Any(call =>
@@ -123,8 +127,17 @@ internal static class AssemblyChecks
             call.DeclaringType.Name == "ItemUiContext" || call.DeclaringType.Name == "InventoryController" ||
             call.Name == "Fire" || call.Name == "CreateShot" || call.Name == "CreateMultiProjectileShot"),
             "Editor and coverage preview call neither inventory presentation and transaction paths nor native projectile creation");
+        var popupCalls = new[] { passive, preset }.SelectMany(Methods).Where(method => method.HasBody)
+            .SelectMany(References).ToArray();
+        Require(!popupCalls.Any(call =>
+            call.DeclaringType.Name == "MagPreset" && call.Name == "Apply" ||
+            call.DeclaringType.Name == "ItemUiContext" && call.Name != "get_Instance" ||
+            (call.DeclaringType.Name == "InfoWindow" || call.DeclaringType.Name == "MagPresetsWindow" ||
+             call.DeclaringType.Name == "MagPresetEditor" || call.DeclaringType.Name == "ModSlotView") && call.Name == "Show" ||
+            call.DeclaringType.Name.Contains("MagBuildsStorage") && call.Name != "get_Presets" ||
+            call.Name == "ApplyMagPreset"), "Popup presentation and preset import exclude live initialization, context registration and preset writes");
         if (addon.GetType("AmmoGraph.Client.DiagnosticPlugin") == null)
-            Require(new[] { "DiagnosticPlugin", "TrajectoryDiagnostic", "DiagnosticFlightGeometry", "ProductionDiagnostic", "InfrastructureDiagnostic", "CharacterUiDiagnostic", "EditorUiDiagnostic" }
+            Require(new[] { "DiagnosticPlugin", "TrajectoryDiagnostic", "DiagnosticFlightGeometry", "ProductionDiagnostic", "InfrastructureDiagnostic", "CharacterUiDiagnostic", "EditorUiDiagnostic", "UsabilityDiagnostic" }
                 .All(name => addon.GetType("AmmoGraph.Client." + name) == null), "Integration build excludes diagnostic fixtures");
     }
 

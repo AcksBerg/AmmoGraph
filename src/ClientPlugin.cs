@@ -3,7 +3,7 @@ using System.IO;
 
 namespace AmmoGraph.Client
 {
-    [BepInPlugin("com.acksberg.ammograph.client", "AmmoGraph.Client", "0.4.0")]
+    [BepInPlugin("com.acksberg.ammograph.client", "AmmoGraph.Client", "0.4.1")]
     public sealed class ClientPlugin : BaseUnityPlugin
     {
         public ClientApplication Application { get; private set; }
@@ -11,7 +11,9 @@ namespace AmmoGraph.Client
         CharacterTabs character;
 #if AMMOGRAPH_DIAGNOSTICS
         CharacterUiDiagnostic diagnostic;
+        UsabilityDiagnostic usability;
         EditorUiDiagnostic editorDiagnostic;
+        bool usabilityFirstUpdate;
 #endif
 
         void OnEnable()
@@ -20,11 +22,14 @@ namespace AmmoGraph.Client
 #if AMMOGRAPH_DIAGNOSTICS
             diagnostic = CharacterUiDiagnostic.Create(Logger.LogInfo, Logger.LogError);
             editorDiagnostic = EditorUiDiagnostic.Create(Logger.LogInfo, Logger.LogError);
+            usability = UsabilityDiagnostic.Create(Logger.LogInfo, Logger.LogError);
+            if (usability != null) Logger.LogInfo("Phase 4.1 usability fixture initialized");
 #endif
             string directory = Path.Combine(BepInEx.Paths.ConfigPath, "AmmoGraph.Client");
 #if AMMOGRAPH_DIAGNOSTICS
             if (diagnostic != null) directory = diagnostic.Workspace;
             if (editorDiagnostic != null) directory = editorDiagnostic.Workspace;
+            if (usability != null) directory = usability.Workspace;
 #endif
             Application = new ClientApplication(directory);
             try { character = new CharacterTabs(Application, Logger.LogInfo); }
@@ -33,6 +38,13 @@ namespace AmmoGraph.Client
 
         void Update()
         {
+#if AMMOGRAPH_DIAGNOSTICS
+            if (usability != null && !usabilityFirstUpdate)
+            {
+                usabilityFirstUpdate = true;
+                Logger.LogInfo("Phase 4.1 usability fixture entered Unity Update");
+            }
+#endif
             Application?.Tick();
             try { character?.Tick(); }
             catch (System.Exception error)
@@ -45,6 +57,7 @@ namespace AmmoGraph.Client
 #if AMMOGRAPH_DIAGNOSTICS
             diagnostic?.Tick(Application, character);
             editorDiagnostic?.Tick(Application, character);
+            usability?.Tick(Application, character);
 #endif
             if (Application == null || Application.Reference.Status == lastReference)
                 return;

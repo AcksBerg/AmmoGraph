@@ -18,7 +18,6 @@ namespace AmmoGraph.Client
         public bool DynamicAxes { get; set; } = true;
         public GraphViewport Viewport { get; set; } = new GraphViewport();
         public string[] AxisAttributes { get; set; } = Array.Empty<string>();
-        public string[] YAxisAttributes { get; set; } = Array.Empty<string>();
         public string[] TooltipAttributes { get; set; } = Array.Empty<string>();
         public string[] DetailAttributes { get; set; } = Array.Empty<string>();
         public string[] Columns { get; set; } = new[] { "Name", "Caliber", "Damage", "PenetrationPower", "InitialSpeed" };
@@ -30,6 +29,7 @@ namespace AmmoGraph.Client
         public bool ShowPellets { get; set; }
         public Dictionary<string,string> PersonalCaliberNames { get; set; } = new Dictionary<string,string>();
         public string[] ExcludedCalibers { get; set; } = Array.Empty<string>();
+        public string[] ExcludedMagazines { get; set; } = Array.Empty<string>();
         public string[] ExcludedTemplates { get; set; } = Array.Empty<string>();
         public string[] IncludedDefaultCalibers { get; set; } = Array.Empty<string>();
         public string[] IncludedDefaultTemplates { get; set; } = Array.Empty<string>();
@@ -40,7 +40,7 @@ namespace AmmoGraph.Client
             result.Viewport = Viewport == null ? null : new GraphViewport { Scale = Viewport.Scale, X = Viewport.X, Y = Viewport.Y };
             result.Calibers = CopyArray(Calibers);
             result.AxisAttributes = CopyArray(AxisAttributes);
-            result.YAxisAttributes = CopyArray(YAxisAttributes);
+            result.ExcludedMagazines = CopyArray(ExcludedMagazines);
             result.TooltipAttributes = CopyArray(TooltipAttributes);
             result.DetailAttributes = CopyArray(DetailAttributes);
             result.Columns = CopyArray(Columns);

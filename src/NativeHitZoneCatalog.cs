@@ -98,7 +98,18 @@ namespace AmmoGraph.Client
                 "No unobstructed native body ray for " + selected + " from " + approach + " in " + Pose);
         }
 
-        static Vector3 ApproachVector(ImpactApproach approach)
+        internal Vector3[][] ShapeSamples()
+        {
+            var matrices = new Matrix4x4[transforms.Length];
+            for (int i = 0; i < matrices.Length; i++)
+                matrices[i] = transforms[i].Parent < 0 ? transforms[i].Matrix : matrices[transforms[i].Parent] * transforms[i].Matrix;
+            return shapes.Where(shape => shape.Zone.Plate == 0).Select(shape => shape.Sample(matrices)).ToArray();
+        }
+
+        internal string[] BodyShapeZones() => shapes.Where(shape => shape.Zone.Plate == 0)
+            .Select(shape => shape.Zone.Collider.ToString()).ToArray();
+
+        internal static Vector3 ApproachVector(ImpactApproach approach)
         {
             switch (approach)
             {
@@ -125,6 +136,31 @@ namespace AmmoGraph.Client
         readonly int transform;
         readonly float penetration, penetrationChance, fragmentation, ricochet, deviation, deviationChance;
         internal float AuthoredFragmentation => fragmentation;
+
+        internal Vector3[] Sample(Matrix4x4[] matrices)
+        {
+            var matrix = matrices[transform];
+            var points = new List<Vector3>();
+            if (primitive == Primitive.Box)
+            {
+                for (int i = 0; i < 8; i++)
+                    points.Add(matrix.MultiplyPoint3x4(center + Vector3.Scale(size, new Vector3(
+                        (i & 1) == 0 ? -.5f : .5f, (i & 2) == 0 ? -.5f : .5f, (i & 4) == 0 ? -.5f : .5f))));
+                return points.ToArray();
+            }
+            var axis = capsuleAxis == 0 ? Vector3.right : capsuleAxis == 1 ? Vector3.up : Vector3.forward;
+            float length = primitive == Primitive.Capsule ? Mathf.Max(0, height / 2 - radius) : 0;
+            for (int ring = 0; ring <= 8; ring++)
+            for (int longitude = 0; longitude < 16; longitude++)
+            {
+                float altitude = Mathf.PI * ring / 8;
+                float azimuth = Mathf.PI * 2 * longitude / 16;
+                var normal = new Vector3(Mathf.Sin(altitude) * Mathf.Cos(azimuth), Mathf.Cos(altitude),
+                    Mathf.Sin(altitude) * Mathf.Sin(azimuth));
+                points.Add(matrix.MultiplyPoint3x4(center + normal * radius + axis * (Vector3.Dot(normal, axis) < 0 ? -length : length)));
+            }
+            return points.ToArray();
+        }
 
         internal NativeHitShape(BodyPartCollider body, Func<Transform, int> captureTransform)
         {
@@ -219,6 +255,7 @@ namespace AmmoGraph.Client
         readonly string name;
         readonly Vector3 position, scale;
         readonly Quaternion rotation;
+        internal Matrix4x4 Matrix => Matrix4x4.TRS(position, rotation, scale);
 
         internal PoseTransform(Transform source, int parent)
         {

@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading.Tasks;
@@ -12,6 +13,7 @@ using EFT.UI;
 using EFT.UI.Screens;
 using Newtonsoft.Json.Linq;
 using UnityEngine;
+using UnityEngine.UI;
 
 namespace AmmoGraph.Client
 {
@@ -144,6 +146,16 @@ namespace AmmoGraph.Client
                         Check(tabs.Attached && view.Active && view.Selected == ProbeAmmo && view.RowCount > 0 && view.PlotCount > 0, "native Character navigation and selected row/point/details");
                         initial = tabs.Screen._tabDictionary.Keys.Where(key => key.IsDefinedInventoryTab()).Select(key => key.ToString()).ToArray();
                         Check(initial.Contains("Gear") && initial.Contains("Health") && initial.Contains("Skills") && initial.Contains("Notes"), "stock tabs preserved");
+                        var visible = tabs.Screen._tabDictionary.Values.Where(tab => tab.gameObject.activeSelf).ToArray();
+                        var terminalEdges = visible.Select(tab => tab.GetComponentsInChildren<Image>(true)
+                            .Any(image => image.sprite != null && image.sprite.name.EndsWith(" (AmmoGraph straight edge)", StringComparison.Ordinal))).ToArray();
+                        Check(terminalEdges.Last() && terminalEdges.Count(straight => straight) == 1 &&
+                            visible.Last() == (order == 1 ? fixtures.Last().Tab : tabs.AmmoTab), "only the effective last native tab has a straight edge");
+                        var icons = tabs.AmmoTab.GetComponentsInChildren<Image>(true).Where(image => image.name == "Icon").ToArray();
+                        Check(icons.Length > 0 && icons.All(image => image.sprite != null && image.sprite.name == "AmmoGraph cartridge"),
+                            "native Icon slots display the cartridge artwork");
+                        info("Phase 4.1 straight edge on " + visible.Last().name + "; fixture position " + order);
+                        MarkerMeshes();
                         Capture("english-graph");
                         info(FormattableString.Invariant($"Phase 3 stock rows {view.RowCount}, points {view.PlotCount}, recycled rows {view.PooledRows}, bind {view.LastRebindMilliseconds:F1} ms"));
                         break;
@@ -172,7 +184,7 @@ namespace AmmoGraph.Client
                         Capture("graph-settings");
                         break;
                     case 6:
-                        view.OpenSettings(3);
+                        view.OpenSettings(GraphSettings.Columns);
                         bool wasVisible = app.Graph.Columns.Contains("InitialSpeed");
                         view.ClickColumnForProbe("InitialSpeed");
                         Check(app.Graph.Columns.Contains("InitialSpeed") != wasVisible, "native column settings update the table");
@@ -315,6 +327,35 @@ namespace AmmoGraph.Client
         static void Capture(string name) => ScreenCapture.CaptureScreenshot("phase3-" + name + ".png");
         static void GoBack() => Resources.FindObjectsOfTypeAll<MenuTaskBar>()
             .First(bar => bar.isActiveAndEnabled).TranslateCommand(EFT.InputSystem.ECommand.ToggleInventory);
+
+        static void MarkerMeshes()
+        {
+            var renderer = typeof(NativeScatterPlot);
+            const BindingFlags flags = BindingFlags.Static | BindingFlags.NonPublic;
+            var marker = renderer.GetMethod("Marker", flags);
+            var ring = renderer.GetMethod("Ring", flags);
+            var counts = new[] { 10, 5, 5, 4, 4, 8, 6, 7, 4 };
+            var vertex = default(UIVertex);
+            var white = (Color32)Color.white;
+            bool matches = true;
+            using (var mesh = new VertexHelper())
+            {
+                for (int i = 0; i < 72; i++)
+                {
+                    mesh.Clear();
+                    var color = NativeScatterPlot.CaliberColor(i);
+                    ring.Invoke(null, new object[] { mesh, Vector2.zero, 10.1f, 2.2f, white });
+                    marker.Invoke(null, new object[] { mesh, Vector2.zero, 6.5f, i % counts.Length, color });
+                    mesh.PopulateUIVertex(ref vertex, 0);
+                    matches &= vertex.color.Equals(white) && mesh.currentVertCount == 32 + counts[i % counts.Length];
+                    mesh.PopulateUIVertex(ref vertex, 32);
+                    matches &= vertex.color.Equals(color) && !color.Equals(white);
+                }
+            }
+            Check(matches && Enumerable.Range(0, 9).Select(NativeScatterPlot.CaliberSymbol).Distinct().Count() == 9 &&
+                Enumerable.Range(0, 9).All(i => NativeScatterPlot.CaliberSymbol(i) != "◕"),
+                "nine marker meshes and all eight fills remain distinct from the white selection ring");
+        }
 
         static string Fingerprint()
         {

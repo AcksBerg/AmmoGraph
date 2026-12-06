@@ -9,7 +9,7 @@ using UnityEngine.UI;
 namespace AmmoGraph.Client
 {
     internal sealed class NativeScatterPlot : MaskableGraphic, IPointerMoveHandler, IPointerExitHandler,
-        IPointerClickHandler, IScrollHandler, IBeginDragHandler, IDragHandler, IEndDragHandler, IMoveHandler, ISubmitHandler
+        IPointerClickHandler, IScrollHandler, IBeginDragHandler, IDragHandler, IEndDragHandler, IMoveHandler, ISubmitHandler, IDeselectHandler
     {
         const float HitRadius = 11;
         const int PointLimitPerMesh = 4800;
@@ -19,7 +19,7 @@ namespace AmmoGraph.Client
             new Color32(128,190,144,255), new Color32(221,143,159,255), new Color32(132,167,228,255),
             new Color32(200,189,136,255), new Color32(202,156,118,255)
         };
-        static readonly string[] Symbols = { "●", "■", "◆", "▲", "▼", "✚", "⬟", "◕", "⬢", "◀" };
+        static readonly string[] Symbols = { "●", "■", "◆", "▲", "▼", "✚", "⬟", "⬢", "◀" };
         readonly List<TextMeshProUGUI> labels = new List<TextMeshProUGUI>();
         readonly List<Vector2> occupied = new List<Vector2>();
         readonly List<PlotPoint> rendered = new List<PlotPoint>();
@@ -36,7 +36,11 @@ namespace AmmoGraph.Client
         Vector2 dragPoint;
         Rect bounds;
         Action viewportChanged;
-        Action<IReadOnlyList<ReferenceAmmo>> pick, hover;
+        Action<IReadOnlyList<ReferenceAmmo>> pick;
+        Action<IReadOnlyList<ReferenceAmmo>, Vector2?> hover;
+        Vector2? pointer;
+        string focus;
+        internal Rect PlotBounds => bounds;
 
         internal int PlotCount => data.Length;
         internal double LastRebuildMilliseconds { get; private set; }
@@ -44,7 +48,7 @@ namespace AmmoGraph.Client
         internal static string CaliberSymbol(int index) => Symbols[index % Symbols.Length];
 
         internal void Initialize(GraphUi factory, Action<IReadOnlyList<ReferenceAmmo>> onPick,
-            Action<IReadOnlyList<ReferenceAmmo>> onHover, Action changed)
+            Action<IReadOnlyList<ReferenceAmmo>, Vector2?> onHover, Action changed)
         {
             ui = factory;
             pick = onPick;
@@ -161,6 +165,7 @@ namespace AmmoGraph.Client
             for (int i = labelCount; i < labels.Count; i++) labels[i].gameObject.SetActive(false);
             SetVerticesDirty();
             overflow.SetVerticesDirty();
+            RefreshHover();
         }
 
         void Label(Vector2 position, float width, string value, TextAlignmentOptions alignment, float size)
@@ -206,11 +211,40 @@ namespace AmmoGraph.Client
             {
                 var point = rendered[i];
                 string id = point.Datum.Ammo.VariantId;
-                bool active = id == selected, baseline = id == compared;
-                if (!active && !baseline && i % stride != 0) continue;
-                if (active || baseline)
-                    Marker(mesh, point.Position, 9, 0, active ? GraphUi.Accent : GraphUi.Ink);
-                Marker(mesh, point.Position, active ? 6.5f : 5, point.Datum.ColorIndex % 10, CaliberColor(point.Datum.ColorIndex));
+                if (id == selected || id == compared || i % stride != 0) continue;
+                DrawMarker(mesh, point);
+            }
+            foreach (var point in rendered)
+                if (point.Datum.Ammo.VariantId == compared) DrawMarker(mesh, point, 1);
+            foreach (var point in rendered)
+                if (point.Datum.Ammo.VariantId == selected) DrawMarker(mesh, point, 2);
+        }
+
+        static void DrawMarker(VertexHelper mesh, PlotPoint point, int emphasis = 0)
+        {
+            if (emphasis == 1) Ring(mesh, point.Position, 8.5f, 1.1f, GraphUi.Accent);
+            if (emphasis == 2) Ring(mesh, point.Position, 10.1f, 2.2f, Color.white);
+            Marker(mesh, point.Position, emphasis == 2 ? 6.5f : 5, point.Datum.ColorIndex % Symbols.Length,
+                CaliberColor(point.Datum.ColorIndex));
+        }
+
+        static void Ring(VertexHelper mesh, Vector2 center, float radius, float width, Color32 color)
+        {
+            const int segments = 16;
+            int start = mesh.currentVertCount;
+            for (int i = 0; i < segments; i++)
+            {
+                float angle = 2 * Mathf.PI * i / segments;
+                var normal = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle));
+                mesh.AddVert(center + normal * radius, color, Vector2.zero);
+                mesh.AddVert(center + normal * (radius - width), color, Vector2.zero);
+            }
+            for (int i = 0; i < segments; i++)
+            {
+                int a = start + i * 2;
+                int b = start + ((i + 1) % segments) * 2;
+                mesh.AddTriangle(a, b, b + 1);
+                mesh.AddTriangle(a, b + 1, a + 1);
             }
         }
 
@@ -233,8 +267,8 @@ namespace AmmoGraph.Client
                 Quad(mesh, center.x - 1.6f, center.y - radius, center.x + 1.6f, center.y + radius, color);
                 return;
             }
-            int vertices = mode == 0 ? 9 : mode == 1 || mode == 2 ? 4 : mode == 6 ? 5 : mode == 7 ? 8 : mode == 8 ? 6 : 3;
-            float rotation = mode == 1 ? Mathf.PI / 4 : mode == 4 ? -Mathf.PI / 2 : mode == 9 ? Mathf.PI : Mathf.PI / 2;
+            int vertices = mode == 0 ? 9 : mode == 1 || mode == 2 ? 4 : mode == 6 ? 5 : mode == 7 ? 6 : 3;
+            float rotation = mode == 1 ? Mathf.PI / 4 : mode == 4 ? -Mathf.PI / 2 : mode == 8 ? Mathf.PI : Mathf.PI / 2;
             int first = mesh.currentVertCount;
             mesh.AddVert(center, color, Vector2.zero);
             for (int i = 0; i < vertices; i++)
@@ -250,16 +284,28 @@ namespace AmmoGraph.Client
         bool Position(PointerEventData e, out Vector2 position) =>
             RectTransformUtility.ScreenPointToLocalPointInRectangle(rectTransform, e.position, e.enterEventCamera, out position);
 
-        internal ReferenceAmmo[] GroupAt(Vector2 position) => rendered
+        internal ReferenceAmmo[] GroupAt(Vector2 position) => PointsAt(position).Select(item => item.Datum.Ammo).ToArray();
+
+        IEnumerable<PlotPoint> PointsAt(Vector2 position) => rendered
             .Where(item => (item.Position - position).sqrMagnitude <= HitRadius * HitRadius)
-            .OrderBy(item => (item.Position - position).sqrMagnitude).ThenBy(item => item.Datum.Ammo.VariantId, StringComparer.Ordinal)
-            .Select(item => item.Datum.Ammo).ToArray();
+            .OrderBy(item => (item.Position - position).sqrMagnitude).ThenBy(item => item.Datum.Ammo.VariantId, StringComparer.Ordinal);
 
         public void OnPointerMove(PointerEventData e)
         {
-            if (!dragging && Position(e, out var position)) hover(GroupAt(position));
+            if (Position(e, out var position)) { pointer = position; focus = null; RefreshHover(); }
         }
-        public void OnPointerExit(PointerEventData e) => hover(Array.Empty<ReferenceAmmo>());
+        public void OnPointerExit(PointerEventData e) { pointer = null; RefreshHover(); }
+        public void OnDeselect(BaseEventData e) { focus = null; RefreshHover(); }
+
+        void RefreshHover()
+        {
+            var focused = rendered.FindIndex(point => point.Datum.Ammo.VariantId == focus);
+            Vector2? anchor = focused >= 0 ? rendered[focused].Position : pointer;
+            var options = !dragging && anchor.HasValue && bounds.Contains(anchor.Value)
+                ? PointsAt(anchor.Value).OrderByDescending(item => item.Datum.Ammo.VariantId == focus).ToArray()
+                : Array.Empty<PlotPoint>();
+            hover(options.Select(item => item.Datum.Ammo).ToArray(), options.Length != 0 ? options[0].Position : (Vector2?)null);
+        }
         public void OnPointerClick(PointerEventData e)
         {
             if (!dragging && e.button == PointerEventData.InputButton.Left && Position(e, out var position))
@@ -292,7 +338,7 @@ namespace AmmoGraph.Client
         public void OnBeginDrag(PointerEventData e)
         {
             dragging = viewport != null && Position(e, out dragPoint) && bounds.Contains(dragPoint);
-            if (dragging) hover(Array.Empty<ReferenceAmmo>());
+            if (dragging) RefreshHover();
         }
         public void OnDrag(PointerEventData e)
         {
@@ -303,7 +349,7 @@ namespace AmmoGraph.Client
             viewport.Y -= delta.y / bounds.height / viewport.Scale;
             UpdatedViewport();
         }
-        public void OnEndDrag(PointerEventData e) { dragging = false; }
+        public void OnEndDrag(PointerEventData e) { dragging = false; RefreshHover(); }
 
         void UpdatedViewport()
         {
@@ -317,13 +363,26 @@ namespace AmmoGraph.Client
         {
             if (rendered.Count == 0) return;
             focusIndex = (focusIndex + (e.moveDir == MoveDirection.Right || e.moveDir == MoveDirection.Down ? 1 : rendered.Count - 1)) % rendered.Count;
-            hover(GroupAt(rendered[focusIndex].Position));
+            focus = rendered[focusIndex].Datum.Ammo.VariantId;
+            RefreshHover();
             e.Use();
         }
         public void OnSubmit(BaseEventData e)
         {
-            if (rendered.Count > 0) pick(GroupAt(rendered[focusIndex % rendered.Count].Position));
+            if (rendered.Count > 0)
+                pick(PointsAt(rendered[focusIndex % rendered.Count].Position).OrderByDescending(item => item.Datum.Ammo.VariantId == focus)
+                    .Select(item => item.Datum.Ammo).ToArray());
         }
+
+#if AMMOGRAPH_DIAGNOSTICS
+        internal Vector2 ProbePoint(string variant)
+        {
+            var point = rendered.First(item => item.Datum.Ammo.VariantId == variant).Position;
+            var canvas = GetComponentInParent<Canvas>().rootCanvas;
+            return RectTransformUtility.WorldToScreenPoint(canvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : canvas.worldCamera,
+                rectTransform.TransformPoint(point));
+        }
+#endif
 
         readonly struct GraphPlotPoint
         {

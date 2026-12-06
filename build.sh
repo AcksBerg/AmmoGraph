@@ -20,7 +20,7 @@ if [[ ${AMMOGRAPH_BUILD_DIAGNOSTICS:-1} != 0 ]]; then
 fi
 for source in "$project"/src/*.cs; do
     case "${source##*/}" in
-        DiagnosticPlugin.cs|DiagnosticFlightGeometry.cs|TrajectoryDiagnostic.cs|ProductionDiagnostic.cs|InfrastructureDiagnostic.cs|CharacterUiDiagnostic.cs|EditorUiDiagnostic.cs)
+        DiagnosticPlugin.cs|DiagnosticFlightGeometry.cs|TrajectoryDiagnostic.cs|ProductionDiagnostic.cs|InfrastructureDiagnostic.cs|CharacterUiDiagnostic.cs|EditorUiDiagnostic.cs|UsabilityDiagnostic.cs)
             if [[ ${AMMOGRAPH_BUILD_DIAGNOSTICS:-1} == 0 ]]; then
                 continue
             fi

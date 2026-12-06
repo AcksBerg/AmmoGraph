@@ -10,115 +10,218 @@ namespace AmmoGraph.Client
 {
     internal sealed partial class SimulatorEditorView
     {
-        const int OrdersPerPage = 20;
         static readonly string[] PatternNames = { "Editor.Start", "Editor.Middle", "Editor.End" };
 
         void DrawMagazine(EditorFlow flow)
         {
-            var draft = Draft;
-            string template = draft.MagazineTemplate;
-            var model = native.Describe(template);
-            int capacity = model == null ? 0 : native.Capacity(template);
-            flow.Text(T("Editor.Magazine"), 40, 23, GraphUi.Accent);
-            var head = flow.Row(64, GraphUi.Background);
-            if (model != null) Icon(head, template, 48);
-            RowLabel(head, model == null ? .012f : .07f, .56f, model?.Name ??
-                (template == null ? T("Editor.Loose") : T("Editor.Missing") + " · " + template), 19, GraphUi.Ink);
-            Button(head, .57f, .80f, T("Editor.Choose"), () =>
-                OpenItems(T("Editor.MagazineCatalog"), native.Magazines(), item => { CloseModal(); SetMagazine(item.Id); }));
-            Button(head, .81f, 1, T("Editor.Loose"), () => SetMagazine(null));
-            string count = T("Editor.Loaded") + " " + draft.FiringOrder.Count;
-            if (capacity > 0) count += "  ·  " + T("Editor.Capacity") + " " + capacity +
-                "  ·  " + T("Editor.Remaining") + " " + Math.Max(0, capacity - draft.FiringOrder.Count);
-            if (draft.ImportedMagazineCapacity.HasValue) count += "  ·  " + T("Editor.ImportedCapacity") + " " + draft.ImportedMagazineCapacity;
-            flow.Text(count, 36, 18);
-            if (capacity > 0)
-            {
-                var calibers = native.Cartridges(template).Select(item => item.Caliber)
-                    .Where(caliber => !string.IsNullOrWhiteSpace(caliber)).Distinct(StringComparer.Ordinal)
-                    .Select(caliber => NativeEditorData.Localize(caliber, caliber));
-                flow.Text(T("Editor.Compatible") + "  " + string.Join(", ", calibers), 28, 16, GraphUi.Muted);
-            }
+            var item = native.Describe(Draft.MagazineTemplate);
+            flow.Text(T("Editor.Magazine"), 42, 23, GraphUi.Accent);
+            var heading = flow.Row(65, GraphUi.Field);
+            if (item != null) Icon(heading, item.Id, 48);
+            RowLabel(heading, .10f, .97f, item?.Name ?? T("Editor.Loose"), 20, GraphUi.Ink);
+            flow.Text(MagazineCount(), 38, 17);
             var actions = flow.Row(44, GraphUi.Background);
-            Button(actions, 0, .34f, T("Editor.AddRound"), () => ChooseCartridge(id => AddCartridge(id)));
-            Button(actions, .35f, .68f, T(draft.EditorPattern == null ? "Editor.Pattern" : "Editor.Explicit"), ChangeMode);
-            Button(actions, .69f, 1, T("Editor.Clear"), () =>
+            Button(actions, 0, .54f, T("Editor.EditMagazine"), OpenMagazinePopup);
+            Button(actions, .55f, 1, T("Graph.ExcludedMagazines"), openMagazineSettings);
+            if (MagazineExcluded()) flow.Text(T("Editor.MagazineExcluded"), 48, 16, GraphUi.Negative);
+            if (reference == null) flow.Text(T("Editor.MagazineReferenceMissing"), 50, 16, GraphUi.Muted);
+        }
+
+        string MagazineCount()
+        {
+            int capacity = native.Describe(Draft.MagazineTemplate)?.Supported == true ? native.Capacity(Draft.MagazineTemplate) : 0;
+            string loaded = T("Editor.Loaded") + " " + Draft.FiringOrder.Count;
+            if (capacity > 0) loaded += "  ·  " + T("Editor.Capacity") + " " + capacity +
+                "  ·  " + T("Editor.Remaining") + " " + Math.Max(0, capacity - Draft.FiringOrder.Count);
+            return loaded;
+        }
+
+        bool MagazineExcluded() => application.State.Graph.ExcludedMagazines.Contains(Draft.MagazineTemplate);
+
+        internal void OpenMagazinePopup()
+        {
+            if (magazinePopup != null) return;
+            magazineOffset = orderOffset = 0;
+            magazinePopup = OpenNativeWindow(PassiveEftVisuals.WindowKind.Magazine, out magazineVisuals, out magazineArt);
+            if (magazinePopup != null) RenderMagazinePopup();
+        }
+
+        void RenderMagazinePopup()
+        {
+            if (magazineList != null) magazineOffset = magazineList.Offset;
+            if (orderList != null) orderOffset = orderList.Offset;
+            PrepareWindow(magazinePopup, T("Editor.MagazinePreset"), magazineVisuals, magazineArt);
+            var controls = GraphUi.Rect("Preset editor header", magazinePopup);
+            EditorFlow.Place(controls, 0, 1, 49, 48);
+            Button(controls, 0, .23f, T("Editor.GamePresets"), OpenGamePresets);
+            Button(controls, .235f, .49f, T(Draft.EditorPattern == null ? "Editor.Pattern" : "Editor.Explicit"), ChangeMode);
+            Button(controls, .495f, .76f, T("Graph.ExcludedMagazines"), openMagazineSettings);
+            Button(controls, .765f, 1, T("Editor.Clear"), () =>
             {
-                orderPage = previewPage = 0;
                 Commit(EditorDraft.WithMagazine(Draft, Array.Empty<string>(), Draft.MagazineTemplate));
+                magazineOffset = orderOffset = 0;
             });
-
-            if (draft.EditorPattern != null)
+            var widths = GraphUi.Rect("Magazine editors", magazinePopup);
+            GraphUi.Anchor(widths, 0, 0, 1, 1, 5, 96, -5, -103);
+            var left = GraphUi.Rect("Preset composition", widths);
+            GraphUi.Anchor(left, 0, 0, .62f, 1, 0, 0, -4, 0);
+            var right = GraphUi.Rect("Firing sequence", widths);
+            GraphUi.Anchor(right, .62f, 0, 1, 1, 3, 0, 0, 0);
+            var groupsTitle = GraphUi.Rect("Loading pattern", left);
+            EditorFlow.Place(groupsTitle, 0, 1, 0, 40);
+            RowLabel(groupsTitle, 0, Draft.EditorPattern == null ? .60f : .45f,
+                T(Draft.EditorPattern == null ? "Editor.Explicit" : "Editor.Pattern"), 18, GraphUi.Accent);
+            if (Draft.EditorPattern is MagazinePattern pattern)
             {
-                var mode = flow.Row(43, GraphUi.Background);
-                for (int i = 0; i < PatternNames.Length; i++)
+                RowLabel(groupsTitle, .47f, .73f, T("Editor.Loaded"), 16, GraphUi.Ink);
+                Number(groupsTitle, .74f, 1, pattern.Loaded, SetPatternCount, "Editor.CountInvalid");
+            }
+            else Button(groupsTitle, .59f, 1, T("Editor.AddRound"), () => ChooseCartridge(id => AddCartridge(id)));
+            var leftScroll = GraphUi.Scroll(left, "Magazine composition scroll", false, true);
+            GraphUi.Anchor(EditorFlow.Rect(leftScroll), 0, 0, 1, 1, 0, 0, 0, -44);
+            magazineList = ContinuousRows.Attach(leftScroll, 55);
+            magazineList.Set(MagazineRows(), false, magazineOffset);
+            var caption = GraphUi.Rect("Exact firing order caption", right);
+            EditorFlow.Place(caption, 0, 1, 0, 40);
+            RowLabel(caption, 0, 1, T("Editor.Order"), 18, GraphUi.Accent);
+            var rightScroll = GraphUi.Scroll(right, "Exact firing order scroll", false, true);
+            GraphUi.Anchor(EditorFlow.Rect(rightScroll), 0, 0, 1, 1, 0, 0, 0, -44);
+            orderList = ContinuousRows.Attach(rightScroll, 39);
+            orderList.Set(FiringRows(), false, orderOffset);
+
+            var footer = GraphUi.Rect("Native magazine preview and capacity", magazinePopup);
+            GraphUi.Anchor(footer, 0, 0, 1, 0, 5, 3, -5, 89);
+            GraphUi.Paint(footer, GraphUi.Field);
+            var current = native.Describe(Draft.MagazineTemplate);
+            if (current?.Supported == true) Icon(footer, current.Id, 52);
+            RowLabel(footer, .072f, .66f, (current?.Name ?? (Draft.MagazineTemplate == null ? T("Editor.Loose") :
+                T("Editor.Missing") + " " + Draft.MagazineTemplate)) + "\n" + MagazineCount() +
+                (MagazineExcluded() ? " · " + T("Editor.MagazineExcluded") : "") +
+                (magazineIssue == null ? "" : "\n" + magazineIssue.Text(text)), 16,
+                MagazineExcluded() || magazineIssue != null ? GraphUi.Negative : GraphUi.Ink);
+            Button(footer, .66f, .84f, T("Editor.Choose"), ChooseMagazine,
+                reference == null ? T("Editor.MagazineReferenceMissing") : T("Editor.MagazineCatalog")).interactable = reference != null;
+            Button(footer, .845f, 1, T("Editor.Loose"), () => SetMagazine(null));
+        }
+
+        IEnumerable<ContinuousRows.Entry> FiringRows()
+        {
+            long shot = 1;
+            foreach (var group in EditorDraft.Groups(Draft.FiringOrder))
+            {
+                long first = shot;
+                shot += group.Count;
+                yield return new ContinuousRows.Entry("shot" + first, row =>
                 {
-                    int part = i;
-                    var button = Button(mode, i * .218f, (i + 1) * .218f, T(PatternNames[i]), () =>
-                    {
-                        patternPart = part;
-                        orderPage = 0;
-                        dirty = true;
-                    });
-                    if (i == patternPart) button.GetComponent<UnityEngine.UI.Image>().color = GraphUi.Selected;
-                }
-                RowLabel(mode, .67f, .86f, T("Editor.Loaded"), 16, GraphUi.Ink);
-                Number(mode, .865f, 1, draft.EditorPattern.Loaded, value => SetPatternCount(value), "Editor.CountInvalid");
+                    RowLabel(row, 0, 1, Prefix(first, group.Count) + "   " +
+                        (native.Describe(group.Template)?.Name ?? group.Template) +
+                        (first == 1 ? "  ·  " + T("Editor.First") : ""), 16, first == 1 ? GraphUi.Accent : GraphUi.Ink);
+                });
             }
+            if (shot == 1)
+                yield return new ContinuousRows.Entry("empty", row => RowLabel(row, 0, 1,
+                    T(Draft.EditorPattern == null ? "Editor.EmptyMagazine" : "Editor.PatternInvalid"), 16, GraphUi.Muted));
+        }
 
-            var groups = EditableGroups();
-            int maxPage = Math.Max(0, (groups.Count - 1) / OrdersPerPage);
-            orderPage = Mathf.Clamp(orderPage, 0, maxPage);
-            if (groups.Count == 0) flow.Text(T("Editor.EmptyMagazine"), 34, 16, GraphUi.Muted);
-            if (groups.Count > OrdersPerPage)
+        IEnumerable<ContinuousRows.Entry> MagazineRows()
+        {
+            var pattern = Draft.EditorPattern;
+            if (pattern == null)
             {
-                var page = flow.Row(36);
-                Button(page, 0, .15f, "‹", () => { orderPage = Math.Max(0, orderPage - 1); dirty = true; });
-                RowLabel(page, .16f, .81f, (orderPage + 1) + " / " + (maxPage + 1), 16, GraphUi.Muted);
-                Button(page, .84f, 1, "›", () => { orderPage = Math.Min(maxPage, orderPage + 1); dirty = true; });
+                int index = 0;
+                foreach (var group in EditorDraft.Groups(Draft.FiringOrder))
+                    yield return MagazineRow(group, index++, -1);
+                yield break;
             }
-            long start = 1 + groups.Take(orderPage * OrdersPerPage).Sum(group => (long)group.Count);
-            for (int i = orderPage * OrdersPerPage; i < groups.Count && i < (orderPage + 1) * OrdersPerPage; i++)
+            var parts = new[] { pattern.Start, pattern.Middle, pattern.End };
+            for (int part = 0; part < parts.Length; part++)
             {
-                int index = i;
-                var group = groups[i];
-                var row = flow.Row(41, GraphUi.Background);
+                int section = part;
+                yield return new ContinuousRows.Entry("part" + section, row =>
+                {
+                    var iconRect = GraphUi.Rect("Native composition icon", row);
+                    GraphUi.Anchor(iconRect, 0, .5f, 0, .5f, 6, -13, 32, 13);
+                    var icon = GraphUi.Paint(iconRect, GraphUi.Accent);
+                    icon.sprite = magazineArt.Pattern[section];
+                    icon.enabled = icon.sprite != null;
+                    icon.preserveAspect = true;
+                    RowLabel(row, .085f, .57f, T(PatternNames[section]), 18, GraphUi.Accent);
+                    Button(row, .57f, 1, T("Editor.AddRound"), () =>
+                        ChooseCartridge(id => { patternPart = section; AddCartridge(id); }));
+                });
+                for (int i = 0; i < parts[section].Count; i++)
+                    yield return MagazineRow(parts[section][i], i, section);
+            }
+        }
+
+        ContinuousRows.Entry MagazineRow(CartridgeGroup group, int index, int part)
+        {
+            return new ContinuousRows.Entry(part + "/" + index, row =>
+            {
+                var background = GraphUi.Rect("Native cartridge silhouette", row);
+                GraphUi.Anchor(background, .13f, 0, 1, 1, 0, 2, 0, -2);
+                magazineVisuals.Place(magazineArt.Row, background, "Native selected cartridge artwork");
+                var cell = GraphUi.Rect("Native selector cell", row);
+                GraphUi.Anchor(cell, .14f, 0, .56f, 1, 0, 3, 0, -3);
+                magazineVisuals.Place(magazineArt.Selector, cell, "Native selector artwork");
                 var ammo = native.Describe(group.Template);
-                var display = ammo?.Name ?? T("Editor.Missing") + " · " + group.Template;
-                string prefix = draft.EditorPattern == null ? Prefix(start, group.Count) : (i + 1).ToString(CultureInfo.InvariantCulture);
-                RowLabel(row, .012f, .45f, prefix + "  " + display, 16, ammo == null ? GraphUi.Negative : GraphUi.Ink);
-                Number(row, .455f, .54f, group.Count, value => ChangeGroup(index, value), "Editor.CountInvalid");
-                Button(row, .55f, .64f, "↑", () => Reorder(index, -1), T("Editor.Up")).interactable = index > 0;
-                Button(row, .645f, .735f, "↓", () => Reorder(index, 1), T("Editor.Down")).interactable = index + 1 < groups.Count;
-                Button(row, .74f, .87f, T("Editor.Replace"), () => ChooseCartridge(id => ChangeGroup(index, group.Count, id)), display);
-                Button(row, .875f, 1, T("Editor.Remove"), () => ChangeGroup(index, 0));
-                start += group.Count;
-            }
+                var display = ammo?.ShortName ?? group.Template;
+                if (ammo != null) Icon(cell, ammo.Id, 34);
+                Button(row, .22f, .56f, display + " ▾", () => ChooseCartridge(id =>
+                {
+                    if (part >= 0) patternPart = part;
+                    ChangeGroup(index, group.Count, id);
+                }), ammo?.Name ?? display);
+                Number(row, .59f, .72f, group.Count, value =>
+                {
+                    if (part >= 0) patternPart = part;
+                    ChangeGroup(index, value);
+                }, "Editor.CountInvalid");
+                var up = Button(row, .015f, .12f, "↑", () => { if (part >= 0) patternPart = part; Reorder(index, -1); }, T("Editor.Up"));
+                GraphUi.Anchor(EditorFlow.Rect(up), .015f, .5f, .12f, 1, 0, 1, 0, -1);
+                var down = Button(row, .015f, .12f, "↓", () => { if (part >= 0) patternPart = part; Reorder(index, 1); }, T("Editor.Down"));
+                GraphUi.Anchor(EditorFlow.Rect(down), .015f, 0, .12f, .5f, 0, 1, 0, -1);
+                Button(row, .84f, 1, "×", () => { if (part >= 0) patternPart = part; ChangeGroup(index, 0); }, T("Editor.Remove"));
+            });
+        }
 
-            flow.Text(T("Editor.Order"), 43, 21, GraphUi.Accent);
-            var order = EditorDraft.Groups(draft.FiringOrder);
-            if (order.Count == 0) flow.Text(T(draft.EditorPattern == null ? "Editor.EmptyMagazine" : "Editor.PatternInvalid"), 45, 17);
-            else
+        void OpenGamePresets()
+        {
+            if (Draft.MagazineTemplate == null) { Error(new EditorIssue("Editor.MustSelectMagazine")); return; }
+            var source = application.ReadGameMagazinePresets();
+            OpenChoices(T("Editor.GamePresets"), source.Select(preset => new EditorChoice(preset.Name, preset.Id, () =>
             {
-                int lastPage = (order.Count - 1) / OrdersPerPage;
-                previewPage = Mathf.Clamp(previewPage, 0, lastPage);
-                int pageStart = previewPage * OrdersPerPage;
-                if (lastPage > 0)
+                try
                 {
-                    var page = flow.Row(36);
-                    Button(page, 0, .15f, "‹", () => { previewPage = Math.Max(0, previewPage - 1); dirty = true; });
-                    RowLabel(page, .16f, .81f, (previewPage + 1) + " / " + (lastPage + 1), 16, GraphUi.Muted);
-                    Button(page, .84f, 1, "›", () => { previewPage = Math.Min(lastPage, previewPage + 1); dirty = true; });
+                    var imported = preset.Import(native, Draft.MagazineTemplate);
+                    var before = Draft;
+                    var replacement = EditorDraft.Import(before, imported);
+                    var issue = native.MagazineIssue(replacement);
+                    if (issue != null) { Error(issue); return; }
+                    CloseModal();
+                    Confirm(T("Editor.GamePresets"), string.Format(textCulture(), T("Editor.ImportPresetConfirm"), preset.Name,
+                        imported.FiringOrder.Count), () =>
+                    {
+                        if (ReferenceEquals(Draft, before)) Commit(replacement);
+                        else Error(new EditorIssue("Editor.ConflictChanged"));
+                    });
                 }
-                long first = 1 + order.Take(pageStart).Sum(group => (long)group.Count);
-                foreach (var group in order.Skip(pageStart).Take(OrdersPerPage))
-                {
-                    string name = native.Describe(group.Template)?.Name ?? group.Template;
-                    flow.Text(Prefix(first, group.Count) + "  " + name + (first == 1 ? "  ·  " + T("Editor.First") : ""), 30, 16,
-                        first == 1 ? GraphUi.Accent : GraphUi.Ink);
-                    first += group.Count;
-                }
+                catch (Exception error) { Error(NativeEditorData.Issue(error)); }
+            })).ToArray());
+        }
+
+        void ChooseMagazine()
+        {
+            if (reference == null) { Error(new EditorIssue("Editor.MagazineReferenceMissing")); return; }
+            var graph = application.State.Graph;
+            var filter = (reference, graph.ExcludedCalibers, graph.ExcludedTemplates, graph.IncludedDefaultCalibers,
+                graph.IncludedDefaultTemplates, graph.ExcludedMagazines);
+            if (!magazineFilter.Equals(filter))
+            {
+                availableMagazines = native.AvailableMagazines(reference, graph);
+                magazineFilter = filter;
             }
+            OpenItems(T("Editor.MagazineCatalog"), availableMagazines, item => { CloseModal(); SetMagazine(item.Id); });
         }
 
         static string Prefix(long first, int count) => count == 1 ? first.ToString(CultureInfo.InvariantCulture) :
@@ -144,7 +247,13 @@ namespace AmmoGraph.Client
                 Commit(EditorDraft.ApplyPattern(draft, new MagazinePattern(null, EditorDraft.Groups(draft.FiringOrder),
                     null, draft.FiringOrder.Count)));
             }
-            else Commit(EditorDraft.WithMagazine(draft, draft.FiringOrder, draft.MagazineTemplate));
+            else
+            {
+                var explicitOrder = EditorDraft.WithMagazine(draft, draft.FiringOrder, draft.MagazineTemplate);
+                if (draft.EditorPattern.Loaded > 0 && draft.FiringOrder.Count == 0)
+                    Confirm(T("Editor.Explicit"), T("Editor.DiscardPattern"), () => Commit(explicitOrder));
+                else Commit(explicitOrder);
+            }
         }
 
         List<CartridgeGroup> EditableGroups()
@@ -225,6 +334,8 @@ namespace AmmoGraph.Client
                 draft.MagazineTemplate, capacity: draft.ImportedMagazineCapacity));
         }
 
+        bool headDetail;
+
         HitZoneDescriptor selectedZone() => zones.FirstOrDefault(zone => zone.Id == Draft.HitZone);
         string RegionName(string part) => T("Editor." + part);
         static readonly Regex WordBoundary = new Regex("(?<=[a-z])(?=[A-Z])", RegexOptions.CultureInvariant);
@@ -240,44 +351,53 @@ namespace AmmoGraph.Client
         {
             flow.Text(T("Editor.Target"), 42, 23, GraphUi.Accent);
             flow.Text(T("Editor.Pose") + " · " + NativeHitZoneCatalog.Pose, 37, 16, GraphUi.Muted);
-            flow.Text(T("Editor.PoseHealth"), 34, 18);
-            var allRegions = zones.Select(zone => zone.BodyPart).Distinct().ToArray();
-            if (region == null || !allRegions.Contains(region)) region = allRegions.FirstOrDefault();
-            var group = flow.Row(48, GraphUi.Background);
-            for (int i = 0; i < allRegions.Length; i++)
-            {
-                string key = allRegions[i];
-                int count = allRegions.Length;
-                string maximum = health.TryGetValue(key, out float value) ? value.ToString("0.#", CultureInfo.InvariantCulture) : "—";
-                var button = Button(group, (float)i / count, (float)(i + 1) / count, RegionName(key) + " " + maximum, () =>
-                {
-                    region = key;
-                    Commit(EditorDraft.WithTarget(Draft, null, Draft.Approach, Draft.PelletHitPercent));
-                });
-                if (region == key) button.GetComponent<UnityEngine.UI.Image>().color = GraphUi.Selected;
-            }
-            var control = flow.Row(44, GraphUi.Background);
-            var active = selectedZone();
-            RowLabel(control, .01f, .34f, T("Editor.Zone"), 18, GraphUi.Ink);
-            Button(control, .34f, 1, active == null ? T("Editor.ChooseZone") : ZoneName(active), () => OpenZonePicker(region));
             var direction = flow.Row(45, GraphUi.Background);
-            RowLabel(direction, .011f, .27f, T("Editor.Approach"), 18, GraphUi.Ink);
             var approaches = (ImpactApproach[])Enum.GetValues(typeof(ImpactApproach));
             for (int i = 0; i < approaches.Length; i++)
             {
                 var approach = approaches[i];
-                var button = Button(direction, .27f + i * .146f, .27f + (i + 1) * .146f, T("Editor." + approach),
-                    () => SetTarget(Draft.HitZone, approach, Draft.PelletHitPercent));
+                var button = Button(direction, (float)i / approaches.Length, (float)(i + 1) / approaches.Length,
+                    T("Editor." + approach), () => SetTarget(Draft.HitZone, approach, Draft.PelletHitPercent));
                 if (approach == Draft.Approach) button.GetComponent<UnityEngine.UI.Image>().color = GraphUi.Selected;
             }
+            var view = flow.Row(44, GraphUi.Background);
+            Button(view, 0, .28f, T("Editor.FullBody"), () => { headDetail = false; dirty = true; })
+                .GetComponent<UnityEngine.UI.Image>().color = headDetail ? GraphUi.Field : GraphUi.Selected;
+            Button(view, .285f, .56f, T("Editor.HeadDetail"), () => { headDetail = true; dirty = true; })
+                .GetComponent<UnityEngine.UI.Image>().color = headDetail ? GraphUi.Selected : GraphUi.Field;
+            Button(view, .565f, 1, T("Editor.ZoneList"), () => OpenZonePicker(null));
+            var active = selectedZone();
+            if (zones.Count != 0)
+            {
+                var body = flow.Row(headDetail ? 365 : 425, GraphUi.Background);
+                var graphic = GraphUi.Rect("Native hit-zone projection", body);
+                GraphUi.Anchor(graphic, 0, 0, .65f, 1, 4, 4, -4, -4);
+                var information = RowLabel(body, .65f, .99f, "", 17, GraphUi.Ink);
+                information.enableWordWrapping = true;
+                Action<string> describe = id =>
+                {
+                    var pointing = id == null ? active : zones.FirstOrDefault(zone => zone.Id == id);
+                    if (pointing == null) { information.text = T("Editor.ChooseZone"); return; }
+                    string maximum = health.TryGetValue(pointing.BodyPart, out float value)
+                        ? " · " + value.ToString("0.#", CultureInfo.InvariantCulture) + " HP" : "";
+                    information.text = ZoneName(pointing) + "\n" + RegionName(pointing.BodyPart) + maximum;
+                };
+                describe(null);
+                graphic.gameObject.AddComponent<HitZoneProjection>().Bind(native.Adapter().GetCatalog(), Draft.Approach, headDetail,
+                    Draft.HitZone, id => SetTarget(id, Draft.Approach, Draft.PelletHitPercent), describe);
+            }
             var pellets = flow.Row(42, GraphUi.Background);
-            RowLabel(pellets, .011f, .37f, T("Editor.Pellets"), 18, GraphUi.Ink);
-            Number(pellets, .375f, .52f, Draft.PelletHitPercent,
+            bool selectable = native.HasMultipleProjectiles(Draft.FiringOrder);
+            string hint = selectable ? T("Editor.PelletRule") : T("Editor.PelletsInactive");
+            RowLabel(pellets, .011f, .37f, T("Editor.Pellets"), 18, selectable ? GraphUi.Ink : GraphUi.Muted);
+            var field = Number(pellets, .375f, .52f, Draft.PelletHitPercent,
                 value => SetTarget(Draft.HitZone, Draft.Approach, value), "Editor.PelletInvalid");
-            Button(pellets, .54f, .69f, "0%", () => SetTarget(Draft.HitZone, Draft.Approach, 0));
-            Button(pellets, .70f, .84f, "50%", () => SetTarget(Draft.HitZone, Draft.Approach, 50));
-            Button(pellets, .85f, 1, "100%", () => SetTarget(Draft.HitZone, Draft.Approach, 100));
-            flow.Text(T("Editor.PelletRule"), 43, 16, GraphUi.Muted);
+            field.interactable = selectable;
+            field.gameObject.AddComponent<GraphHover>().Changed = over => { if (over) ShowTip(hint); else ClearTip(); };
+            Button(pellets, .54f, .69f, "0%", () => SetTarget(Draft.HitZone, Draft.Approach, 0), hint).interactable = selectable;
+            Button(pellets, .70f, .84f, "50%", () => SetTarget(Draft.HitZone, Draft.Approach, 50), hint).interactable = selectable;
+            Button(pellets, .85f, 1, "100%", () => SetTarget(Draft.HitZone, Draft.Approach, 100), hint).interactable = selectable;
+            flow.Text(hint, 43, 16, GraphUi.Muted);
             if (active == null) return;
 
             flow.Text(T("Editor.Candidate"), 34, 18);
@@ -296,7 +416,7 @@ namespace AmmoGraph.Client
 
         internal void OpenZonePicker(string healthPart)
         {
-            OpenChoices(T("Editor.Zone"), zones.Where(zone => zone.BodyPart == healthPart).Select(zone => new EditorChoice(
+            OpenChoices(T("Editor.Zone"), zones.Where(zone => healthPart == null || zone.BodyPart == healthPart).Select(zone => new EditorChoice(
                 ZoneName(zone), RegionName(zone.BodyPart), () => { CloseModal(); SetTarget(zone.Id, Draft.Approach, Draft.PelletHitPercent); })).ToArray());
         }
 

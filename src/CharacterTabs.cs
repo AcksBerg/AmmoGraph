@@ -40,9 +40,11 @@ namespace AmmoGraph.Client
         TabGroup group;
         TabLease lease;
         TabOverflow overflow;
+        CharacterTabArtwork artwork;
         AmmoGraphView view;
         RectTransform ownedPanel;
         Tab[] previousTabs;
+        Tab previousLastVisible;
         int previousIndex = -1;
         bool loadingNavigation;
         internal AmmoGraphView View => view;
@@ -155,13 +157,17 @@ namespace AmmoGraph.Client
             }
 
             var effective = (Tab[])GroupTabs.GetValue(group);
-            if (!ReferenceEquals(previousTabs, effective) || previousIndex != group.SelectedTabIndex)
+            var lastVisible = effective.LastOrDefault(tab => tab != null && tab.gameObject.activeSelf);
+            if (previousTabs == null || !previousTabs.SequenceEqual(effective) || previousIndex != group.SelectedTabIndex ||
+                previousLastVisible != lastVisible)
             {
+                artwork?.Sync(effective);
                 int selectedIndex = group.SelectedTabIndex;
                 if (view.Active && selectedIndex >= 0 && selectedIndex < effective.Length && effective[selectedIndex] != lease.Tab)
                     lease.Tab.Deselect();
                 overflow.RevealActive(effective, selectedIndex);
-                previousTabs = effective;
+                previousTabs = effective.ToArray();
+                previousLastVisible = lastVisible;
                 previousIndex = group.SelectedTabIndex;
             }
             overflow.Tick();
@@ -178,6 +184,8 @@ namespace AmmoGraph.Client
             CharacterUiDiagnostic.BeforeRegistration(this);
 #endif
             lease = Register(Identity, "AmmoGraph", Show, Hide);
+            artwork = new CharacterTabArtwork();
+            artwork.InstallIcon(lease.Tab);
             var watch = System.Diagnostics.Stopwatch.StartNew();
             ownedPanel = GraphUi.Rect("AmmoGraph Character view", inventory.transform);
             view = new AmmoGraphView(ownedPanel, lease.Tab, application, this, log);
@@ -295,6 +303,8 @@ namespace AmmoGraph.Client
                 }
                 finally
                 {
+                    artwork?.Dispose();
+                    artwork = null;
                     try { lease?.Dispose(); }
                     finally
                     {
@@ -305,6 +315,7 @@ namespace AmmoGraph.Client
                         view = null;
                         overflow = null;
                         previousTabs = null;
+                        previousLastVisible = null;
                         previousIndex = -1;
                     }
                 }

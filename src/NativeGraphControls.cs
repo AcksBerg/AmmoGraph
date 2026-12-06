@@ -1,6 +1,7 @@
 using System;
 using TMPro;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
 namespace AmmoGraph.Client
@@ -95,16 +96,41 @@ namespace AmmoGraph.Client
             value.overflowMode = TextOverflowModes.Overflow;
             var placeholder = Label(viewport, hint, 16);
             placeholder.color = Muted;
-            var input = rect.gameObject.AddComponent<TMP_InputField>();
+            var input = rect.gameObject.AddComponent<GraphInput>();
             input.targetGraphic = image;
+            input.transition = Selectable.Transition.None;
             input.textViewport = viewport;
             input.textComponent = value;
             input.placeholder = placeholder;
             input.richText = false;
             input.characterLimit = limit;
-            input.caretColor = Accent;
+            input.customCaretColor = true;
+            input.caretColor = Color.white;
+            input.caretWidth = 2;
+            input.selectionColor = new Color(.56f, .52f, .34f, .65f);
+            input.onSelect.AddListener(_ => image.color = Selected);
+            input.onDeselect.AddListener(_ => image.color = Field);
             input.onValueChanged.AddListener(valueChanged => change(valueChanged));
             return input;
+        }
+
+        internal static void AddVerticalScrollbar(ScrollRect view)
+        {
+            if (view.verticalScrollbar != null) return;
+            var track = Rect("Vertical scrollbar", view.transform);
+            Anchor(track, 1, 0, 1, 1, -12, 0, 0, 0);
+            Anchor(view.viewport, 0, 0, 1, 1, 0, 0, -15, 0);
+            Paint(track, Field, true);
+            var area = Rect("Track", track);
+            Anchor(area, 0, 0, 1, 1, 2, 2, -2, -2);
+            var thumb = Rect("Thumb", area);
+            Anchor(thumb, 0, 0, 1, 1);
+            var scrollbar = track.gameObject.AddComponent<Scrollbar>();
+            scrollbar.handleRect = thumb;
+            scrollbar.targetGraphic = Paint(thumb, Muted, true);
+            scrollbar.direction = Scrollbar.Direction.BottomToTop;
+            view.verticalScrollbar = scrollbar;
+            view.verticalScrollbarVisibility = ScrollRect.ScrollbarVisibility.AutoHide;
         }
 
         internal static ScrollRect Scroll(Transform parent, string name, bool horizontal, bool vertical)
@@ -129,5 +155,16 @@ namespace AmmoGraph.Client
         }
 
         internal static void Glass(RectTransform rect) => Paint(rect, new Color32(0, 0, 0, 175), true);
+    }
+
+    internal sealed class GraphInput : TMP_InputField
+    {
+        public override void OnPointerClick(PointerEventData eventData)
+        {
+            if (eventData.button != PointerEventData.InputButton.Left || !IsInteractable()) return;
+            EventSystem.current?.SetSelectedGameObject(gameObject, eventData);
+            base.OnPointerClick(eventData);
+            ActivateInputField();
+        }
     }
 }

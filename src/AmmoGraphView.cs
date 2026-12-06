@@ -208,7 +208,7 @@ namespace AmmoGraph.Client
             tablePanel = GraphUi.Rect("Comparison table", center);
             tableTitle = Ui.Label(tablePanel, size: 20);
             GraphUi.Anchor(tableTitle.rectTransform, 0, 1, 1, 1, 0, -38, -160, -3);
-            columnsButton = Ui.Button(tablePanel, "Columns", () => OpenSettings(3), 17);
+            columnsButton = Ui.Button(tablePanel, "Columns", () => OpenSettings(GraphSettings.Columns), 17);
             GraphUi.Anchor(Rect(columnsButton), 1, 1, 1, 1, -153, -38, 0, -5);
             var tableRoot = GraphUi.Rect("Table content", tablePanel);
             GraphUi.Anchor(tableRoot, 0, 0, 1, 1, 0, 0, 0, -43);
@@ -241,6 +241,11 @@ namespace AmmoGraph.Client
         {
             if (!Active) return;
             var state = application.Reference;
+            if (sessionRevision != application.SessionRevision)
+            {
+                sessionRevision = application.SessionRevision;
+                CloseModal();
+            }
             if (lastReference != state || language != application.Language || preferences == null)
             {
                 lastReference = state;
@@ -254,7 +259,7 @@ namespace AmmoGraph.Client
                     table.Clear();
                     plot.Clear();
                     art.Clear();
-                    CloseModal();
+                    if (settings == null) CloseModal();
                 }
                 else if (catalog?.Reference != state.Catalog)
                 {
@@ -264,9 +269,10 @@ namespace AmmoGraph.Client
                     art.Clear();
                     currentIconId = null;
                     Rebind(false);
-                    CloseModal();
+                    if (settings == null) CloseModal();
                     announce?.Invoke(FormattableString.Invariant($"AmmoGraph bound {catalog.Reference.Data.Ammunition.Count} variants in {clock.Elapsed.TotalMilliseconds:F1} ms"));
                 }
+                settings?.UpdateSources(catalog, text);
                 SyncChrome();
             }
 
@@ -285,6 +291,7 @@ namespace AmmoGraph.Client
 
             if (Mode == TabGraphMode.Simulator)
             {
+                editor?.SetReference(catalog);
                 editor?.Tick();
                 RefreshSaveStatus();
                 return;
@@ -330,11 +337,11 @@ namespace AmmoGraph.Client
             bool available = catalog != null;
             simulatorPanel.gameObject.SetActive(simulator);
             if (simulator && editor == null)
-                editor = new SimulatorEditorView(simulatorPanel, Ui, application, announce);
+                editor = new SimulatorEditorView(simulatorPanel, Ui, application, announce, () => OpenSettings(GraphSettings.MagazineExclusions));
             if (!simulator) editor?.Hide();
             graphBody.gameObject.SetActive(!simulator && available);
             statePanel.gameObject.SetActive(!simulator && !available);
-            settingsButton.interactable = available && !simulator;
+            settingsButton.interactable = preferences != null;
             graphTab.GetComponent<Image>().color = simulator ? GraphUi.Field : GraphUi.Selected;
             simulatorTab.GetComponent<Image>().color = simulator ? GraphUi.Selected : GraphUi.Field;
             Caption(graphTab, T("Graph.Title"));
@@ -392,7 +399,7 @@ namespace AmmoGraph.Client
 
         IEnumerable<string> AxisChoices(bool horizontal)
         {
-            var configured = horizontal ? preferences.AxisAttributes : preferences.YAxisAttributes;
+            var configured = preferences.AxisAttributes;
             var choices = catalog.Axes.Select(metric => metric.Id).ToArray();
             var allowed = configured.Intersect(choices).ToArray();
             return allowed.Length == 0 ? choices : allowed;
@@ -570,7 +577,7 @@ namespace AmmoGraph.Client
             Save();
         }
 
-        void Hover(IReadOnlyList<ReferenceAmmo> options)
+        void Hover(IReadOnlyList<ReferenceAmmo> options, Vector2? point = null)
         {
             if (catalog == null) return;
             string value = "";
@@ -585,14 +592,27 @@ namespace AmmoGraph.Client
                     DeltaText(catalog.Compare(baseline, candidate, key))));
                 if (options.Count > 1) value = string.Format(catalog.Culture, T("Graph.GroupHint"), options.Count) + "    " + value;
             }
-            if (value == motionTooltip) return;
-            motionTooltip = value;
-            tooltip.text = value;
+            if (value != motionTooltip)
+            {
+                motionTooltip = value;
+                tooltip.text = value;
+            }
             tooltipFrame.gameObject.SetActive(value.Length > 0);
             if (value.Length > 0)
             {
-                float height = Mathf.Min(plotPanel.rect.height * .68f, tooltip.GetPreferredValues(value, tooltipFrame.rect.width - 22, 4000).y + 22);
-                GraphUi.Anchor(tooltipFrame, .45f, 1, 1, 1, 0, -height - 9, -11, -9);
+                Rect visible = plot.PlotBounds;
+                float width = Mathf.Min(330, Mathf.Max(30, visible.width - 8));
+                float height = Mathf.Min(visible.height - 4, tooltip.GetPreferredValues(value, width - 22, 4000).y + 22);
+                if (height <= 0) { tooltipFrame.gameObject.SetActive(false); return; }
+                Vector2 marker = point ?? new Vector2(visible.xMax, visible.yMax);
+                float left = marker.x + 14 + width <= visible.xMax ? marker.x + 14 : marker.x - width - 14;
+                float bottom = marker.y + height + 12 <= visible.yMax ? marker.y + 12 : marker.y - height - 12;
+                left = Mathf.Clamp(left, visible.xMin, visible.xMax - width);
+                bottom = Mathf.Clamp(bottom, visible.yMin, visible.yMax - height);
+                var rect = plot.rectTransform;
+                var origin = plotPanel.InverseTransformPoint(rect.TransformPoint(new Vector3(left, bottom)));
+                GraphUi.Anchor(tooltipFrame, plotPanel.pivot.x, plotPanel.pivot.y, plotPanel.pivot.x, plotPanel.pivot.y,
+                    origin.x, origin.y, origin.x + width, origin.y + height);
             }
         }
 
@@ -672,12 +692,20 @@ namespace AmmoGraph.Client
         LocalAmmoObservation localObservation;
         static string Escape(string value) => value.Replace("<", "‹").Replace(">", "›");
 
+        GraphSettings settings;
+        int sessionRevision = -1;
+
         internal void OpenSettings(int category)
         {
-            if (catalog == null) return;
+            if (preferences == null) return;
             CloseModal();
             var frame = CreateModal(T("Graph.Settings"), 1100, 700);
-            _ = new GraphSettings(frame, Ui, catalog, preferences, text, () => Rebind(true), category);
+            settings = new GraphSettings(frame, Ui, application, catalog, preferences, text, () =>
+            {
+                if (catalog != null) Rebind(true);
+                else Save();
+                editor?.RefreshSettings();
+            }, category);
         }
 
         void OpenList(string title, IEnumerable<GraphChoice> choices)
@@ -720,9 +748,14 @@ namespace AmmoGraph.Client
                 UnityEngine.Object.Destroy(modal.gameObject);
             }
             modal = null;
+            settings = null;
         }
 
 #if AMMOGRAPH_DIAGNOSTICS
+        internal RectTransform ProbeRoot => root;
+        internal RectTransform ProbeSettings => modal;
+        internal RectTransform ProbeTooltip => tooltipFrame;
+        internal Vector2 ProbePoint(string variant) => plot.ProbePoint(variant);
         internal void ZoomForProbe() => plot.Zoom(1.7);
         internal void ClearReferenceForProbe() => lastReference = null;
         internal double LastPlotMilliseconds => plot.LastRebuildMilliseconds;
@@ -789,7 +822,7 @@ namespace AmmoGraph.Client
                 id = caliber.Id;
                 GraphUi.Anchor(Root, 0, 1, 1, 1, 0, -39 * index - 35, 0, -39 * index);
                 var label = toggle.GetComponentInChildren<TMP_Text>();
-                label.text = Check(selected) + NativeScatterPlot.CaliberSymbol(caliber.ColorIndex) + " " + name;
+                label.text = NativeScatterPlot.CaliberSymbol(caliber.ColorIndex) + " " + name;
                 label.color = NativeScatterPlot.CaliberColor(caliber.ColorIndex);
                 toggle.GetComponent<Image>().color = selected ? GraphUi.Selected : GraphUi.Field;
                 only.GetComponentInChildren<TMP_Text>().text = exclusive;
