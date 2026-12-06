@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using Comfort.Common;
 using EFT;
@@ -65,6 +66,10 @@ namespace AmmoGraph.Client
         readonly Dictionary<string, bool> projectileSupport = new Dictionary<string, bool>(StringComparer.Ordinal);
         readonly Dictionary<string, HashSet<string>> magazineCompatibility = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
         EditorSlot[] roots;
+        IEnumerator<EditorSlot> rootScan;
+        readonly List<EditorSlot> rootResults = new List<EditorSlot>();
+        internal double RootWorkMilliseconds { get; private set; }
+        internal double LongestRootSliceMilliseconds { get; private set; }
         NativeBallisticsAdapter adapter;
         bool disposed;
         internal bool IsCurrent => !disposed && Singleton<ItemFactory>.Instantiated &&
@@ -137,27 +142,71 @@ namespace AmmoGraph.Client
         static IEnumerable<EditorItem> ByName(IEnumerable<EditorItem> values) =>
             values.OrderBy(item => item.Name, StringComparer.CurrentCultureIgnoreCase).ThenBy(item => item.Id, StringComparer.Ordinal);
 
-        internal EditorSlot[] Roots()
+        internal EditorSlot[] Roots() => roots ?? Array.Empty<EditorSlot>();
+        internal bool RootsReady => roots != null;
+
+        internal bool AdvanceRoots()
         {
-            if (roots != null) return roots;
+            if (RootsReady) return true;
+            NativeMenuContext.RequireMainThread();
+            var timer = Stopwatch.StartNew();
+            try
+            {
+                if (rootScan == null) rootScan = ScanRoots().GetEnumerator();
+                do
+                {
+                    if (!rootScan.MoveNext())
+                    {
+                        roots = rootResults.ToArray();
+                        StopRootScan();
+                        return true;
+                    }
+                    if (rootScan.Current != null) rootResults.Add(rootScan.Current);
+                }
+                while (timer.Elapsed.TotalMilliseconds < 2);
+                return false;
+            }
+            catch
+            {
+                StopRootScan();
+                throw;
+            }
+            finally
+            {
+                double elapsed = timer.Elapsed.TotalMilliseconds;
+                RootWorkMilliseconds += elapsed;
+                LongestRootSliceMilliseconds = Math.Max(LongestRootSliceMilliseconds, elapsed);
+            }
+        }
+
+        IEnumerable<EditorSlot> ScanRoots()
+        {
             var equipment = EquipmentRoot();
-            var result = new List<EditorSlot>();
             var protective = new Dictionary<string, bool>(StringComparer.Ordinal);
             foreach (var id in InventoryEquipment.AllSlotNames)
             {
                 var slot = equipment.GetSlot(id);
-                if (slot == null || slot.Locked) continue;
-                // Unfiltered equipment slots would include all armor. Require a loaded root-slot filter.
-                if (slot.Filters == null || slot.Filters.Length == 0) continue;
-                var choices = ByName(templates.Where(template => Possible(template, slot.Filters)).Where(template =>
+                if (slot == null || slot.Locked || slot.Filters == null || slot.Filters.Length == 0) continue;
+                var choices = new List<EditorItem>();
+                foreach (var template in templates)
                 {
-                    if (!protective.TryGetValue(template.StringId, out bool hasProtection))
-                        protective.Add(template.StringId, hasProtection = HasProtection(template));
-                    return hasProtection;
-                }).Select(Describe)).ToArray();
-                if (choices.Length != 0) result.Add(new EditorSlot(slot, id.ToString(), choices));
+                    if (Possible(template, slot.Filters))
+                    {
+                        if (!protective.TryGetValue(template.StringId, out bool hasProtection))
+                            protective.Add(template.StringId, hasProtection = HasProtection(template));
+                        if (hasProtection) choices.Add(Describe(template));
+                    }
+                    yield return null;
+                }
+                if (choices.Count > 0) yield return new EditorSlot(slot, id.ToString(), ByName(choices));
             }
-            return roots = result.ToArray();
+        }
+
+        void StopRootScan()
+        {
+            rootScan?.Dispose();
+            rootScan = null;
+            rootResults.Clear();
         }
 
         internal EditorSlot[] Attachments(string id)
@@ -315,6 +364,6 @@ namespace AmmoGraph.Client
         internal IReadOnlyList<HitZoneDescriptor> Zones() => Adapter().GetHitZones();
         internal NativeBallisticsAdapter Adapter() => disposed ? throw new ObjectDisposedException(nameof(NativeEditorData)) :
             adapter ?? (adapter = new NativeBallisticsAdapter());
-        internal void Dispose() { disposed = true; adapter?.Dispose(); }
+        internal void Dispose() { disposed = true; StopRootScan(); adapter?.Dispose(); }
     }
 }

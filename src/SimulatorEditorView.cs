@@ -19,6 +19,7 @@ namespace AmmoGraph.Client
         readonly GraphItemArt art = new GraphItemArt();
         readonly Action<string> log;
         NativeEditorData native;
+        bool rootScanFailed;
         string language;
         int section, patternPart;
         readonly Action openMagazineSettings;
@@ -27,7 +28,6 @@ namespace AmmoGraph.Client
         (GraphCatalog Catalog, string[] Calibers, string[] Ammo, string[] IncludedCalibers, string[] IncludedAmmo, string[] Magazines) magazineFilter;
         readonly Stack<RectTransform> parents = new Stack<RectTransform>();
         RectTransform magazinePopup;
-        PassiveEftVisuals magazineVisuals;
         PassiveEftVisuals.Artwork magazineArt;
         float magazineOffset, orderOffset;
         ContinuousRows magazineList, orderList;
@@ -42,6 +42,7 @@ namespace AmmoGraph.Client
         bool dirty = true, catalogFailed, targetFailed, targetsLoaded, disposed;
         ClientText text;
         internal SimulationRequest Draft => application.State.Simulation.Draft ?? EditorDraft.Empty;
+        internal string LifecycleState => $"Inspect windows={inspections.Count}, popup={modal != null}, parent popups={parents.Count}";
         internal bool Active => root != null && root.gameObject.activeInHierarchy;
         internal EditorIssue EquipmentIssue => equipmentIssue;
         internal EditorIssue MagazineIssue => magazineIssue;
@@ -90,7 +91,9 @@ namespace AmmoGraph.Client
                 text = application.Text;
                 native = null;
                 protectionArtwork = null;
-                catalogFailed = targetFailed = targetsLoaded = false;
+                protectionSkin = null;
+                art.Clear();
+                catalogFailed = rootScanFailed = targetFailed = targetsLoaded = false;
                 zones = Array.Empty<HitZoneDescriptor>();
                 observed = null;
                 CloseAllModals();
@@ -103,9 +106,8 @@ namespace AmmoGraph.Client
                 try
                 {
                     native = application.GetEditorData();
-                    var items = native.Roots();
                     serviceIssue = null;
-                    log?.Invoke(FormattableString.Invariant($"Phase 4 editor catalog {items.Length} equipment slots, {items.Sum(slot => slot.Choices.Length)} placements in {timer.Elapsed.TotalMilliseconds:F1} ms"));
+                    log?.Invoke(FormattableString.Invariant($"AmmoGraph editor data acquired in {timer.Elapsed.TotalMilliseconds:F1} ms"));
                 }
                 catch (Exception error)
                 {
@@ -113,6 +115,26 @@ namespace AmmoGraph.Client
                     serviceIssue = NativeEditorData.Issue(error);
                 }
                 dirty = true;
+            }
+
+            if (section == 0 && native != null && !native.RootsReady && !rootScanFailed)
+            {
+                try
+                {
+                    if (native.AdvanceRoots())
+                    {
+                        var items = native.Roots();
+                        log?.Invoke(FormattableString.Invariant(
+                            $"AmmoGraph Protection catalog {items.Length} slots, {items.Sum(slot => slot.Choices.Length)} placements, {native.RootWorkMilliseconds:F1} ms total, {native.LongestRootSliceMilliseconds:F1} ms longest slice"));
+                        dirty = true;
+                    }
+                }
+                catch (Exception error)
+                {
+                    rootScanFailed = true;
+                    serviceIssue = NativeEditorData.Issue(error);
+                    dirty = true;
+                }
             }
 
             var draft = application.State.Simulation.Draft;
@@ -166,8 +188,6 @@ namespace AmmoGraph.Client
             CloseAllModals();
             ClearTip();
             art.Clear();
-            protectionArtwork = null;
-            protectionSkin = null;
             dirty = true;
         }
 
@@ -227,7 +247,10 @@ namespace AmmoGraph.Client
                 {
                     switch (section)
                     {
-                        case 0: DrawEquipment(flow); break;
+                        case 0:
+                            if (native.RootsReady) DrawEquipment(flow);
+                            else if (!rootScanFailed) flow.Text(T("Editor.CatalogLoading"), size: 20);
+                            break;
                         case 1: DrawMagazine(flow); break;
                         default: DrawTarget(flow); break;
                     }
@@ -516,14 +539,22 @@ namespace AmmoGraph.Client
 
         void CloseAllModals()
         {
-            while (modal != null) CloseModal();
+            DestroyPopup(modal);
+            modal = null;
+            while (parents.Count != 0) DestroyPopup(parents.Pop());
+            magazinePopup = null;
+            magazineList = orderList = null;
             foreach (var inspection in inspections.ToArray()) CloseInspection(inspection);
-            if (inspectionLayer != null)
-            {
-                inspectionLayer.gameObject.SetActive(false);
-                UnityEngine.Object.Destroy(inspectionLayer.gameObject);
-                inspectionLayer = null;
-            }
+            DestroyPopup(inspectionLayer);
+            inspectionLayer = null;
+            ClearTip();
+        }
+
+        static void DestroyPopup(RectTransform window)
+        {
+            if (window == null) return;
+            window.gameObject.SetActive(false);
+            UnityEngine.Object.Destroy(window.gameObject);
         }
 
         internal void SetReference(GraphCatalog current)

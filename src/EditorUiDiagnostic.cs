@@ -94,7 +94,7 @@ namespace AmmoGraph.Client
                 }
                 var editor = tabs.View?.Editor;
                 if (stage != 22 && stage != 23 && stage != 27 && stage != 28 && stage != 42 &&
-                    (editor == null || !editor.Active || editor.Native == null))
+                    (editor == null || !editor.Active || editor.Native == null || stage == 1 && !editor.Native.RootsReady))
                 {
                     if (contextTimeout == 0) contextTimeout = Time.unscaledTime + 18;
                     if (Time.unscaledTime > contextTimeout) throw new InvalidOperationException("The visible editor did not resolve its native catalog");

@@ -1,14 +1,17 @@
 using BepInEx;
+using System;
 using System.IO;
 
 namespace AmmoGraph.Client
 {
-    [BepInPlugin("com.acksberg.ammograph.client", "AmmoGraph.Client", "0.4.2")]
+    [BepInPlugin("com.acksberg.ammograph.client", "AmmoGraph.Client", "0.4.3")]
     public sealed class ClientPlugin : BaseUnityPlugin
     {
         public ClientApplication Application { get; private set; }
         ReferenceStatus lastReference;
         CharacterTabs character;
+        bool shutdown, quitting;
+        Action<string> lifecycle;
 #if AMMOGRAPH_DIAGNOSTICS
         CharacterUiDiagnostic diagnostic;
         UsabilityDiagnostic usability;
@@ -19,6 +22,10 @@ namespace AmmoGraph.Client
 
         void OnEnable()
         {
+            if (quitting) return;
+            shutdown = false;
+            lifecycle = Array.IndexOf(Environment.GetCommandLineArgs(), "-ammograph-lifecycle") >= 0
+                ? (Action<string>)(message => Logger.LogInfo("AmmoGraph lifecycle · " + message)) : null;
             NativeMenuContext.CaptureMainThread();
 #if AMMOGRAPH_DIAGNOSTICS
             diagnostic = CharacterUiDiagnostic.Create(Logger.LogInfo, Logger.LogError);
@@ -35,12 +42,14 @@ namespace AmmoGraph.Client
             if (protection != null) directory = protection.Workspace;
 #endif
             Application = new ClientApplication(directory);
+            lifecycle?.Invoke("enabled");
             try { character = new CharacterTabs(Application, Logger.LogInfo); }
             catch (System.Exception error) { Logger.LogError(error); }
         }
 
         void Update()
         {
+            if (shutdown) return;
 #if AMMOGRAPH_DIAGNOSTICS
             if (usability != null && !usabilityFirstUpdate)
             {
@@ -73,15 +82,38 @@ namespace AmmoGraph.Client
                 $"Reference Ready · {data.Language} · {data.Ammunition.Count} variants · {data.Revision}");
         }
 
-        void OnDisable()
+        void OnApplicationQuit()
         {
-            try { character?.Dispose(); }
-            finally
+            quitting = true;
+            Shutdown();
+        }
+
+        void OnDisable() => Shutdown();
+        void OnDestroy() => Shutdown();
+
+        void Shutdown()
+        {
+            if (shutdown) return;
+            shutdown = true;
+            var tabs = character;
+            character = null;
+            var application = Application;
+            lifecycle?.Invoke($"begin, quitting={quitting}, Character lease={tabs?.Attached == true}, " +
+                $"visible view={tabs?.IsSelected == true}, {tabs?.View?.Editor?.LifecycleState ?? "no editor"}");
+            Release(() => tabs?.Dispose(!quitting), "Character views and tab patches");
+            Release(() => application?.Shutdown(quitting, lifecycle), "application");
+            Release(NativeMenuContext.Disable, "native menu context");
+            lifecycle?.Invoke("end");
+        }
+
+        void Release(Action cleanup, string resource)
+        {
+            try
             {
-                character = null;
-                try { Application?.Dispose(); }
-                finally { NativeMenuContext.Disable(); }
+                cleanup();
+                lifecycle?.Invoke("released " + resource);
             }
+            catch (Exception error) { Logger.LogError("AmmoGraph cleanup failed for " + resource + ". " + error); }
         }
     }
 }

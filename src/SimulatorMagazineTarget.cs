@@ -42,7 +42,7 @@ namespace AmmoGraph.Client
         {
             if (magazinePopup != null) return;
             magazineOffset = orderOffset = 0;
-            magazinePopup = OpenNativeWindow(PassiveEftVisuals.WindowKind.Magazine, out magazineVisuals, out magazineArt);
+            magazinePopup = OpenNativeWindow(PassiveEftVisuals.WindowKind.Magazine, out magazineArt);
             if (magazinePopup != null) RenderMagazinePopup();
         }
 
@@ -50,7 +50,7 @@ namespace AmmoGraph.Client
         {
             if (magazineList != null) magazineOffset = magazineList.Offset;
             if (orderList != null) orderOffset = orderList.Offset;
-            PrepareWindow(magazinePopup, T("Editor.MagazinePreset"), magazineVisuals, magazineArt);
+            PrepareWindow(magazinePopup, T("Editor.MagazinePreset"), magazineArt);
             var controls = GraphUi.Rect("Preset editor header", magazinePopup);
             EditorFlow.Place(controls, 0, 1, 49, 48);
             Button(controls, 0, .23f, T("Editor.GamePresets"), OpenGamePresets);
@@ -160,10 +160,10 @@ namespace AmmoGraph.Client
             {
                 var background = GraphUi.Rect("Native cartridge silhouette", row);
                 GraphUi.Anchor(background, .13f, 0, 1, 1, 0, 2, 0, -2);
-                magazineVisuals.Place(magazineArt.Row, background, "Native selected cartridge artwork");
+                PassiveEftVisuals.Place(magazineArt.Row, background, "Native selected cartridge artwork");
                 var cell = GraphUi.Rect("Native selector cell", row);
                 GraphUi.Anchor(cell, .14f, 0, .56f, 1, 0, 3, 0, -3);
-                magazineVisuals.Place(magazineArt.Selector, cell, "Native selector artwork");
+                PassiveEftVisuals.Place(magazineArt.Selector, cell, "Native selector artwork");
                 var ammo = native.Describe(group.Template);
                 var display = ammo?.ShortName ?? group.Template;
                 if (ammo != null) Icon(cell, ammo.Id, 34);

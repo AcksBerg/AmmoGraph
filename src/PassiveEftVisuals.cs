@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using EFT.UI;
@@ -9,13 +8,9 @@ using UnityEngine.UI;
 
 namespace AmmoGraph.Client
 {
-    internal sealed class PassiveEftVisuals : MonoBehaviour
+    internal static class PassiveEftVisuals
     {
         const BindingFlags Fields = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
-        readonly List<KeyValuePair<GameObject, int>> awaiting = new List<KeyValuePair<GameObject, int>>();
-        Action failed;
-        bool rejected;
-
         internal enum WindowKind { Inspect, Magazine, Confirmation }
 
         internal sealed class Artwork
@@ -87,59 +82,30 @@ namespace AmmoGraph.Client
             throw new MissingFieldException(instance.GetType().FullName, name);
         }
 
-        internal static PassiveEftVisuals Attach(RectTransform root, Action onFailure)
+        internal static void Place(Image source, RectTransform parent, string name)
         {
-            var owner = root.gameObject.AddComponent<PassiveEftVisuals>();
-            owner.failed = onFailure;
-            return owner;
-        }
-
-        internal void Place(Image source, RectTransform parent, string name)
-        {
-            if (source == null || rejected) return;
-            var quarantine = GraphUi.Rect(name, parent);
-            quarantine.gameObject.SetActive(false);
-            GraphUi.Anchor(quarantine, 0, 0, 1, 1);
-            quarantine.SetAsFirstSibling();
-            if (source.GetComponent<RectTransform>() == null)
-                throw new InvalidOperationException("Native artwork source is not rectangular");
-
-            var clone = Instantiate(source.gameObject, quarantine, false);
-            var image = clone.GetComponent<Image>();
-            if (clone.activeInHierarchy || image == null)
-                throw new InvalidOperationException("Native artwork must initialize under an inactive owner");
-            foreach (Transform child in clone.transform) Destroy(child.gameObject);
-            foreach (var component in clone.GetComponents<Component>())
-                if (component != image && !(component is RectTransform) && !(component is CanvasRenderer) && component != null)
-                    Destroy(component);
-            image.raycastTarget = false;
-            image.enabled = true;
-            GraphUi.Anchor(image.rectTransform, 0, 0, 1, 1);
-            image.rectTransform.localScale = Vector3.one;
-            image.rectTransform.localRotation = Quaternion.identity;
-            clone.SetActive(true);
-            awaiting.Add(new KeyValuePair<GameObject, int>(quarantine.gameObject, Time.frameCount));
-        }
-
-        void LateUpdate()
-        {
-            if (rejected) return;
-            for (int i = awaiting.Count - 1; i >= 0; i--)
+            if (source == null || parent == null) return;
+            var rect = GraphUi.Rect(name, parent);
+            GraphUi.Anchor(rect, 0, 0, 1, 1);
+            rect.SetAsFirstSibling();
+            var image = rect.gameObject.AddComponent<Image>();
+            image.sprite = source.sprite;
+            image.overrideSprite = source.overrideSprite;
+            image.material = source.material;
+            image.color = source.color;
+            image.type = source.type;
+            image.preserveAspect = source.preserveAspect;
+            image.fillCenter = source.fillCenter;
+            image.pixelsPerUnitMultiplier = source.pixelsPerUnitMultiplier;
+            image.useSpriteMesh = source.useSpriteMesh;
+            if (image.type == Image.Type.Filled)
             {
-                var item = awaiting[i];
-                if (item.Value == Time.frameCount) continue;
-                awaiting.RemoveAt(i);
-                if (item.Key == null) continue;
-                if (item.Key.GetComponentsInChildren<Component>(true).Any(component =>
-                    component == null || component.GetType() != typeof(RectTransform) &&
-                    component.GetType() != typeof(CanvasRenderer) && component.GetType() != typeof(Image)))
-                {
-                    rejected = true;
-                    failed();
-                    return;
-                }
-                item.Key.SetActive(true);
+                image.fillMethod = source.fillMethod;
+                image.fillOrigin = source.fillOrigin;
+                image.fillAmount = source.fillAmount;
+                image.fillClockwise = source.fillClockwise;
             }
+            image.raycastTarget = false;
         }
     }
 }

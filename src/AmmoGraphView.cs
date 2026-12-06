@@ -41,15 +41,13 @@ namespace AmmoGraph.Client
         string xAxis, yAxis, navigationMessage;
         string currentIconId;
         string motionTooltip = "";
-        ItemIcon displayedIcon;
-        float iconUntil;
         float layoutHeight, layoutWidth;
         float rebuildAt = float.PositiveInfinity;
         RectTransform modal;
         string requestedScroll;
         int localChecks;
         internal GraphUi Ui { get; }
-        internal bool Active => root != null && root.gameObject.activeSelf;
+        internal bool Active => root != null && root.gameObject.activeInHierarchy;
         internal TabGraphMode Mode => owner.Mode;
         internal string CurrentRevision => catalog?.Reference.Data.Revision;
         internal string CurrentLanguage => language;
@@ -232,9 +230,12 @@ namespace AmmoGraph.Client
         internal void Hide()
         {
             if (root == null) return;
-            CloseModal();
-            editor?.Hide();
-            root.gameObject.SetActive(false);
+            try { CloseModal(); }
+            finally
+            {
+                try { editor?.Hide(); }
+                finally { root.gameObject.SetActive(false); }
+            }
         }
 
         internal void Tick()
@@ -310,15 +311,6 @@ namespace AmmoGraph.Client
                 requestedScroll = null;
             }
             table.Render();
-            if (displayedIcon != null && !itemImage.enabled && Time.unscaledTime < iconUntil)
-            {
-                var image = displayedIcon.Sprite;
-                if (image != null)
-                {
-                    itemImage.sprite = image;
-                    itemImage.enabled = true;
-                }
-            }
             RefreshSaveStatus();
         }
 
@@ -636,9 +628,8 @@ namespace AmmoGraph.Client
             if (ammo?.TemplateId != currentIconId)
             {
                 currentIconId = ammo?.TemplateId;
-                displayedIcon = currentIconId == null ? null : art.Find(currentIconId);
-                itemImage.enabled = false;
-                iconUntil = Time.unscaledTime + 4;
+                itemImage.sprite = currentIconId == null ? null : art.Find(currentIconId);
+                itemImage.enabled = itemImage.sprite != null;
                 localObservation = ammo == null ? null : LocalTemplateData.Observe(catalog.Reference, ammo.TemplateId);
                 if (ammo != null) localChecks++;
             }
@@ -796,10 +787,16 @@ namespace AmmoGraph.Client
 
         public void Dispose()
         {
-            Hide();
-            editor?.Dispose();
-            art.Clear();
-            if (root != null) UnityEngine.Object.Destroy(root.gameObject);
+            try { Hide(); }
+            finally
+            {
+                try { editor?.Dispose(); }
+                finally
+                {
+                    art.Clear();
+                    if (root != null) UnityEngine.Object.Destroy(root.gameObject);
+                }
+            }
         }
 
         sealed class CaliberRow

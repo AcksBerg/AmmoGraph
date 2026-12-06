@@ -347,7 +347,10 @@ namespace AmmoGraph.Client
                         if (application.Game.Context != ClientGameContext.MainMenu || tabs.Attached) return;
                         Check(Audit().All(pair => before.TryGetValue(pair.Key, out var value) && value == pair.Value),
                             "live inventory, native presets, health, skills and native contexts matched");
-                        Check(!Resources.FindObjectsOfTypeAll<PassiveEftVisuals>().Any(), "all passive native windows released");
+                        Check(!Resources.FindObjectsOfTypeAll<RectTransform>().Any(rect =>
+                            rect.gameObject.scene.IsValid() && (rect.name == "Native window frame" ||
+                            rect.name == "Native Inspect frame" || rect.name == "Native confirmation frame")),
+                            "all passive native artwork released");
                         info("Phase 4.1 usability passed");
                         step = -1;
                         return;
@@ -533,7 +536,7 @@ namespace AmmoGraph.Client
                         };
                         break;
                     case 4:
-                        if (editor == null || !editor.Active || editor.Native == null) return;
+                        if (editor == null || !editor.Active || editor.Native?.RootsReady != true) return;
                         Check(editor.RootCount == 5, "five effective Gear-style slots");
                         break;
                     case 5:
@@ -577,8 +580,11 @@ namespace AmmoGraph.Client
                         Filter(editor, Plate);
                         Check(state.ProtectionTilePicker && Button(Area(editor, "Simulator selector"), "Protection picker layout")
                             .GetComponentInChildren<TMP_Text>().text == "Tiles", "attachment picker shares the root tile preference");
+                        Area(editor, "Simulator selector").GetComponentInChildren<TMP_InputField>().ActivateInputField();
                         break;
                     case 15:
+                        Check(ProtectionCardInput.IsEditing(EventSystem.current.currentSelectedGameObject),
+                            "a focused picker input blocks card Delete");
                         Capture("attachment-picker");
                         break;
                     case 16:
@@ -617,14 +623,22 @@ namespace AmmoGraph.Client
                         break;
                     case 22:
                         editor.CloseModal();
-                        var target = Center(Area(editor, "Item Front_plate").transform);
-                        info(FormattableString.Invariant($"Phase 4.2 real Delete {target.x:F0} {target.y:F0}"));
-                        until = Time.unscaledTime + 6;
+                        var selected = new GameObject("Disposable destroyed selection");
+                        EventSystem.current.SetSelectedGameObject(selected);
+                        UnityEngine.Object.Destroy(selected);
+                        afterCapture = () =>
+                        {
+                            Check(selected == null && !ReferenceEquals(selected, null) && !ProtectionCardInput.IsEditing(selected),
+                                "the destroyed selected object is rejected before GetComponent");
+                            var target = Center(Area(editor, "Item Front_plate").transform);
+                            info(FormattableString.Invariant($"Phase 4.2 real Delete {target.x:F0} {target.y:F0}"));
+                            until = Time.unscaledTime + 6;
+                        };
                         break;
                     case 23:
                         if (EditorDraft.At(editor.Draft.Equipment, Front) != null && Time.unscaledTime < until) return;
                         bool removed = EditorDraft.At(editor.Draft.Equipment, Front) == null;
-                        if (requireDelete) Check(removed, "hover plus real OS Delete removes only the detached plate");
+                        if (requireDelete || removed) Check(removed, "hover plus real OS Delete removes only the detached plate");
                         if (!removed) Check(editor.Remove(Front), "detached optional plate can be removed");
                         saved = editor.Draft;
                         Check(!editor.SelectEquipment(RigPath, Rig), "stock body armor and armor-blocking rig require confirmation");
@@ -638,8 +652,10 @@ namespace AmmoGraph.Client
                         break;
                     case 24:
                         if (state.Simulation.Running) return;
-                        Check(state.Simulation.MostRecentResult?.Status == SimulationStatus.Completed &&
-                            state.Simulation.MostRecentResult.Runs.Count == 10, "native target completed ten editor-configured runs");
+                        var result = state.Simulation.LastAttempt;
+                        Check(result?.Status == SimulationStatus.Completed && result.Runs.Count == 10,
+                            "native target completed ten editor-configured runs" + (result?.Status == SimulationStatus.Completed
+                                ? "" : " | status=" + result?.Status + " | " + result?.Detail));
                         Check(state.Snapshot().ProtectionTilePicker, "tile preference is present in the persisted workspace snapshot");
                         Resources.FindObjectsOfTypeAll<MenuTaskBar>().First(menu => menu.isActiveAndEnabled)
                             .TranslateCommand(EFT.InputSystem.ECommand.ToggleInventory);
@@ -659,6 +675,9 @@ namespace AmmoGraph.Client
             catch (Exception problem)
             {
                 errors("Phase 4.2 protection failed at " + step + " " + problem);
+                if (step >= 24 && application.Game.Context == ClientGameContext.Character)
+                    Resources.FindObjectsOfTypeAll<MenuTaskBar>().FirstOrDefault(menu => menu.isActiveAndEnabled)?
+                        .TranslateCommand(EFT.InputSystem.ECommand.ToggleInventory);
                 step = -1;
             }
         }

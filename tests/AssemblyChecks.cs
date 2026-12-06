@@ -116,12 +116,23 @@ internal static class AssemblyChecks
         var preset = addon.GetType("AmmoGraph.Client.NativeMagazinePresetImport");
         var protection = addon.GetType("AmmoGraph.Client.ProtectionCharacteristics");
         var protectionInput = addon.GetType("AmmoGraph.Client.ProtectionCardInput");
-        Calls(art.Methods.Single(method => method.Name == "Find"), "CreateDetached", "LoadItemIcon");
+        Calls(art.Methods.Single(method => method.Name == "Find"), "TryGetCachedIcon");
+        Calls(art.Methods.Single(method => method.Name == "ReadHash"), "CreateDetached", "GetItemHash");
+        Require(!Methods(art).SelectMany(References).Any(call => call.Name == "LoadItemIcon" ||
+            call.Name == "GetItemIcon" || call.Name == "LoadFromUserCacheAsync" || call.Name == "FillIconWithNewSpriteAsync" ||
+            call.Name == "SaveIconAsync" || call.Name == "ClearMemoryCache" || call.Name == "Destroy"),
+            "Virtual item artwork borrows completed memory-cache sprites without spawning native work");
+        var thumbnail = addon.GetType("AmmoGraph.Client.EditorThumbnail");
+        Require(!thumbnail.Methods.Any(method => method.Name == "Update"), "Virtual thumbnails have no frame polling");
         Calls(editorData.Methods.Single(method => method.Name == "MagazineIssue"), "get_MaxCount", "CheckCompatibility");
         Calls(preview.Methods.Single(method => method.Name == "Inspect"), "CreateScene", "GetPhysicsScene",
             "SetArmorPlateCollidersState", "Resolve", "Raycast", "UnloadSceneAsync");
         Calls(preset.Methods.Single(method => method.Name == "Import"), "RequireMainThread", "GetMagTemplate", "ToArray", "Reverse");
-        Calls(passive.Methods.Single(method => method.Name == "Place"), "Instantiate", "SetActive", "Destroy");
+        var place = passive.Methods.Single(method => method.Name == "Place");
+        Calls(place, "Rect", "AddComponent", "set_sprite", "set_material", "set_type", "set_raycastTarget");
+        Require(!References(place).Any(call => call.Name == "Instantiate" || call.Name == "Destroy"),
+            "Passive artwork does not clone native objects or destroy borrowed resources");
+        Calls(protectionInput.Methods.Single(method => method.Name == "IsEditing"), "op_Equality", "GetComponent", "op_Inequality");
         Calls(protection.Methods.Single(method => method.Name == "Read"), "CreatePresentation", "get_TotalWeight", "GetAttributeIcon");
         var editorCalls = new[] { editor, editorData, preview, art }.SelectMany(Methods).Where(method => method.HasBody)
             .SelectMany(References).ToArray();

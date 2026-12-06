@@ -10,39 +10,33 @@ namespace AmmoGraph.Client
 {
     internal sealed partial class SimulatorEditorView
     {
-        RectTransform OpenNativeWindow(PassiveEftVisuals.WindowKind kind, out PassiveEftVisuals visuals,
-            out PassiveEftVisuals.Artwork artwork)
+        RectTransform OpenNativeWindow(PassiveEftVisuals.WindowKind kind, out PassiveEftVisuals.Artwork artwork)
         {
-            visuals = null;
+            RectTransform panel = null;
             artwork = null;
             try
             {
                 artwork = PassiveEftVisuals.Load(kind);
-                var panel = PushPopup(kind == PassiveEftVisuals.WindowKind.Inspect ? "Native Inspect" : "Native Magazine Presets",
+                panel = PushPopup(kind == PassiveEftVisuals.WindowKind.Inspect ? "Native Inspect" : "Native Magazine Presets",
                     .12f, .07f, .88f, .95f);
-                visuals = PassiveEftVisuals.Attach(panel, () =>
-                {
-                    CloseAllModals();
-                    Error(new EditorIssue("Editor.PassiveUnavailable"));
-                });
-                visuals.Place(artwork.Frame, panel, "Native window frame");
+                PassiveEftVisuals.Place(artwork.Frame, panel, "Native window frame");
                 return GraphUi.Rect("Owned window content", panel);
             }
             catch (Exception error)
             {
-                if (visuals != null) CloseModal();
+                if (panel != null) CloseModal();
                 Error(new EditorIssue("Editor.PassiveUnavailable", error.GetBaseException().Message));
                 return null;
             }
         }
 
-        void PrepareWindow(RectTransform panel, string caption, PassiveEftVisuals skin, PassiveEftVisuals.Artwork artSource)
+        void PrepareWindow(RectTransform panel, string caption, PassiveEftVisuals.Artwork artSource)
         {
             EditorFlow.Clear(panel);
             GraphUi.Anchor(panel, 0, 0, 1, 1, 9, 9, -9, -9);
             var heading = GraphUi.Rect("Native caption", panel);
             EditorFlow.Place(heading, 0, 1, 0, 43);
-            skin.Place(artSource.Caption, heading, "Native title artwork");
+            PassiveEftVisuals.Place(artSource.Caption, heading, "Native title artwork");
             RowLabel(heading, .015f, .82f, caption, 23, GraphUi.Accent);
             Button(heading, .86f, .995f, T("Graph.Close"), CloseModal);
         }
@@ -122,8 +116,7 @@ namespace AmmoGraph.Client
             try { skin = PassiveEftVisuals.Load(PassiveEftVisuals.WindowKind.Confirmation); }
             catch (Exception error) { Error(new EditorIssue("Editor.PassiveUnavailable", error.Message)); return; }
             var panel = PushPopup("AmmoGraph confirmation", .25f, .22f, .75f, .78f);
-            var visuals = PassiveEftVisuals.Attach(panel, () => { CloseModal(); Error(new EditorIssue("Editor.PassiveUnavailable")); });
-            visuals.Place(skin.Frame, panel, "Native confirmation frame");
+            PassiveEftVisuals.Place(skin.Frame, panel, "Native confirmation frame");
             var flow = new EditorFlow(ui, panel);
             flow.Text(title, 47, 24, GraphUi.Accent);
             var message = GraphUi.Scroll(panel, "Confirmation details", false, true);

@@ -22,6 +22,7 @@ namespace AmmoGraph.Client
             ["Reference.SessionUnavailable"] = new[] { "The SPT session is unavailable or expired.", "Die SPT-Sitzung ist nicht verfügbar oder abgelaufen." },
             ["Reference.InvalidData"] = new[] { "The server returned invalid AmmoGraph reference data.", "Der Server hat ungültige AmmoGraph-Referenzdaten geliefert." },
             ["Reference.TransportFailure"] = new[] { "The AmmoGraph server request failed. Try refreshing.", "Die AmmoGraph-Serveranfrage ist fehlgeschlagen. Aktualisiere die Daten erneut." },
+            ["Editor.CatalogLoading"] = new[] { "Loading protective equipment…", "Schutzausrüstung wird geladen…" },
             ["Native.Unavailable"] = new[] { "Native simulation is unavailable in this game context.", "Die native Simulation ist in diesem Spielkontext nicht verfügbar." },
             ["Native.UnsupportedAssembly"] = new[] { "This EFT assembly is incompatible with the native adapter.", "Diese EFT-Assembly ist mit dem nativen Adapter inkompatibel." },
             ["Native.InvalidDraft"] = new[] { "Check the firing order, hit zone, equipment and pellet percentage.", "Prüfe Schussfolge, Trefferzone, Ausrüstung und den Schrotanteil." },

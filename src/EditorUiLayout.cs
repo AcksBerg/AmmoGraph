@@ -50,31 +50,13 @@ namespace AmmoGraph.Client
 
     internal sealed class EditorThumbnail : MonoBehaviour
     {
-        ItemIcon icon;
         Image image;
-        float expires;
         internal bool HasSprite => image != null && image.sprite != null;
-        internal void Bind(ItemIcon source, Image target)
+        internal void Bind(Sprite source, Image target)
         {
-            icon = source;
             image = target;
-            expires = Time.unscaledTime + 4;
-            SetSprite();
-        }
-        void Update()
-        {
-            if (icon == null || Time.unscaledTime > expires)
-                enabled = false;
-            else SetSprite();
-        }
-        void SetSprite()
-        {
-            if (image != null && icon?.Sprite != null)
-            {
-                image.sprite = icon.Sprite;
-                image.enabled = true;
-                enabled = false;
-            }
+            image.sprite = source;
+            image.enabled = source != null;
         }
     }
 }

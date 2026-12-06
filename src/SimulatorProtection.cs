@@ -28,7 +28,6 @@ namespace AmmoGraph.Client
             internal EquipmentSpec Shown;
             internal RectTransform Window;
             internal ScrollRect Scroll;
-            internal PassiveEftVisuals Visuals;
             internal Vector2 Position;
         }
 
@@ -108,10 +107,11 @@ namespace AmmoGraph.Client
                 GraphUi.Anchor(locked.rectTransform, 0, 0, .50f, 0, 4, 0, 0, 21);
             }
             var input = tile.gameObject.AddComponent<ProtectionCardInput>();
+            input.OwnsInput = () => ProtectionActive && modal == null && tile != null && tile.gameObject.activeInHierarchy;
             input.Inspect = () => InspectFrom(path, card);
             input.Context = pointer => OpenEquipmentActions(path, slot, pointer);
             if (!slot.Locked && !slot.Required)
-                input.Delete = () => { if (modal == null && section == 0) Remove(path); };
+                input.Delete = () => Remove(path);
         }
 
         static Image CopySprite(RectTransform destination, Sprite sprite, Color color, bool input = false)
@@ -141,10 +141,13 @@ namespace AmmoGraph.Client
             return (piece.Durability ?? max.Value).ToString("0.##", CultureInfo.CurrentCulture) + "/" + max.Value.ToString("0.##", CultureInfo.CurrentCulture);
         }
 
+        bool ProtectionActive => !disposed && Active && section == 0;
+
         void ChooseEquipment(EditorSlot slot, string[] path, RectTransform origin = null)
         {
-            if (slot.Locked) return;
+            if (!ProtectionActive || slot.Locked) return;
             var panel = ProtectionPopup("Simulator selector", origin, 430, 362);
+            if (panel == null) return;
             var header = GraphUi.Rect("Available equipment heading", panel);
             EditorFlow.Place(header, 0, 1, 0, 37);
             GraphUi.Paint(header, GearBackground);
@@ -216,6 +219,7 @@ namespace AmmoGraph.Client
 
         RectTransform ProtectionPopup(string name, RectTransform origin, float width, float height, Vector2? pointer = null)
         {
+            if (!ProtectionActive) return null;
             var panel = PushPopup(name, 0, 0, 1, 1);
             var overlay = modal.GetComponent<Image>();
             overlay.color = Color.clear;
@@ -237,6 +241,7 @@ namespace AmmoGraph.Client
             RectTransformUtility.ScreenPointToLocalPointInRectangle(root, pointer.position, pointer.pressEventCamera, out var local);
             var menu = ProtectionPopup("Virtual equipment actions", null, 191, slot.Locked || slot.Required ? 38 : 72,
                 new Vector2(local.x - root.rect.xMin, root.rect.yMax - local.y));
+            if (menu == null) return;
             var inspect = ui.Button(menu, T("Editor.Inspect"), () => { CloseModal(); Inspect(path); }, 15, false);
             EditorFlow.Place(EditorFlow.Rect(inspect), .02f, .98f, 3, 31);
             if (slot.Locked || slot.Required) return;
@@ -248,7 +253,7 @@ namespace AmmoGraph.Client
 
         void InspectFrom(string[] path, RectTransform origin)
         {
-            if (EditorDraft.At(Draft.Equipment, path) == null) return;
+            if (!ProtectionActive || modal != null || EditorDraft.At(Draft.Equipment, path) == null) return;
             var existing = inspections.FirstOrDefault(window => window.Path.SequenceEqual(path));
             if (existing != null) { FocusInspection(existing); return; }
             if (inspections.Count >= 6) { Error(new EditorIssue("Editor.InspectionLimit")); return; }
@@ -266,12 +271,7 @@ namespace AmmoGraph.Client
             var inspection = new ProtectionInspection { Path = path.ToArray(), Templates = ProtectionLineage(path), Position = position,
                 Window = GraphUi.Rect("Native Inspect", inspectionLayer) };
             GraphUi.Paint(inspection.Window, WindowBackground, true);
-            inspection.Visuals = PassiveEftVisuals.Attach(inspection.Window, () =>
-            {
-                CloseInspection(inspection);
-                Error(new EditorIssue("Editor.PassiveUnavailable"));
-            });
-            inspection.Visuals.Place(protectionSkin.Frame, inspection.Window, "Native Inspect frame");
+            PassiveEftVisuals.Place(protectionSkin.Frame, inspection.Window, "Native Inspect frame");
             FocusInspection(inspection);
             inspection.Position = PlaceWindow(inspection.Window, inspection.Position, 540, 527);
             RefreshInspections();
@@ -288,8 +288,7 @@ namespace AmmoGraph.Client
         void CloseInspection(ProtectionInspection inspection)
         {
             if (!inspections.Remove(inspection)) return;
-            inspection.Window.gameObject.SetActive(false);
-            UnityEngine.Object.Destroy(inspection.Window.gameObject);
+            DestroyPopup(inspection.Window);
             selectedPath = inspections.LastOrDefault()?.Path ?? Array.Empty<string>();
         }
 
@@ -364,7 +363,7 @@ namespace AmmoGraph.Client
             var title = GraphUi.Rect("Inspect title bar", panel);
             EditorFlow.Place(title, 0, 1, 0, 30);
             GraphUi.Paint(title, GearBackground, true);
-            inspection.Visuals.Place(protectionSkin.Caption, title, "Native title artwork");
+            PassiveEftVisuals.Place(protectionSkin.Caption, title, "Native title artwork");
             RowLabel(title, .01f, .90f, item?.Name ?? piece.Template, 16, GraphUi.Ink);
             var drag = title.gameObject.AddComponent<ProtectionWindowInput>();
             drag.Focus = () => FocusInspection(inspection);
@@ -499,6 +498,7 @@ namespace AmmoGraph.Client
     internal sealed class ProtectionCardInput : MonoBehaviour, IPointerClickHandler, IPointerEnterHandler, IPointerExitHandler
     {
         internal Action Inspect, Delete;
+        internal Func<bool> OwnsInput;
         internal Action<PointerEventData> Context;
         bool hovered;
         readonly List<RaycastResult> targets = new List<RaycastResult>();
@@ -507,22 +507,36 @@ namespace AmmoGraph.Client
         public void OnPointerExit(PointerEventData pointer) => hovered = false;
         public void OnPointerClick(PointerEventData pointer)
         {
+            if (OwnsInput?.Invoke() != true) return;
             if (pointer.button == PointerEventData.InputButton.Left && pointer.clickCount == 2) Inspect?.Invoke();
             else if (pointer.button == PointerEventData.InputButton.Right) Context?.Invoke(pointer);
         }
 
-        void OnDisable() => hovered = false;
+        void OnDisable()
+        {
+            hovered = false;
+            targets.Clear();
+        }
+
+        internal static bool IsEditing(GameObject selected)
+        {
+            if (selected == null) return false;
+            var input = selected.GetComponent<TMP_InputField>();
+            return input != null && input.isFocused;
+        }
 
         void Update()
         {
-            if (!hovered || Delete == null || !Input.GetKeyDown(KeyCode.Delete)) return;
+            if (!hovered || Delete == null || !Input.GetKeyDown(KeyCode.Delete) || OwnsInput?.Invoke() != true) return;
             var events = EventSystem.current;
             var context = ItemUiContext.Instance;
-            if (events == null || context == null || context.CurrentItemContext != null ||
-                PassiveEftVisuals.Get(context, "_dragItemContext") != null ||
-                events.currentSelectedGameObject?.GetComponent<TMP_InputField>()?.isFocused == true) return;
+            if (events == null || !events.isActiveAndEnabled || context == null || context.CurrentItemContext != null ||
+                PassiveEftVisuals.Get(context, "_dragItemContext") != null || IsEditing(events.currentSelectedGameObject)) return;
+            targets.Clear();
             events.RaycastAll(new PointerEventData(events) { position = Input.mousePosition }, targets);
-            if (targets.Count > 0 && targets[0].gameObject == gameObject) Delete();
+            bool overCard = targets.Count > 0 && targets[0].gameObject == gameObject;
+            targets.Clear();
+            if (overCard) Delete();
         }
     }
 

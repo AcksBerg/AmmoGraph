@@ -26,19 +26,23 @@ public sealed class PackagedCharacterProbe : BaseUnityPlugin
     static readonly string[] Order = { ProbeVariant, "5a3c16fe86f77452b62de32a", ProbeVariant };
     BaseUnityPlugin addon;
     InventoryScreen character;
+    Tab selectedAmmoTab;
     string[] stockTabs;
     string previous;
     int stage;
     bool resolutionSet;
-    bool editor, restart, passiveWindows;
+    bool editor, restart, passiveWindows, stability;
+    bool gearChecked;
+    int reconstructions;
     Task editorSave;
-    float next;
+    float next, protectionDeadline;
 
     void Awake()
     {
         var args = Environment.GetCommandLineArgs();
         restart = args.Contains("-ammograph-phase4-package-restart");
-        passiveWindows = args.Contains("-ammograph-phase411-package") || args.Contains("-ammograph-phase42-package");
+        stability = args.Contains("-ammograph-phase43-package");
+        passiveWindows = stability || args.Contains("-ammograph-phase411-package") || args.Contains("-ammograph-phase42-package");
         editor = passiveWindows || restart || args.Contains("-ammograph-phase4-package");
         Logger.LogInfo("Packaged Character probe initialized");
     }
@@ -99,6 +103,12 @@ public sealed class PackagedCharacterProbe : BaseUnityPlugin
                     throw new InvalidOperationException("The graph workspace was not loaded after the game restarted");
                 Logger.LogInfo("Phase 3 packaged workspace loaded before navigation after restart");
             }
+            if (stability && !gearChecked)
+            {
+                ToggleInventory();
+                stage = 30;
+                return;
+            }
             var requestType = addon.GetType().Assembly.GetType("AmmoGraph.Client.NavigationRequest", true);
             object request;
             if (editor)
@@ -139,6 +149,7 @@ public sealed class PackagedCharacterProbe : BaseUnityPlugin
                 {
                     stage = 15;
                     next = Time.unscaledTime + .45f;
+                    protectionDeadline = Time.unscaledTime + 10;
                     return;
                 }
             }
@@ -154,10 +165,14 @@ public sealed class PackagedCharacterProbe : BaseUnityPlugin
         }
         if (stage == 15)
         {
-            var card = GameObject.Find(EditorPanel).GetComponentsInChildren<Transform>(false).Single(item => item.name == "Item Headwear");
-            if (!ExecuteEvents.Execute(card.gameObject, new PointerEventData(EventSystem.current)
-                { button = PointerEventData.InputButton.Left, clickCount = 2 }, ExecuteEvents.pointerClickHandler))
-                throw new InvalidOperationException("Packaged Gear card did not accept the Inspect gesture");
+            var card = GameObject.Find(EditorPanel).GetComponentsInChildren<Transform>(false).SingleOrDefault(item => item.name == "Item Headwear");
+            if (card == null)
+            {
+                if (Time.unscaledTime >= protectionDeadline)
+                    throw new InvalidOperationException("The Protection catalog did not present the packaged Gear card");
+                return;
+            }
+            DoubleClick(card);
             next = Time.unscaledTime + .45f;
             stage = 16;
             return;
@@ -169,7 +184,7 @@ public sealed class PackagedCharacterProbe : BaseUnityPlugin
             RequirePassive(inspect);
             ScreenCapture.CaptureScreenshot("phase411-packaged-inspect.png");
             next = Time.unscaledTime + .45f;
-            stage = 17;
+            stage = stability ? 20 : 17;
             return;
         }
         if (stage == 17)
@@ -191,6 +206,74 @@ public sealed class PackagedCharacterProbe : BaseUnityPlugin
             stage = 2;
             return;
         }
+        if (stability && stage >= 20)
+        {
+            switch (stage)
+            {
+                case 20:
+                    var parent = GameObject.Find("Native Inspect");
+                    DoubleClick(parent.GetComponentsInChildren<Transform>().Single(item => item.name == "Item mod_equipment"));
+                    var windows = VisibleInspect();
+                    if (windows.Length != 2) throw new InvalidOperationException("Expected simultaneous parent and child Inspect");
+                    foreach (var window in windows) RequirePassive(window.gameObject);
+                    LogResources("nested Inspect");
+                    selectedAmmoTab = character._tabDictionary.Single(pair => !Enum.IsDefined(typeof(EInventoryTab), pair.Key)).Value;
+                    if (selectedAmmoTab.GetComponentsInChildren<MonoBehaviour>(true).Any(component =>
+                        component != null && component.GetType().Namespace == "EFT.UI.DragAndDrop"))
+                        throw new InvalidOperationException("The tab shell contained a native inventory view");
+                    character._tabDictionary[EInventoryTab.Gear].HandlePointerClick(false);
+                    stage = 21;
+                    break;
+                case 21:
+                    if ((string)Read(game, "CharacterTab") != "Gear") return;
+                    RequireGear();
+                    LogResources("Gear after nested Inspect");
+                    selectedAmmoTab.HandlePointerClick(false);
+                    stage = 22;
+                    break;
+                case 22:
+                    if ((string)Read(game, "CharacterTab") != "AmmoGraph") return;
+                    if (VisibleInspect().Length != 0) throw new InvalidOperationException("Inspect reopened unexpectedly");
+                    Click(GameObject.Find(EditorPanel), "Available FaceCover");
+                    var picker = GameObject.Find("Simulator selector");
+                    if (picker == null) throw new InvalidOperationException("Virtual Face Cover picker was unavailable");
+                    RequirePassive(picker);
+                    LogResources("equipment picker");
+                    character._tabDictionary[EInventoryTab.Gear].HandlePointerClick(false);
+                    stage = 23;
+                    break;
+                case 23:
+                    if ((string)Read(game, "CharacterTab") != "Gear") return;
+                    RequireGear();
+                    ToggleInventory();
+                    stage = 24;
+                    break;
+                case 24:
+                    if (context != "MainMenu") return;
+                    if (Resources.FindObjectsOfTypeAll<Transform>().Any(item => item.name == CharacterView))
+                        throw new InvalidOperationException("Owned Character view survived native screen closure");
+                    LogResources("main menu after reconstruction " + (reconstructions + 1));
+                    if (++reconstructions < 3)
+                    {
+                        stage = 0;
+                        break;
+                    }
+                    app.GetType().GetMethod("QueueGraphSave", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(app, null);
+                    Logger.LogInfo("Phase 4.3 exact package passed nested Inspect, picker and three Character closures; ready for normal menu Exit");
+                    stage = -1;
+                    break;
+                case 30:
+                    if (context != "Character" || (string)Read(game, "CharacterTab") != "Gear") return;
+                    RequireGear();
+                    LogResources("initial native Gear");
+                    gearChecked = true;
+                    ToggleInventory();
+                    stage = 0;
+                    break;
+            }
+            next = Time.unscaledTime + .55f;
+            return;
+        }
         if (stage == 2)
         {
             if (editor)
@@ -210,6 +293,38 @@ public sealed class PackagedCharacterProbe : BaseUnityPlugin
         Logger.LogInfo(editor ? "Phase 4 packaged probe passed with exact partial order, nested condition, target, persistence and clean plugin shutdown" :
             "Phase 3 packaged probe passed with production UI, stable-ID selection and clean plugin shutdown");
         stage = -1;
+    }
+
+    static void DoubleClick(Transform item)
+    {
+        if (item == null || !ExecuteEvents.Execute(item.gameObject, new PointerEventData(EventSystem.current)
+            { button = PointerEventData.InputButton.Left, clickCount = 2 }, ExecuteEvents.pointerClickHandler))
+            throw new InvalidOperationException("Packaged Gear card did not accept the Inspect gesture");
+    }
+
+    static Transform[] VisibleInspect() => Resources.FindObjectsOfTypeAll<Transform>()
+        .Where(item => item.name == "Native Inspect" && item.gameObject.activeInHierarchy).ToArray();
+
+    static void ToggleInventory() => Resources.FindObjectsOfTypeAll<MenuTaskBar>().First(menu => menu.isActiveAndEnabled)
+        .TranslateCommand(EFT.InputSystem.ECommand.ToggleInventory);
+
+    static void RequireGear()
+    {
+        if (GameObject.Find(CharacterView) != null || GameObject.Find("Simulator selector") != null || VisibleInspect().Length != 0)
+            throw new InvalidOperationException("Addon UI is visible in native Gear");
+        var context = ItemUiContext.Instance;
+        if (context == null || context.CurrentItemContext != null)
+            throw new InvalidOperationException("The Gear transition had an unexpected native item context");
+    }
+
+    void LogResources(string state)
+    {
+        var roots = Resources.FindObjectsOfTypeAll<Transform>().Where(item => item.name == CharacterView).ToArray();
+        Logger.LogInfo($"Phase 4.3 {state}, owned views={roots.Length}, " +
+            $"owned transforms={roots.Sum(item => item.GetComponentsInChildren<Transform>(true).Length)}, " +
+            $"owned active transforms={roots.Where(item => item.gameObject.activeInHierarchy).Sum(item => item.GetComponentsInChildren<Transform>(false).Length)}, " +
+            $"Inspect windows={VisibleInspect().Length}, managedBytes={GC.GetTotalMemory(false)}, " +
+            $"unityBytes={UnityEngine.Profiling.Profiler.GetTotalAllocatedMemoryLong()}");
     }
 
     static void Click(GameObject root, string caption) => root.GetComponentsInChildren<Button>(false)

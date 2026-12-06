@@ -74,7 +74,7 @@ namespace AmmoGraph.Client
             var refresh = afterInput;
             afterInput = null;
             refresh?.Invoke();
-            if (scroll != null && (selectedField != EventSystem.current?.currentSelectedGameObject ||
+            if (scroll != null && (selectedField != SelectedField() ||
                 !Mathf.Approximately(Offset, lastOffset) || !Mathf.Approximately(VisibleHeight, lastHeight)))
                 Render();
         }
@@ -91,7 +91,7 @@ namespace AmmoGraph.Client
                 int end = Mathf.Min(entries.Length, Mathf.CeilToInt((lastOffset + lastHeight) / height));
                 var visible = new HashSet<string>();
                 for (int i = start; i < end; i++) visible.Add(entries[i].Key);
-                selectedField = EventSystem.current?.currentSelectedGameObject;
+                selectedField = SelectedField();
                 var selected = selectedField;
                 foreach (var row in pool)
                     if (row.Entry != null && !visible.Contains(row.Entry.Key) && !Focused(row, selected))
@@ -124,7 +124,13 @@ namespace AmmoGraph.Client
             finally { updating = false; }
         }
 
-        static bool Focused(Row row, GameObject selected) => selected != null &&
-            selected.GetComponent<TMPro.TMP_InputField>()?.isFocused == true && selected.transform.IsChildOf(row.Root);
+        static GameObject SelectedField()
+        {
+            var events = EventSystem.current;
+            return events == null ? null : events.currentSelectedGameObject;
+        }
+
+        static bool Focused(Row row, GameObject selected) =>
+            ProtectionCardInput.IsEditing(selected) && selected.transform.IsChildOf(row.Root);
     }
 }

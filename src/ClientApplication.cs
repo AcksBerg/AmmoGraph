@@ -164,14 +164,15 @@ namespace AmmoGraph.Client
 
         void ResetReference(bool changedSession)
         {
-            cancellation?.Cancel();
-            cancellation?.Dispose();
+            var token = cancellation;
             cancellation = null;
             request = null;
             if (changedSession)
                 references = null;
             Reference = new ReferenceState(ReferenceStatus.Offline);
             nextRefresh = DateTimeOffset.MinValue;
+            try { token?.Cancel(); }
+            finally { token?.Dispose(); }
         }
 
         internal void QueueGraphSave()
@@ -208,18 +209,57 @@ namespace AmmoGraph.Client
             return pendingSave;
         }
 
-        public void Dispose()
+        public void Dispose() => Shutdown(false, null);
+
+        internal void Shutdown(bool quitting, Action<string> trace)
         {
             if (disposed)
                 return;
-            if (!float.IsPositiveInfinity(graphSaveAt) && State != null)
-                SaveLocal();
-            disposed = true;
-            ResetReference(true);
-            ResetEditorData();
-            State?.Simulation.Dispose();
-            Game = new GameState(ClientGameContext.Shutdown);
-            session = null;
+            try
+            {
+                if (!float.IsPositiveInfinity(graphSaveAt) && State != null)
+                    SaveLocal();
+            }
+            finally
+            {
+                disposed = true;
+                try
+                {
+                    trace?.Invoke("reference pending=" + (request != null && !request.IsCompleted));
+                    ResetReference(true);
+                    trace?.Invoke("reference request cancelled or already complete");
+                }
+                finally
+                {
+                    try { ResetEditorData(); }
+                    finally
+                    {
+                        try
+                        {
+                            trace?.Invoke("native execution active=" + (State?.Simulation.Running == true));
+                            State?.Simulation.Dispose();
+                            trace?.Invoke("simulation disposed");
+                        }
+                        finally
+                        {
+                            Game = new GameState(ClientGameContext.Shutdown);
+                            session = null;
+                            trace?.Invoke("workspace write pending=" + !pendingSave.IsCompleted);
+                            // The queued write uses only detached data and filesystem work on the thread pool.
+                            // Native cleanup and reference work are never waited on here.
+                            if (quitting && !pendingSave.Wait(TimeSpan.FromMilliseconds(750)))
+                                throw new IOException("AmmoGraph workspace write did not finish before Unity shutdown.");
+                            if (pendingSave.IsCompleted)
+                            {
+                                var result = pendingSave.GetAwaiter().GetResult();
+                                trace?.Invoke("workspace write " + result);
+                                if (quitting && result != StorageStatus.Saved)
+                                    throw new IOException("AmmoGraph could not save the workspace before Unity shutdown. " + result);
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }

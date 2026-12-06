@@ -46,7 +46,7 @@ namespace AmmoGraph.Client
         Tab[] previousTabs;
         Tab previousLastVisible;
         int previousIndex = -1;
-        bool loadingNavigation;
+        bool loadingNavigation, detaching, disposed;
         internal AmmoGraphView View => view;
         internal TabGraphMode Mode { get; set; }
         internal bool IsSelected => view != null && view.Active;
@@ -105,14 +105,14 @@ namespace AmmoGraph.Client
         static void BeforeClose(InventoryScreen __instance)
         {
             // Game closure must proceed even if an addon resource fails to dispose.
-            if (installed?.screen != __instance) return;
+            if (installed == null || !ReferenceEquals(installed.screen, __instance) || installed.detaching) return;
             try { installed.view?.Hide(); }
             catch (Exception error) { installed.log("AmmoGraph view closure: " + error); }
         }
 
         static void AfterClose(InventoryScreen __instance)
         {
-            if (installed?.screen != __instance) return;
+            if (installed == null || !ReferenceEquals(installed.screen, __instance) || installed.detaching) return;
             try { installed.Detach(false); }
             catch (Exception error) { installed.log("AmmoGraph tab cleanup: " + error); }
         }
@@ -163,7 +163,7 @@ namespace AmmoGraph.Client
             {
                 artwork?.Sync(effective);
                 int selectedIndex = group.SelectedTabIndex;
-                if (view.Active && selectedIndex >= 0 && selectedIndex < effective.Length && effective[selectedIndex] != lease.Tab)
+                if (view?.Active == true && selectedIndex >= 0 && selectedIndex < effective.Length && effective[selectedIndex] != lease.Tab)
                     lease.Tab.Deselect();
                 overflow.RevealActive(effective, selectedIndex);
                 previousTabs = effective.ToArray();
@@ -172,7 +172,7 @@ namespace AmmoGraph.Client
             }
             overflow.Tick();
             if (state.PendingNavigation != null && !IsSelected) Activate();
-            view.Tick();
+            view?.Tick();
         }
 
         void Attach(InventoryScreen inventory, InventoryScreen.InventoryScreenController active, TabGroup tabs)
@@ -186,17 +186,33 @@ namespace AmmoGraph.Client
             lease = Register(Identity, "AmmoGraph", Show, Hide);
             artwork = new CharacterTabArtwork();
             artwork.InstallIcon(lease.Tab);
-            var watch = System.Diagnostics.Stopwatch.StartNew();
-            ownedPanel = GraphUi.Rect("AmmoGraph Character view", inventory.transform);
-            view = new AmmoGraphView(ownedPanel, lease.Tab, application, this, log);
-            log("AmmoGraph Character tab attached in " + watch.Elapsed.TotalMilliseconds.ToString("F1", System.Globalization.CultureInfo.InvariantCulture) + " ms");
-            overflow = new TabOverflow(lease.Tab, view.Ui);
+            var label = lease.Tab.GetComponentsInChildren<TMP_Text>(true).FirstOrDefault(candidate => candidate.font != null);
+            overflow = new TabOverflow(lease.Tab, new GraphUi(label?.font));
+            log("AmmoGraph Character tab attached");
 #if AMMOGRAPH_DIAGNOSTICS
             CharacterUiDiagnostic.AfterRegistration(this);
 #endif
         }
 
-        void Show() => view?.Show(Mode);
+        void Show()
+        {
+            if (disposed || detaching || screen == null || lease?.Tab == null) return;
+            if (view == null)
+            {
+                var watch = System.Diagnostics.Stopwatch.StartNew();
+                ownedPanel = GraphUi.Rect("AmmoGraph Character view", screen.transform);
+                ownedPanel.gameObject.SetActive(false);
+                try { view = new AmmoGraphView(ownedPanel, lease.Tab, application, this, log); }
+                catch
+                {
+                    UnityEngine.Object.Destroy(ownedPanel.gameObject);
+                    ownedPanel = null;
+                    throw;
+                }
+                log(FormattableString.Invariant($"AmmoGraph Character view built in {watch.Elapsed.TotalMilliseconds:F1} ms"));
+            }
+            view.Show(Mode);
+        }
         Task<bool> Hide()
         {
             view?.Hide();
@@ -271,10 +287,11 @@ namespace AmmoGraph.Client
 
         void Detach(bool restoreContent)
         {
-            if (screen == null) return;
+            if (detaching || ReferenceEquals(screen, null)) return;
+            detaching = true;
             try
             {
-                if (lease != null && screen.isActiveAndEnabled &&
+                if (restoreContent && lease != null && screen != null && screen.isActiveAndEnabled &&
                     ReferenceEquals(ScreenGroup.GetValue(screen), group))
                 {
                     var native = (Tab[])GroupTabs.GetValue(group);
@@ -292,44 +309,52 @@ namespace AmmoGraph.Client
                 try
                 {
                     if (controller?.LastSelectedTab == Identity)
-                        SetLastTab.Invoke(controller, new object[] { EInventoryTab.Gear });
-                    if (view != null) view.Dispose();
-                    else if (ownedPanel != null) UnityEngine.Object.Destroy(ownedPanel.gameObject);
-                    ownedPanel = null;
-                    overflow?.Dispose();
+                        Cleanup("selected tab", () => SetLastTab.Invoke(controller, new object[] { EInventoryTab.Gear }));
+                    Cleanup("view", () =>
+                    {
+                        if (view != null) view.Dispose();
+                        else if (ownedPanel != null) UnityEngine.Object.Destroy(ownedPanel.gameObject);
+                    });
+                    Cleanup("overflow", () => overflow?.Dispose());
 #if AMMOGRAPH_DIAGNOSTICS
-                    CharacterUiDiagnostic.Detach(this);
+                    Cleanup("fixture", () => CharacterUiDiagnostic.Detach(this));
 #endif
+                    Cleanup("tab lease", () => lease?.Dispose());
+                    Cleanup("artwork", () => artwork?.Dispose());
                 }
                 finally
                 {
-                    artwork?.Dispose();
+                    lease = null;
+                    screen = null;
+                    group = null;
+                    controller = null;
+                    view = null;
+                    overflow = null;
                     artwork = null;
-                    try { lease?.Dispose(); }
-                    finally
-                    {
-                        lease = null;
-                        screen = null;
-                        group = null;
-                        controller = null;
-                        view = null;
-                        overflow = null;
-                        previousTabs = null;
-                        previousLastVisible = null;
-                        previousIndex = -1;
-                    }
+                    ownedPanel = null;
+                    previousTabs = null;
+                    previousLastVisible = null;
+                    previousIndex = -1;
+                    detaching = false;
                 }
             }
         }
 
-        public void Dispose()
+        void Cleanup(string resource, Action release)
         {
-            try { Detach(true); }
-            finally
-            {
-                if (installed == this) installed = null;
-                harmony.UnpatchSelf();
-            }
+            try { release(); }
+            catch (Exception error) { log("AmmoGraph could not release Character " + resource + ". " + error); }
+        }
+
+        public void Dispose() => Dispose(true);
+
+        internal void Dispose(bool restoreContent)
+        {
+            if (disposed) return;
+            disposed = true;
+            if (installed == this) installed = null;
+            try { Detach(restoreContent); }
+            finally { harmony.UnpatchSelf(); }
         }
 
         internal sealed class TabLease : IDisposable
@@ -359,15 +384,16 @@ namespace AmmoGraph.Client
             public void Dispose()
             {
                 var tab = Tab;
-                if (tab == null) return;
                 Tab = null;
+                if (tab == null) return;
                 try
                 {
                     tab.OnSelectionChanged -= handler;
+                    tab.gameObject.SetActive(false);
                     if (screen != null && screen._tabDictionary != null && screen._tabDictionary.TryGetValue(Key, out var existing) && existing == tab)
                         SetMapping(screen, Key, null);
-                    var current = (Tab[])GroupTabs.GetValue(group);
-                    if (current.Contains(tab))
+                    var current = group == null ? null : (Tab[])GroupTabs.GetValue(group);
+                    if (current != null && current.Contains(tab))
                         GroupTabs.SetValue(group, current.Where(item => item != tab).ToArray());
                     if (elements.Remove(element) && layout != null)
                         SizeLayout.Invoke(layout, null);

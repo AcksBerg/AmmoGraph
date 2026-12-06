@@ -3,37 +3,55 @@ using System.Collections.Generic;
 using Comfort.Common;
 using EFT;
 using EFT.InventoryLogic;
-using EFT.UI.DragAndDrop;
 using UnityEngine;
 
 namespace AmmoGraph.Client
 {
     internal sealed class GraphItemArt
     {
-        readonly Dictionary<string, ItemIcon> cache = new Dictionary<string, ItemIcon>(StringComparer.Ordinal);
+        const int Capacity = 64;
+        readonly Dictionary<(string, bool), int?> hashes = new Dictionary<(string, bool), int?>();
+        readonly Queue<(string, bool)> insertionOrder = new Queue<(string, bool)>();
 
-        internal ItemIcon Find(string template, bool equipment = false)
+        internal Sprite Find(string template, bool equipment = false)
         {
-            if (cache.TryGetValue(template, out var icon)) return icon;
-            if (!Singleton<ItemFactory>.Instantiated || !Singleton<ItemIconCreator>.Instantiated ||
-                !LocalTemplateData.NativeSupported || !LocalTemplateData.Exists(template))
+            if (!LocalTemplateData.NativeSupported || !Singleton<ItemIconCreator>.Instantiated ||
+                !Singleton<ItemFactory>.Instantiated || !LocalTemplateData.Exists(template))
                 return null;
+
+            var key = (template, equipment);
+            if (!hashes.TryGetValue(key, out var hash))
+            {
+                hash = ReadHash(template, equipment);
+                if (hashes.Count == Capacity) hashes.Remove(insertionOrder.Dequeue());
+                hashes.Add(key, hash);
+                insertionOrder.Enqueue(key);
+            }
+
+            // Borrow completed menu icons only. GetItemIcon can render and save even when forcedGeneration is false.
+            if (hash.HasValue && Singleton<ItemIconCreator>.Instance.TryGetCachedIcon(hash.Value, out var icon) &&
+                !icon.IsGeneratedInRaid && icon.Sprite != null)
+                return icon.Sprite;
+            return null;
+        }
+
+        static int? ReadHash(string template, bool equipment)
+        {
             try
             {
                 var item = NativeBallisticsAdapter.CreateDetached(Singleton<ItemFactory>.Instance, template);
-                if (!equipment && !(item is Ammo))
-                    return null;
-                icon = ItemViewFactory.LoadItemIcon(item, 1, false);
+                return equipment || item is Ammo ? IconsHash.GetItemHash(item) : (int?)null;
             }
             catch (Exception)
             {
-                icon = null;
+                return null;
             }
-            if (cache.Count >= 32) cache.Clear();
-            cache[template] = icon;
-            return icon;
         }
 
-        internal void Clear() => cache.Clear();
+        internal void Clear()
+        {
+            hashes.Clear();
+            insertionOrder.Clear();
+        }
     }
 }
