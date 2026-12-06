@@ -114,12 +114,15 @@ internal static class AssemblyChecks
         var art = addon.GetType("AmmoGraph.Client.GraphItemArt");
         var passive = addon.GetType("AmmoGraph.Client.PassiveEftVisuals");
         var preset = addon.GetType("AmmoGraph.Client.NativeMagazinePresetImport");
+        var protection = addon.GetType("AmmoGraph.Client.ProtectionCharacteristics");
+        var protectionInput = addon.GetType("AmmoGraph.Client.ProtectionCardInput");
         Calls(art.Methods.Single(method => method.Name == "Find"), "CreateDetached", "LoadItemIcon");
         Calls(editorData.Methods.Single(method => method.Name == "MagazineIssue"), "get_MaxCount", "CheckCompatibility");
         Calls(preview.Methods.Single(method => method.Name == "Inspect"), "CreateScene", "GetPhysicsScene",
             "SetArmorPlateCollidersState", "Resolve", "Raycast", "UnloadSceneAsync");
         Calls(preset.Methods.Single(method => method.Name == "Import"), "RequireMainThread", "GetMagTemplate", "ToArray", "Reverse");
         Calls(passive.Methods.Single(method => method.Name == "Place"), "Instantiate", "SetActive", "Destroy");
+        Calls(protection.Methods.Single(method => method.Name == "Read"), "CreatePresentation", "get_TotalWeight", "GetAttributeIcon");
         var editorCalls = new[] { editor, editorData, preview, art }.SelectMany(Methods).Where(method => method.HasBody)
             .SelectMany(References).ToArray();
         Require(!editorCalls.Any(call =>
@@ -136,8 +139,12 @@ internal static class AssemblyChecks
              call.DeclaringType.Name == "MagPresetEditor" || call.DeclaringType.Name == "ModSlotView") && call.Name == "Show" ||
             call.DeclaringType.Name.Contains("MagBuildsStorage") && call.Name != "get_Presets" ||
             call.Name == "ApplyMagPreset"), "Popup presentation and preset import exclude live initialization, context registration and preset writes");
+        Require(!new[] { protection, protectionInput }.SelectMany(Methods).Where(method => method.HasBody).SelectMany(References)
+            .Any(call => call.Name == "TranslateCommand" || call.Name == "ShowContextMenu" || call.Name == "SetupItemPreview" ||
+                 call.Name == "GetWeaponPreview" || call.Name == "ReturnToPool" || call.Name == "RunNetworkTransaction"),
+            "Protection input and characteristics avoid live commands, context menus and the shared native preview pool");
         if (addon.GetType("AmmoGraph.Client.DiagnosticPlugin") == null)
-            Require(new[] { "DiagnosticPlugin", "TrajectoryDiagnostic", "DiagnosticFlightGeometry", "ProductionDiagnostic", "InfrastructureDiagnostic", "CharacterUiDiagnostic", "EditorUiDiagnostic", "UsabilityDiagnostic" }
+            Require(new[] { "DiagnosticPlugin", "TrajectoryDiagnostic", "DiagnosticFlightGeometry", "ProductionDiagnostic", "InfrastructureDiagnostic", "CharacterUiDiagnostic", "EditorUiDiagnostic", "UsabilityDiagnostic", "ProtectionDiagnostic" }
                 .All(name => addon.GetType("AmmoGraph.Client." + name) == null), "Integration build excludes diagnostic fixtures");
     }
 

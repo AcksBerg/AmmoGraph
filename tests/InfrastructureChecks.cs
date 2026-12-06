@@ -170,6 +170,7 @@ internal static class InfrastructureChecks
         app.SelectedPreset = "p2";
         app.SetComparison(new[] { "past" });
         app.Graph.ExcludedMagazines = new[] { Missing };
+        app.ProtectionTilePicker = true;
         var snapshot = app.Snapshot();
         app.Graph.ExcludedMagazines[0] = Template;
         app.Graph.Search = "later edit";
@@ -187,6 +188,8 @@ internal static class InfrastructureChecks
                 restored.Presets.Count == 2 && restored.Results[0].Result.Request.FiringOrder[0] == Template &&
                 restored.Presets[0].Request.FiringOrder[0] == Missing && restored.SelectedPreset == "p2" &&
                 restored.ComparisonResults[0] == "past" && restored.Graph.ExcludedMagazines.SequenceEqual(new[] { Missing }), "restoration preserves graph, missing-template presets and immutable history");
+            Require(restored.ProtectionTilePicker && restored.Snapshot().ProtectionTilePicker,
+                "global Protection picker layout survives persistence and reconstruction");
             Require(store.Save(app.Snapshot()) == StorageStatus.Saved, "atomic replacement creates previous copy");
             string file = Path.Combine(directory, "workspace.json");
             File.WriteAllText(file, "{broken");

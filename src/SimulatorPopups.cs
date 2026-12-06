@@ -47,109 +47,6 @@ namespace AmmoGraph.Client
             Button(heading, .86f, .995f, T("Graph.Close"), CloseModal);
         }
 
-        ScrollRect inspectScroll;
-
-        void RenderInspect()
-        {
-            if (inspectScroll != null) inspectOffset = inspectScroll.content.anchoredPosition.y;
-            var piece = EditorDraft.At(Draft.Equipment, selectedPath);
-            if (piece == null)
-            {
-                if (modal != null && equipmentPopup.IsChildOf(modal)) CloseModal();
-                return;
-            }
-            var item = native.Describe(piece.Template);
-            PrepareWindow(equipmentPopup, T("Editor.Inspect") + " · " + (item?.Name ?? piece.Template), inspectVisuals, inspectArt);
-            inspectScroll = GraphUi.Scroll(equipmentPopup, "Inspect characteristics and attachments", false, true);
-            GraphUi.Anchor(EditorFlow.Rect(inspectScroll), 0, 0, 1, 1, 5, 5, -5, -48);
-            GraphUi.AddVerticalScrollbar(inspectScroll);
-            var flow = new EditorFlow(ui, inspectScroll.content);
-            var preview = flow.Row(138, GraphUi.Field);
-            if (item != null) Icon(preview, piece.Template, 111);
-            var name = RowLabel(preview, .18f, .98f, item == null ? T("Editor.Missing") + " · " + piece.Template :
-                ItemText(item) + (item.Material == null ? "" : "\n" + NativeEditorData.Localize(item.Material, item.Material)), 23, GraphUi.Ink);
-            name.enableWordWrapping = true;
-            if (selectedPath.Length > 1)
-            {
-                var parentPath = selectedPath.Take(selectedPath.Length - 1).ToArray();
-                var breadcrumb = flow.Row(39, GraphUi.Background);
-                Button(breadcrumb, 0, .35f, T("Editor.Back"), () => { inspectOffset = 0; inspectScroll = null; Inspect(parentPath); });
-                RowLabel(breadcrumb, .37f, 1, string.Join(" / ", selectedPath), 16, GraphUi.Muted);
-            }
-            if (piece.OriginalMaxDurability.HasValue) Condition(flow, piece);
-            if (piece.Toggle.HasValue)
-            {
-                var toggle = flow.Row(40, GraphUi.Background);
-                RowLabel(toggle, .012f, .58f, T("Editor.Toggle"), 19, GraphUi.Ink);
-                var path = selectedPath.ToArray();
-                Button(toggle, .60f, 1, T(piece.Toggle.Value ? "Editor.On" : "Editor.Off"),
-                    () => Toggle(path, !piece.Toggle.Value));
-            }
-            flow.Text(T("Editor.Attachments"), 33, 18);
-            if (item?.Supported == true)
-            {
-                var slots = native.Attachments(piece.Template);
-                var known = new HashSet<string>(slots.Select(slot => slot.Id), StringComparer.Ordinal);
-                int columns = equipmentPopup.rect.width < 830 ? 2 : 3;
-                for (int first = 0; first < slots.Length; first += columns)
-                {
-                    var row = flow.Row(126);
-                    for (int i = first; i < slots.Length && i < first + columns; i++)
-                    {
-                        var slot = slots[i];
-                        float left = (float)(i - first) / columns, right = left + 1f / columns;
-                        var tile = GraphUi.Rect("Attachment slot " + slot.Id, row);
-                        GraphUi.Anchor(tile, left, 0, right, 1, 2, 0, -2, 0);
-                        DrawInspectSlot(tile, slot, selectedPath.Concat(new[] { slot.Id }).ToArray());
-                    }
-                }
-                foreach (var missing in piece.Children.Where(child => !known.Contains(child.Slot)))
-                {
-                    var path = selectedPath.Concat(new[] { missing.Slot }).ToArray();
-                    var row = flow.Row(46);
-                    RowLabel(row, 0, .77f, missing.Slot + " · " + missing.Template, 17, GraphUi.Negative);
-                    Button(row, .78f, 1, T("Editor.Remove"), () => Remove(path));
-                }
-                if (slots.Length == 0) flow.Text(T("Editor.NoAttachments"));
-            }
-            flow.End();
-            inspectScroll.content.anchoredPosition = new Vector2(0, inspectOffset);
-        }
-
-        void DrawInspectSlot(RectTransform tile, EditorSlot slot, string[] path)
-        {
-            var installed = EditorDraft.At(Draft.Equipment, path);
-            var item = installed == null ? null : native.Describe(installed.Template);
-            GraphUi.Paint(tile, GraphUi.Field);
-            inspectVisuals.Place(inspectArt.Row, tile, "Native attachment cell");
-            var caption = GraphUi.Rect("Slot caption", tile);
-            EditorFlow.Place(caption, 0, 1, 5, 30);
-            var state = slot.Locked ? "Editor.Locked" : slot.Required ? "Editor.RequiredChip" : "Editor.Optional";
-            RowLabel(caption, 0, 1, slot.Name + " · " + T(state), 15,
-                slot.Required && installed == null ? GraphUi.Negative : GraphUi.Ink);
-            var contents = GraphUi.Rect("Clickable attachment", tile);
-            GraphUi.Anchor(contents, 0, 0, 1, 1, 3, 37, -3, -37);
-            var label = item?.Name ?? (installed != null ? T("Editor.Missing") : T("Editor.Empty"));
-            if (slot.Locked)
-                RowLabel(contents, .25f, 1, label, 15, GraphUi.Muted);
-            else
-                Button(contents, 0, 1, label, () => ChooseEquipment(slot, path), T("Editor.Choose") + " · " + slot.Name);
-            if (item != null) Icon(contents, item.Id, 35);
-            var actions = GraphUi.Rect("Attachment actions", tile);
-            GraphUi.Anchor(actions, 0, 0, 1, 0, 3, 2, -3, 33);
-            if (installed != null)
-            {
-                Button(actions, 0, .51f, T("Editor.Inspect"), () =>
-                {
-                    inspectOffset = 0;
-                    inspectScroll = null;
-                    Inspect(path);
-                });
-                if (!slot.Locked && !slot.Required)
-                    Button(actions, .53f, 1, T("Editor.Remove"), () => Remove(path));
-            }
-        }
-
         sealed class Removal
         {
             internal string[] Path;
@@ -178,6 +75,8 @@ namespace AmmoGraph.Client
                         Error(new EditorIssue("Editor.ConflictChanged"));
                         return;
                     }
+                    InvalidateInspections(selected);
+                    foreach (var removal in removals) InvalidateInspections(removal.Path);
                     Commit(EditorDraft.WithEquipment(baseline, outcome));
                 });
                 return true;

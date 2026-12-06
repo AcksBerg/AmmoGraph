@@ -89,6 +89,25 @@ namespace AmmoGraph.Client
                 throw new EquipmentPlacementException("Editor.SlotRejected", spec.Template + " / " + slot.ID,
                     "Loaded slot filter rejected " + spec.Template + " for " + slot.ID);
 
+            Configure(item, spec);
+            var added = slot.Locked ? slot.AddWithoutRestrictions(item) : slot.Add(item, false);
+            if (!added.Succeeded || !ReferenceEquals(slot.ContainedItem, item) || !ReferenceEquals(item.Owner, owner))
+                throw new EquipmentPlacementException("Editor.Conflict", slot.ID + " · " + added.Error,
+                    "Native placement failed for " + spec.Template + " in " + slot.ID + " " + added.Error);
+            return item;
+        }
+
+        internal Item CreatePresentation(EquipmentSpec spec)
+        {
+            var item = create(spec.Template);
+            Configure(item, spec);
+            if (item.Owner != null || item.CurrentAddress != null)
+                throw new InvalidOperationException("Protection presentation requires a detached item");
+            return item;
+        }
+
+        void Configure(Item item, EquipmentSpec spec)
+        {
             var repairable = item.GetItemComponent<RepairableComponent>();
             if (spec.Durability.HasValue || spec.MaxDurability.HasValue || spec.OriginalMaxDurability.HasValue)
             {
@@ -128,12 +147,6 @@ namespace AmmoGraph.Client
                     throw new EquipmentPlacementException("Editor.Required", spec.Template + " / " + missing.ID,
                         "Required loaded attachment slot is empty on " + spec.Template + " / " + missing.ID);
             }
-
-            var added = slot.Locked ? slot.AddWithoutRestrictions(item) : slot.Add(item, false);
-            if (!added.Succeeded || !ReferenceEquals(slot.ContainedItem, item) || !ReferenceEquals(item.Owner, owner))
-                throw new EquipmentPlacementException("Editor.Conflict", slot.ID + " · " + added.Error,
-                    "Native placement failed for " + spec.Template + " in " + slot.ID + " " + added.Error);
-            return item;
         }
 
     }

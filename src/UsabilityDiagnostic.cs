@@ -203,7 +203,8 @@ namespace AmmoGraph.Client
                             {
                                 var branch = Area(editor, "Native Inspect").GetComponentsInChildren<RectTransform>(false)
                                     .Single(row => row.name == "Attachment slot Front_plate");
-                                Click(FindButton(branch, "Inspect"));
+                                var partInput = branch.GetComponentInChildren<ProtectionCardInput>();
+                                partInput.OnPointerClick(new PointerEventData(EventSystem.current) { button = PointerEventData.InputButton.Left, clickCount = 2 });
                                 Check(editor.SelectedPath.SequenceEqual(Front), "nested component inspection uses the full slot path");
                                 var pristine = EditorDraft.At(editor.Draft.Equipment, Front);
                                 editor.SetCondition(Front, 17, 26);
@@ -339,7 +340,7 @@ namespace AmmoGraph.Client
                         break;
                     case 27:
                         view.CloseModal();
-                        Resources.FindObjectsOfTypeAll<MenuTaskBar>().First(bar => bar.isActiveAndEnabled)
+                        Resources.FindObjectsOfTypeAll<MenuTaskBar>().First(menu => menu.isActiveAndEnabled)
                             .TranslateCommand(EFT.InputSystem.ECommand.ToggleInventory);
                         break;
                     case 28:
@@ -405,7 +406,14 @@ namespace AmmoGraph.Client
             ExecuteEvents.ExecuteHierarchy(thumbnail.gameObject, pointer, ExecuteEvents.endDragHandler);
             pointer.button = PointerEventData.InputButton.Right;
             var context = ExecuteEvents.ExecuteHierarchy(thumbnail.gameObject, pointer, ExecuteEvents.pointerClickHandler);
-            Check(context == null && !ExecuteEvents.CanHandleEvent<ISubmitHandler>(thumbnail.gameObject) &&
+            bool virtualMenu = context != null && context.GetComponent<ProtectionCardInput>() != null;
+            if (virtualMenu)
+            {
+                var menu = GameObject.Find("Virtual equipment actions");
+                Click(FindButton(menu, "Inspect"));
+            }
+            Check((context == null || virtualMenu) && ItemUiContext.Instance.CurrentItemContext == null &&
+                !ExecuteEvents.CanHandleEvent<ISubmitHandler>(thumbnail.gameObject) &&
                 popup.GetComponentsInChildren<MonoBehaviour>(false).All(component => !(component is ItemView) &&
                     !(component is SlotView) && !(component is GridView) && !(component is IDropHandler)),
                 name + " thumbnail has no native context-menu, submit or receiving item handler");
@@ -421,6 +429,273 @@ namespace AmmoGraph.Client
         {
             if (!success) throw new InvalidOperationException(text);
             info("Phase 4.1 verified " + text);
+        }
+    }
+    internal sealed class ProtectionDiagnostic
+    {
+        const string Carrier = "5c0e51be86f774598e797894", Plate = "656f603f94b480b8a500c0d6", Rig = "5ab8dced86f774646209ec87";
+        const string Ammo = "58864a4f2459770fcc257101", Magazine = "5926c3b286f774640d189b6b";
+        static readonly string[] Torso = { "ArmorVest" }, Front = { "ArmorVest", "Front_plate" }, RigPath = { "TacticalVest" };
+        readonly Action<object> info, errors;
+        readonly bool requireDelete;
+        Dictionary<string, string> audit;
+        SimulationRequest saved;
+        RectTransform parent;
+        float next, until;
+        int step;
+        Action afterCapture;
+        internal string Workspace { get; } = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "AmmoGraph.Protection." + Guid.NewGuid());
+
+        ProtectionDiagnostic(Action<object> info, Action<object> errors)
+        {
+            this.info = info;
+            this.errors = errors;
+            requireDelete = Environment.GetCommandLineArgs().Contains("-ammograph-phase42-delete");
+        }
+
+        internal static ProtectionDiagnostic Create(Action<object> info, Action<object> errors) =>
+            Environment.GetCommandLineArgs().Any(arg => arg == "-ammograph-phase42" || arg == "-ammograph-phase42-delete")
+                ? new ProtectionDiagnostic(info, errors) : null;
+
+        internal void Tick(ClientApplication application, CharacterTabs tabs)
+        {
+            if (step < 0 || Time.unscaledTime < next || tabs == null || application.State == null) return;
+            try
+            {
+                if (afterCapture != null)
+                {
+                    var action = afterCapture;
+                    afterCapture = null;
+                    action();
+                    next = Time.unscaledTime + .45f;
+                    return;
+                }
+                var state = application.State;
+                var view = tabs.View;
+                var editor = view?.Editor;
+                switch (step)
+                {
+                    case 0:
+                        if (application.Game.Context != ClientGameContext.MainMenu || application.Reference.Status != ReferenceStatus.Ready) return;
+                        audit = Fingerprint();
+                        state.Navigate(new NavigationRequest(Ammo));
+                        break;
+                    case 1:
+                        if (view == null || !view.Active || !view.HasCatalog || view.PlotCount == 0) return;
+                        var plot = view.ProbeRoot.GetComponentInChildren<NativeScatterPlot>();
+                        Check(plot.ProbeLabelConsistency(), "exact overlap picker count, white badge and measured full and truncated names");
+                        Capture("graph");
+                        view.OpenSettings(GraphSettings.Columns);
+                        break;
+                    case 2:
+                        var settings = view.ProbeSettings.gameObject;
+                        foreach (var category in new[] { "Graph axes", "Tooltip", "Details", "Table columns" })
+                        {
+                            Click(Button(settings, category));
+                            var options = settings.GetComponentInChildren<ScrollRect>();
+                            options.verticalNormalizedPosition = .16f;
+                            Canvas.ForceUpdateCanvases();
+                            var choice = options.content.GetComponentsInChildren<Button>(false).LastOrDefault(button => button.interactable);
+                            Check(choice != null, "visible setting in " + category);
+                            Click(choice);
+                            var viewport = options.viewport.rect;
+                            Check(options.content.GetComponentsInChildren<Image>(false).All(image =>
+                            {
+                                var bound = RectTransformUtility.CalculateRelativeRectTransformBounds(options.viewport, image.transform);
+                                return bound.max.y > viewport.yMin && bound.min.y < viewport.yMax || image.canvasRenderer.cull;
+                            }), "checkbox graphics clipped during " + category + " rebind");
+                        }
+                        Click(Button(settings, "Table columns"));
+                        var draft = state.Simulation.Draft;
+                        state.Graph.LabelsVisible = false;
+                        state.Graph.DetailAttributes = new[] { "Damage" };
+                        Click(Button(settings, "Restore selected category defaults"));
+                        Check(!state.Graph.LabelsVisible && state.Graph.DetailAttributes.SequenceEqual(new[] { "Damage" }), "category reset leaves other settings intact");
+                        Click(Button(settings, "Restore defaults"));
+                        Click(Button(GameObject.Find("Confirm settings reset"), "Cancel"));
+                        Check(!state.Graph.LabelsVisible, "cancelling global reset keeps settings");
+                        Click(Button(settings, "Restore defaults"));
+                        Click(Button(GameObject.Find("Confirm settings reset"), "Restore defaults"));
+                        Check(state.Graph.LabelsVisible && state.Graph.DetailAttributes.Length == 0 && ReferenceEquals(draft, state.Simulation.Draft),
+                            "confirmed global reset changes settings without changing the simulation draft");
+                        state.Graph.PersonalCaliberNames[GraphCatalog.NameKey("Caliber9x19PARA")] = "Blue alias";
+                        Click(Button(settings, "Personal caliber names"));
+                        settings.GetComponentInChildren<TMP_InputField>().text = "Blue alias";
+                        Check(settings.GetComponentsInChildren<TMP_InputField>(false).Any(input => input.text == "Blue alias" && input != settings.GetComponentInChildren<TMP_InputField>()),
+                            "personal alias is in the settings search index");
+                        break;
+                    case 3:
+                        Capture("settings");
+                        afterCapture = () =>
+                        {
+                            view.CloseModal();
+                            state.Navigate(new NavigationRequest(simulation: EditorDraft.Empty));
+                        };
+                        break;
+                    case 4:
+                        if (editor == null || !editor.Active || editor.Native == null) return;
+                        Check(editor.RootCount == 5, "five effective Gear-style slots");
+                        break;
+                    case 5:
+                        Capture("gear");
+                        break;
+                    case 6:
+                        Click(Button(editor.OwnedRoot.gameObject, "Available ArmorVest"));
+                        break;
+                    case 7:
+                        Check(Area(editor, "Simulator selector").GetComponentsInChildren<EditorThumbnail>(false).Length > 1,
+                            "the visible picker contains multiple unowned loaded templates");
+                        break;
+                    case 8:
+                        Capture("picker-list");
+                        break;
+                    case 9:
+                        Click(Button(Area(editor, "Simulator selector"), "Protection picker layout"));
+                        Check(state.ProtectionTilePicker, "picker switches global workspace mode");
+                        break;
+                    case 10:
+                        Capture("picker-tiles");
+                        break;
+                    case 11:
+                        Filter(editor, Carrier);
+                        Click(Button(Area(editor, "Simulator selector"), editor.Native.Describe(Carrier).Name));
+                        break;
+                    case 12:
+                        Check(EditorDraft.At(editor.Draft.Equipment, Torso)?.Template == Carrier, "root chevron selects detached body armor");
+                        Gesture(Area(editor, "Item ArmorVest"), PointerEventData.InputButton.Left, 2);
+                        break;
+                    case 13:
+                        parent = (RectTransform)Area(editor, "Native Inspect").transform;
+                        var attributes = parent.GetComponentsInChildren<RectTransform>(false).Where(item => item.name.StartsWith("Native characteristic ", StringComparison.Ordinal) &&
+                            item.name != "Native characteristic icon").Select(item => item.name.Substring("Native characteristic ".Length)).ToArray();
+                        Check(attributes.Length >= 3, "detached native attribute providers supplied characteristics: " + string.Join(", ", attributes));
+                        Check(parent.GetComponentsInChildren<ProtectionCardInput>(false).Count(card => card.Delete == null) > 0, "locked slots have no Delete action");
+                        Capture("inspect");
+                        break;
+                    case 14:
+                        Click(Button(parent.gameObject, "Available Front_plate"));
+                        Filter(editor, Plate);
+                        Check(state.ProtectionTilePicker && Button(Area(editor, "Simulator selector"), "Protection picker layout")
+                            .GetComponentInChildren<TMP_Text>().text == "Tiles", "attachment picker shares the root tile preference");
+                        break;
+                    case 15:
+                        Capture("attachment-picker");
+                        break;
+                    case 16:
+                        Click(Button(Area(editor, "Simulator selector"), editor.Native.Describe(Plate).Name));
+                        break;
+                    case 17:
+                        Gesture(Area(editor, "Item Front_plate"), PointerEventData.InputButton.Left, 2);
+                        break;
+                    case 18:
+                        var child = Area(editor, "Native Inspect");
+                        Check(child != parent.gameObject && parent.gameObject.activeInHierarchy && editor.SelectedPath.SequenceEqual(Front), "parent and nested Inspect remain visible");
+                        var bar = child.GetComponentsInChildren<ProtectionWindowInput>(false).Single();
+                        var initial = ((RectTransform)child.transform).anchoredPosition;
+                        bar.OnDrag(new PointerEventData(EventSystem.current) { button = PointerEventData.InputButton.Left, delta = new Vector2(30, -35), position = Center(bar.transform) });
+                        Check(initial != ((RectTransform)child.transform).anchoredPosition, "title drag moves only the nested window");
+                        var slider = child.GetComponentInChildren<ProtectionDurabilitySlider>();
+                        var piece = EditorDraft.At(editor.Draft.Equipment, Front);
+                        Check(slider != null && slider.value == slider.maxValue && slider.maxValue == piece.OriginalMaxDurability, "pristine plate uses its full native maximum");
+                        slider.value = slider.maxValue * .525f;
+                        slider.OnPointerUp(new PointerEventData(EventSystem.current) { button = PointerEventData.InputButton.Left });
+                        var worn = EditorDraft.At(editor.Draft.Equipment, Front);
+                        Check(worn.Durability == slider.value && worn.MaxDurability == piece.MaxDurability && worn.OriginalMaxDurability == piece.OriginalMaxDurability,
+                            "fractional durability edits preserve read-only limits");
+                        break;
+                    case 19:
+                        Capture("nested-durability");
+                        break;
+                    case 20:
+                        Click(Button(Area(editor, "Native Inspect"), "Close"));
+                        Gesture(Area(editor, "Item Front_plate"), PointerEventData.InputButton.Right);
+                        var context = Area(editor, "Virtual equipment actions");
+                        Check(context.GetComponentsInChildren<Button>(false).Select(button => button.name).SequenceEqual(new[] { "Inspect", "Remove" }), "right-click shows only Inspect and Remove");
+                        break;
+                    case 21:
+                        Capture("context");
+                        break;
+                    case 22:
+                        editor.CloseModal();
+                        var target = Center(Area(editor, "Item Front_plate").transform);
+                        info(FormattableString.Invariant($"Phase 4.2 real Delete {target.x:F0} {target.y:F0}"));
+                        until = Time.unscaledTime + 6;
+                        break;
+                    case 23:
+                        if (EditorDraft.At(editor.Draft.Equipment, Front) != null && Time.unscaledTime < until) return;
+                        bool removed = EditorDraft.At(editor.Draft.Equipment, Front) == null;
+                        if (requireDelete) Check(removed, "hover plus real OS Delete removes only the detached plate");
+                        if (!removed) Check(editor.Remove(Front), "detached optional plate can be removed");
+                        saved = editor.Draft;
+                        Check(!editor.SelectEquipment(RigPath, Rig), "stock body armor and armor-blocking rig require confirmation");
+                        Click(Button(Area(editor, "AmmoGraph confirmation"), "Cancel"));
+                        Check(ReferenceEquals(saved, editor.Draft), "cancelled root conflict keeps the detached draft");
+                        editor.SelectEquipment(Front, Plate);
+                        editor.SetCondition(Front, 19.25f, EditorDraft.At(editor.Draft.Equipment, Front).MaxDurability.Value);
+                        state.Navigate(new NavigationRequest(new MagazineImport(Magazine, 30, new[] { Ammo, Ammo, Ammo })));
+                        editor.SetTarget("RibcageUp", ImpactApproach.Front, 50);
+                        Check(state.Simulation.Start(), "native adapter accepted revised Protection draft");
+                        break;
+                    case 24:
+                        if (state.Simulation.Running) return;
+                        Check(state.Simulation.MostRecentResult?.Status == SimulationStatus.Completed &&
+                            state.Simulation.MostRecentResult.Runs.Count == 10, "native target completed ten editor-configured runs");
+                        Check(state.Snapshot().ProtectionTilePicker, "tile preference is present in the persisted workspace snapshot");
+                        Resources.FindObjectsOfTypeAll<MenuTaskBar>().First(menu => menu.isActiveAndEnabled)
+                            .TranslateCommand(EFT.InputSystem.ECommand.ToggleInventory);
+                        break;
+                    case 25:
+                        if (application.Game.Context != ClientGameContext.MainMenu || tabs.Attached) return;
+                        Check(Fingerprint().All(value => audit.TryGetValue(value.Key, out var previous) && previous == value.Value),
+                            "live equipment, ammunition, condition, health, skills, presets and contexts matched");
+                        Check(!Resources.FindObjectsOfTypeAll<ProtectionWindowInput>().Any(), "all Inspect input and owned windows released");
+                        info("Phase 4.2 protection passed");
+                        step = -1;
+                        return;
+                }
+                step++;
+                next = Time.unscaledTime + .45f;
+            }
+            catch (Exception problem)
+            {
+                errors("Phase 4.2 protection failed at " + step + " " + problem);
+                step = -1;
+            }
+        }
+
+        static void Filter(SimulatorEditorView editor, string id) =>
+            Area(editor, "Simulator selector").GetComponentInChildren<TMP_InputField>().text = editor.Native.Describe(id).Name;
+        static GameObject Area(SimulatorEditorView editor, string name) => editor.OwnedRoot.GetComponentsInChildren<RectTransform>(false)
+            .Last(component => component.name == name).gameObject;
+        static Button Button(GameObject root, string caption) => root.GetComponentsInChildren<Button>(false).Last(button => button.name == caption);
+        static void Click(Button button) => Gesture(button.gameObject, PointerEventData.InputButton.Left, 1);
+        static void Gesture(GameObject target, PointerEventData.InputButton button, int count = 1) => ExecuteEvents.Execute(target,
+            new PointerEventData(EventSystem.current) { position = Center(target.transform), button = button, clickCount = count }, ExecuteEvents.pointerClickHandler);
+        static Vector2 Center(Transform target)
+        {
+            var rect = (RectTransform)target;
+            var canvas = rect.GetComponentInParent<Canvas>().rootCanvas;
+            return RectTransformUtility.WorldToScreenPoint(canvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : canvas.worldCamera,
+                rect.TransformPoint(rect.rect.center));
+        }
+        static Dictionary<string, string> Fingerprint()
+        {
+            var fields = EditorUiDiagnostic.Audit();
+            var context = ItemUiContext.Instance;
+            fields["presets"] = ClientJson.Write(context.Session.MagBuildsStorage.Presets.ToArray());
+            foreach (var name in new[] { "_registeredViews", "_windows", "_currentItemContext", "_dragItemContext" })
+            {
+                var value = PassiveEftVisuals.Get(context, name);
+                fields[name] = value is IEnumerable collection ? string.Join(",", collection.Cast<object>().Select(item =>
+                    System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(item)).OrderBy(id => id)) : value?.ToString();
+            }
+            return fields;
+        }
+        static void Capture(string name) => ScreenCapture.CaptureScreenshot("phase42-" + name + ".png");
+        void Check(bool success, string label)
+        {
+            if (!success) throw new InvalidOperationException(label);
+            info("Phase 4.2 verified " + label);
         }
     }
 }

@@ -26,10 +26,10 @@ namespace AmmoGraph.Client
         EditorItem[] availableMagazines = Array.Empty<EditorItem>();
         (GraphCatalog Catalog, string[] Calibers, string[] Ammo, string[] IncludedCalibers, string[] IncludedAmmo, string[] Magazines) magazineFilter;
         readonly Stack<RectTransform> parents = new Stack<RectTransform>();
-        RectTransform equipmentPopup, magazinePopup;
-        PassiveEftVisuals inspectVisuals, magazineVisuals;
-        PassiveEftVisuals.Artwork inspectArt, magazineArt;
-        float inspectOffset, magazineOffset, orderOffset;
+        RectTransform magazinePopup;
+        PassiveEftVisuals magazineVisuals;
+        PassiveEftVisuals.Artwork magazineArt;
+        float magazineOffset, orderOffset;
         ContinuousRows magazineList, orderList;
         string[] selectedPath = Array.Empty<string>();
         RectTransform modal, tip;
@@ -89,6 +89,7 @@ namespace AmmoGraph.Client
                 language = application.Language;
                 text = application.Text;
                 native = null;
+                protectionArtwork = null;
                 catalogFailed = targetFailed = targetsLoaded = false;
                 zones = Array.Empty<HitZoneDescriptor>();
                 observed = null;
@@ -152,10 +153,11 @@ namespace AmmoGraph.Client
                     CheckCoverage();
                 dirty = true;
             }
+            ConstrainInspections();
             if (!dirty) return;
             dirty = false;
             Render();
-            if (equipmentPopup != null) RenderInspect();
+            RefreshInspections();
             if (magazinePopup != null) RenderMagazinePopup();
         }
 
@@ -164,6 +166,8 @@ namespace AmmoGraph.Client
             CloseAllModals();
             ClearTip();
             art.Clear();
+            protectionArtwork = null;
+            protectionSkin = null;
             dirty = true;
         }
 
@@ -264,66 +268,18 @@ namespace AmmoGraph.Client
             foreach (var piece in Draft.Equipment)
             {
                 var item = native?.Describe(piece.Template);
-                flow.Text(item?.Name ?? piece.Template, 51, 15, item == null ? GraphUi.Negative : GraphUi.Muted);
+                string condition = section == 0 ? ConditionCaption(piece) : "";
+                flow.Text((item?.Name ?? piece.Template) + (condition.Length > 0 ? " · " + condition : ""),
+                    51, 15, item == null ? GraphUi.Negative : GraphUi.Muted);
+                if (section == 0)
+                    foreach (var part in Descendants(piece).Skip(1).Where(child => ConditionCaption(child).Length > 0))
+                        flow.Text("  " + (native?.Describe(part.Template)?.ShortName ?? part.Template) + " · " + ConditionCaption(part), 24, 13, GraphUi.Muted);
             }
             flow.End();
         }
 
-        void DrawEquipment(EditorFlow flow)
-        {
-            flow.Text(T("Editor.Roots"), 45, 24, GraphUi.Accent);
-            foreach (var slot in native.Roots()) DrawSlot(flow, slot, new[] { slot.Id });
-            foreach (var unsupported in Draft.Equipment.Where(configured => !native.Roots().Any(slot => slot.Id == configured.Slot)))
-            {
-                var row = flow.Row(55, GraphUi.Background);
-                RowLabel(row, .02f, .73f, unsupported.Slot + " · " + unsupported.Template, 17, GraphUi.Negative);
-                Button(row, .74f, 1, T("Editor.Remove"), () => Remove(new[] { unsupported.Slot }));
-            }
-        }
-
-        void DrawSlot(EditorFlow flow, EditorSlot slot, string[] path)
-        {
-            var piece = EditorDraft.At(Draft.Equipment, path);
-            var info = piece == null ? null : native.Describe(piece.Template);
-            var row = flow.Row(59, GraphUi.Background);
-            if (info != null) Icon(row, info.Id, 41);
-            float start = info != null ? .055f : .012f;
-            string state = slot.Locked ? T("Editor.Locked") : slot.Required ? T("Editor.RequiredChip") : path.Length > 1 ? T("Editor.Optional") : "";
-            string description = slot.Name + (state.Length > 0 ? " · " + state : "") + "\n" +
-                (info == null ? piece == null ? T("Editor.Empty") : T("Editor.Missing") + " · " + piece.Template : ItemText(info));
-            var label = RowLabel(row, start, .60f, description, 17, piece != null && info == null ? GraphUi.Negative : GraphUi.Ink);
-            if (info != null)
-            {
-                var location = label.rectTransform;
-                location.anchorMin = new Vector2(0, location.anchorMin.y);
-                location.offsetMin = new Vector2(57, location.offsetMin.y);
-            }
-            if (piece != null)
-                Button(row, .61f, .74f, T("Editor.Inspect"), () =>
-                Inspect(path), description);
-            if (!slot.Locked)
-            {
-                Button(row, .745f, piece == null ? 1 : .875f, T(piece == null ? "Editor.Choose" : "Editor.Replace"),
-                    () => ChooseEquipment(slot, path), description);
-                if (piece != null && !slot.Required)
-                    Button(row, .88f, 1, T("Editor.Remove"), () => Remove(path));
-            }
-        }
-
         string ItemText(EditorItem item) => item.Name + (item.ArmorClass > 0 ? " · " + T("Editor.ArmorClass") + " " + item.ArmorClass : "") +
             (item.Durability > 0 ? " · " + item.Durability : "");
-
-        internal void Inspect(string[] path)
-        {
-            if (EditorDraft.At(Draft.Equipment, path) == null) return;
-            selectedPath = path.ToArray();
-            if (equipmentPopup == null)
-            {
-                inspectOffset = 0;
-                equipmentPopup = OpenNativeWindow(PassiveEftVisuals.WindowKind.Inspect, out inspectVisuals, out inspectArt);
-            }
-            if (equipmentPopup != null) RenderInspect();
-        }
 
         internal bool SelectEquipment(string[] path, string id)
         {
@@ -340,6 +296,7 @@ namespace AmmoGraph.Client
                 var issue = native.EquipmentIssue(equipment, false);
                 if (issue == null)
                 {
+                    InvalidateInspections(path);
                     Commit(EditorDraft.WithEquipment(baseline, equipment));
                     return true;
                 }
@@ -361,15 +318,6 @@ namespace AmmoGraph.Client
             return parent == null ? null : native.Attachments(parent.Template).SingleOrDefault(candidate => candidate.Id == path.Last());
         }
 
-        void ChooseEquipment(EditorSlot slot, string[] path)
-        {
-            OpenItems(T("Editor.Catalog") + " · " + slot.Name, slot.Choices, item =>
-            {
-                CloseModal();
-                SelectEquipment(path, item.Id);
-            });
-        }
-
         internal bool Remove(string[] path)
         {
             if (path.Length > 1)
@@ -379,6 +327,8 @@ namespace AmmoGraph.Client
                 if (parent == null || slot != null && (slot.Locked || slot.Required))
                     return false;
             }
+            if (EditorDraft.At(Draft.Equipment, path) == null) return false;
+            InvalidateInspections(path);
             Commit(EditorDraft.WithEquipment(Draft, EditorDraft.Replace(Draft.Equipment, path, null)));
             return true;
         }
@@ -390,24 +340,6 @@ namespace AmmoGraph.Client
         {
             try { ApplyPiece(path, EditorDraft.WithCondition(EditorDraft.At(Draft.Equipment, path), current, maximum)); }
             catch (ArgumentOutOfRangeException) { Error(new EditorIssue("Editor.ConditionInvalid")); }
-        }
-
-        void Condition(EditorFlow flow, EquipmentSpec piece)
-        {
-            flow.Text(T("Editor.Condition"), 36, 20, GraphUi.Accent);
-            var path = selectedPath.ToArray();
-            var row = flow.Row(43, GraphUi.Background);
-            float original = piece.OriginalMaxDurability.Value;
-            float maximum = piece.MaxDurability ?? original;
-            float current = piece.Durability ?? maximum;
-            RowLabel(row, .01f, .13f, T("Editor.Current"), 16, GraphUi.Ink);
-            Number(row, .135f, .225f, current, value => SetCondition(path, (float)value, maximum), "Editor.ConditionInvalid");
-            RowLabel(row, .25f, .44f, T("Editor.Maximum"), 16, GraphUi.Ink);
-            Number(row, .445f, .54f, maximum, value => SetCondition(path, current, (float)value), "Editor.ConditionInvalid");
-            RowLabel(row, .56f, .73f, T("Editor.Original") + "  " + original, 16, GraphUi.Muted);
-            Button(row, .74f, 1, T("Editor.Reset"), () => SetCondition(path, original, original));
-            if (piece.RepairBuff != null)
-                flow.Text(T("Editor.RepairBuff") + " · " + piece.RepairBuff.Rarity + " · ×" + piece.RepairBuff.DamageMultiplier, 35, 16);
         }
 
         internal void Toggle(string[] path, bool enabled) =>
@@ -487,7 +419,7 @@ namespace AmmoGraph.Client
             if (tip != null) tip.gameObject.SetActive(false);
         }
 
-        internal bool ModalVisible => modal != null;
+        internal bool ModalVisible => modal != null || inspections.Count > 0;
 
 #if AMMOGRAPH_DIAGNOSTICS
         internal Transform OwnedRoot => root;
@@ -559,13 +491,12 @@ namespace AmmoGraph.Client
 
         internal void CloseModal()
         {
-            if (modal == null) return;
-            var closing = modal;
-            if (equipmentPopup != null && equipmentPopup.IsChildOf(closing))
+            if (modal == null)
             {
-                equipmentPopup = null;
-                inspectScroll = null;
+                if (inspections.Count > 0) CloseInspection(inspections.Last());
+                return;
             }
+            var closing = modal;
             if (magazinePopup != null && magazinePopup.IsChildOf(closing))
             {
                 magazinePopup = null;
@@ -586,6 +517,13 @@ namespace AmmoGraph.Client
         void CloseAllModals()
         {
             while (modal != null) CloseModal();
+            foreach (var inspection in inspections.ToArray()) CloseInspection(inspection);
+            if (inspectionLayer != null)
+            {
+                inspectionLayer.gameObject.SetActive(false);
+                UnityEngine.Object.Destroy(inspectionLayer.gameObject);
+                inspectionLayer = null;
+            }
         }
 
         internal void SetReference(GraphCatalog current)

@@ -97,6 +97,7 @@ namespace AmmoGraph.Client
         public const int CurrentSchema = 1;
         public int SchemaVersion { get; set; } = CurrentSchema;
         public GraphPreferences Graph { get; set; } = new GraphPreferences();
+        public bool ProtectionTilePicker { get; set; }
         public SimulationRequest Draft { get; set; }
         public List<SimulationPreset> Presets { get; set; } = new List<SimulationPreset>();
         public List<SavedSimulation> Results { get; set; } = new List<SavedSimulation>();
@@ -108,6 +109,7 @@ namespace AmmoGraph.Client
     {
         public GraphPreferences Graph { get; }
         public SimulationApplicationService Simulation { get; }
+        internal bool ProtectionTilePicker { get; set; }
         public IReadOnlyList<SimulationPreset> Presets => presets.AsReadOnly();
         public IReadOnlyList<SavedSimulation> Results => results.AsReadOnly();
         public string SelectedPreset { get; set; }
@@ -119,6 +121,7 @@ namespace AmmoGraph.Client
         internal ApplicationState(LocalWorkspace workspace, SimulationApplicationService simulation)
         {
             Graph = workspace.Graph;
+            ProtectionTilePicker = workspace.ProtectionTilePicker;
             Simulation = simulation;
             Simulation.SetDraft(workspace.Draft);
             presets = new List<SimulationPreset>(workspace.Presets);
@@ -175,6 +178,7 @@ namespace AmmoGraph.Client
         public LocalWorkspace Snapshot() => new LocalWorkspace
         {
             Graph = Graph.Copy(),
+            ProtectionTilePicker = ProtectionTilePicker,
             Draft = Simulation.Draft,
             Presets = presets.ToList(),
             Results = results.ToList(),

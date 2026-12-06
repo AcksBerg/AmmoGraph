@@ -25,17 +25,25 @@ namespace AmmoGraph.Client
         readonly List<Row> pool = new List<Row>();
         Entry[] entries = Array.Empty<Entry>();
         ScrollRect scroll;
+        RectMask2D mask;
         float height, lastOffset = -1, lastHeight = -1;
         bool updating;
         GameObject selectedField;
+        Action afterInput;
 
         internal static ContinuousRows Attach(ScrollRect scroll, float rowHeight)
         {
             GraphUi.AddVerticalScrollbar(scroll);
             var result = scroll.gameObject.AddComponent<ContinuousRows>();
             result.scroll = scroll;
+            result.mask = scroll.viewport.GetComponent<RectMask2D>();
             result.height = rowHeight;
             return result;
+        }
+
+        internal void RowHeight(float rowHeight)
+        {
+            height = rowHeight;
         }
 
         internal float Offset => Mathf.Max(0, scroll.content.anchoredPosition.y);
@@ -59,8 +67,13 @@ namespace AmmoGraph.Client
             Render();
         }
 
+        internal void RefreshAfterInput(Action refresh) => afterInput = refresh;
+
         void LateUpdate()
         {
+            var refresh = afterInput;
+            afterInput = null;
+            refresh?.Invoke();
             if (scroll != null && (selectedField != EventSystem.current?.currentSelectedGameObject ||
                 !Mathf.Approximately(Offset, lastOffset) || !Mathf.Approximately(VisibleHeight, lastHeight)))
                 Render();
@@ -74,8 +87,8 @@ namespace AmmoGraph.Client
             {
                 lastOffset = Offset;
                 lastHeight = VisibleHeight;
-                int start = Mathf.Max(0, Mathf.FloorToInt(lastOffset / height) - 1);
-                int end = Mathf.Min(entries.Length, Mathf.CeilToInt((lastOffset + lastHeight) / height) + 2);
+                int start = Mathf.Max(0, Mathf.FloorToInt(lastOffset / height));
+                int end = Mathf.Min(entries.Length, Mathf.CeilToInt((lastOffset + lastHeight) / height));
                 var visible = new HashSet<string>();
                 for (int i = start; i < end; i++) visible.Add(entries[i].Key);
                 selectedField = EventSystem.current?.currentSelectedGameObject;
@@ -99,12 +112,14 @@ namespace AmmoGraph.Client
                     GraphUi.Anchor(row.Root, 0, 1, 1, 1, 0, -(i + 1) * height + 3, 0, -i * height);
                     if (row.Entry != item && !Focused(row, selected))
                     {
+                        row.Root.gameObject.SetActive(false);
                         row.Entry = item;
                         EditorFlow.Clear(row.Root);
                         item.Build(row.Root);
                     }
                     row.Root.gameObject.SetActive(true);
                 }
+                mask.PerformClipping();
             }
             finally { updating = false; }
         }

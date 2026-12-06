@@ -3,7 +3,7 @@ using System.IO;
 
 namespace AmmoGraph.Client
 {
-    [BepInPlugin("com.acksberg.ammograph.client", "AmmoGraph.Client", "0.4.1")]
+    [BepInPlugin("com.acksberg.ammograph.client", "AmmoGraph.Client", "0.4.2")]
     public sealed class ClientPlugin : BaseUnityPlugin
     {
         public ClientApplication Application { get; private set; }
@@ -12,6 +12,7 @@ namespace AmmoGraph.Client
 #if AMMOGRAPH_DIAGNOSTICS
         CharacterUiDiagnostic diagnostic;
         UsabilityDiagnostic usability;
+        ProtectionDiagnostic protection;
         EditorUiDiagnostic editorDiagnostic;
         bool usabilityFirstUpdate;
 #endif
@@ -23,6 +24,7 @@ namespace AmmoGraph.Client
             diagnostic = CharacterUiDiagnostic.Create(Logger.LogInfo, Logger.LogError);
             editorDiagnostic = EditorUiDiagnostic.Create(Logger.LogInfo, Logger.LogError);
             usability = UsabilityDiagnostic.Create(Logger.LogInfo, Logger.LogError);
+            protection = ProtectionDiagnostic.Create(Logger.LogInfo, Logger.LogError);
             if (usability != null) Logger.LogInfo("Phase 4.1 usability fixture initialized");
 #endif
             string directory = Path.Combine(BepInEx.Paths.ConfigPath, "AmmoGraph.Client");
@@ -30,6 +32,7 @@ namespace AmmoGraph.Client
             if (diagnostic != null) directory = diagnostic.Workspace;
             if (editorDiagnostic != null) directory = editorDiagnostic.Workspace;
             if (usability != null) directory = usability.Workspace;
+            if (protection != null) directory = protection.Workspace;
 #endif
             Application = new ClientApplication(directory);
             try { character = new CharacterTabs(Application, Logger.LogInfo); }
@@ -58,6 +61,7 @@ namespace AmmoGraph.Client
             diagnostic?.Tick(Application, character);
             editorDiagnostic?.Tick(Application, character);
             usability?.Tick(Application, character);
+            protection?.Tick(Application, character);
 #endif
             if (Application == null || Application.Reference.Status == lastReference)
                 return;

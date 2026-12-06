@@ -180,6 +180,13 @@ namespace AmmoGraph.Client
                         if (changed) Check(editor.Native.Describe(Shield).ArmorClass == 4, "editor read the fixture-modified shield class");
                         Check(editor.SelectEquipment(Head, Helmet), "native helmet selection with integrated children");
                         Check(editor.SelectEquipment(FaceShield, Shield), "native shield selection");
+                        if (changed)
+                        {
+                            var shield = EditorDraft.At(editor.Draft.Equipment, FaceShield);
+                            var characteristics = ProtectionCharacteristics.Read(editor.Native, shield);
+                            Check(characteristics.Lines.Any(line => string.Equals(line.Name, "Armor Class", StringComparison.OrdinalIgnoreCase) &&
+                                line.Value == "4"), "detached native characteristic displays the fixture-modified shield class");
+                        }
                         editor.Toggle(FaceShield, true);
                         editor.Inspect(Head);
                         break;
@@ -354,21 +361,21 @@ namespace AmmoGraph.Client
         {
             editor.Inspect(SideRig);
             editor.Tick();
-            ProbeThumbnail(editor.OwnedRoot, "equipment");
+            ProbeThumbnail(editor, editor.OwnedRoot, "equipment");
             editor.Inspect(Path(SideRig, "Left_side_plate"));
             editor.Tick();
             var root = editor.OwnedRoot;
-            ProbeThumbnail(root, "plate");
+            ProbeThumbnail(editor, root, "plate");
             editor.Section(1);
             editor.Tick();
-            ProbeThumbnail(root, "magazine");
+            ProbeThumbnail(editor, root, "magazine");
             editor.OpenCartridgePickerForProbe();
-            ProbeThumbnail(root, "ammunition");
+            ProbeThumbnail(editor, root, "ammunition");
             editor.CloseModal();
             editor.Section(2);
         }
 
-        void ProbeThumbnail(Transform root, string source)
+        void ProbeThumbnail(SimulatorEditorView editor, Transform root, string source)
         {
             var photo = root.GetComponentsInChildren<EditorThumbnail>(false).Last();
             var components = root.GetComponentsInChildren<MonoBehaviour>(false);
@@ -386,8 +393,17 @@ namespace AmmoGraph.Client
             ExecuteEvents.ExecuteHierarchy(photo.gameObject, pointer, ExecuteEvents.endDragHandler);
             pointer.button = PointerEventData.InputButton.Right;
             var contextAction = ExecuteEvents.ExecuteHierarchy(photo.gameObject, pointer, ExecuteEvents.pointerClickHandler);
-            Check(contextAction == null && !ExecuteEvents.CanHandleEvent<ISubmitHandler>(photo.gameObject),
-                "virtual thumbnail drag, context and submit have no item dispatch for " + source);
+            bool reducedContext = contextAction != null && contextAction.GetComponent<ProtectionCardInput>() != null;
+            if (reducedContext)
+            {
+                var menu = GameObject.Find("Virtual equipment actions");
+                Check(menu != null && menu.GetComponentsInChildren<UnityEngine.UI.Button>(false).All(button =>
+                    button.name == "Inspect" || button.name == "Remove"), "only detached actions are present for " + source);
+                editor.CloseModal();
+            }
+            Check((contextAction == null || reducedContext) && ItemUiContext.Instance.CurrentItemContext == null &&
+                !ExecuteEvents.CanHandleEvent<ISubmitHandler>(photo.gameObject),
+                "virtual thumbnail drag, context and submit have no native item dispatch for " + source);
             if (source == "equipment")
             {
                 var native = ItemUiContext.Instance;

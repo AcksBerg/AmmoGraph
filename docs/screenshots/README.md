@@ -1,5 +1,7 @@
 # Game screenshots
 
+[Phase 4.2 graph and Protection workflows](phase-4-2/README.md)
+
 [Phase 4.1 graph and simulator workflows](phase-4-1/README.md)
 
 The [Phase 4 gallery](phase-4/README.md) shows the native simulator editor. The captures below document Phase 3.

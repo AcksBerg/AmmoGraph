@@ -25,7 +25,9 @@ namespace AmmoGraph.Client
         readonly TMP_InputField search;
         readonly TMP_Text unavailable;
         readonly Button[] choices;
-        readonly Button reset, showAll;
+        readonly Button reset, resetAll, showAll;
+        readonly RectTransform frame;
+        RectTransform confirmation;
         readonly string[] queries = new string[Categories.Length];
         readonly float[] offsets = new float[Categories.Length];
         GraphCatalog catalog;
@@ -35,6 +37,7 @@ namespace AmmoGraph.Client
         internal GraphSettings(RectTransform frame, GraphUi ui, ClientApplication application, GraphCatalog catalog,
             GraphPreferences preferences, ClientText text, Action changed, int category)
         {
+            this.frame = frame;
             this.ui = ui;
             this.application = application;
             this.catalog = catalog;
@@ -51,16 +54,18 @@ namespace AmmoGraph.Client
             search = ui.Input(frame, text["Graph.FilterOptions"], value => { queries[this.category] = value; Render(false); });
             GraphUi.Anchor(Rect(search), 0, 1, 1, 1, 263, -99, -13, -62);
             var content = GraphUi.Scroll(frame, "Settings options", false, true);
-            GraphUi.Anchor(Rect(content), 0, 0, 1, 1, 263, 57, -13, -111);
+            GraphUi.Anchor(Rect(content), 0, 0, 1, 1, 263, 45, -13, -105);
             optionsRegion = content.gameObject.AddComponent<CanvasGroup>();
             rows = ContinuousRows.Attach(content, 43);
             unavailable = ui.Label(frame, size: 18);
             unavailable.enableWordWrapping = true;
             GraphUi.Anchor(unavailable.rectTransform, 0, 1, 1, 1, 271, -182, -21, -115);
-            reset = ui.Button(frame, text["Graph.RestoreDefaults"], Reset, 17);
-            GraphUi.Anchor(Rect(reset), 0, 0, 0, 0, 12, 12, 249, 49);
-            showAll = ui.Button(frame, text["Graph.ShowAll"], ShowAll, 17);
-            GraphUi.Anchor(Rect(showAll), 0, 0, 0, 0, 263, 12, 497, 49);
+            reset = ui.Button(frame, text["Graph.RestoreCategory"], () => Apply(() => Reset(category)), 15);
+            GraphUi.Anchor(Rect(reset), 0, 0, .39f, 0, 12, 6, -7, 37);
+            resetAll = ui.Button(frame, text["Graph.RestoreDefaults"], ConfirmReset, 15);
+            GraphUi.Anchor(Rect(resetAll), .39f, 0, .64f, 0, 0, 6, -7, 37);
+            showAll = ui.Button(frame, text["Graph.ShowAll"], ShowAll, 15);
+            GraphUi.Anchor(Rect(showAll), .64f, 0, .87f, 0, 0, 6, -7, 37);
             Render(false);
         }
 
@@ -75,7 +80,8 @@ namespace AmmoGraph.Client
             catalog = source;
             text = locale;
             for (int i = 0; i < choices.Length; i++) Caption(choices[i], text[Categories[i]]);
-            Caption(reset, text["Graph.RestoreDefaults"]);
+            Caption(reset, text["Graph.RestoreCategory"]);
+            Caption(resetAll, text["Graph.RestoreDefaults"]);
             Caption(showAll, text["Graph.ShowAll"]);
             ((TMP_Text)search.placeholder).text = text["Graph.FilterOptions"];
             Render(previouslyAvailable, previouslyAvailable ? (float?)null : offsets[category]);
@@ -97,45 +103,75 @@ namespace AmmoGraph.Client
             Render();
         }
 
-        void Reset()
+        void ConfirmReset()
         {
-            Apply(() =>
+            if (confirmation != null) return;
+            confirmation = GraphUi.Rect("Confirm settings reset", frame);
+            GraphUi.Anchor(confirmation, 0, 0, 1, 1);
+            GraphUi.Glass(confirmation);
+            var panel = GraphUi.Rect("Restore defaults dialog", confirmation);
+            GraphUi.Anchor(panel, .22f, .34f, .78f, .66f);
+            GraphUi.Paint(panel, GraphUi.Panel, true);
+            var message = ui.Label(panel, text["Graph.ConfirmRestoreDefaults"], 18, TextAlignmentOptions.Center);
+            message.enableWordWrapping = true;
+            GraphUi.Anchor(message.rectTransform, 0, .28f, 1, 1, 16, 5, -16, -5);
+            var cancel = ui.Button(panel, text["Editor.Cancel"], CloseConfirmation);
+            var confirm = ui.Button(panel, text["Graph.RestoreDefaults"], () =>
             {
-                var defaults = new GraphPreferences();
-                switch (category)
+                CloseConfirmation();
+                Apply(() =>
                 {
-                    case General:
-                        preferences.LabelsVisible = defaults.LabelsVisible;
-                        preferences.DynamicAxes = defaults.DynamicAxes;
-                        preferences.ShowPellets = defaults.ShowPellets;
-                        preferences.TableHeight = defaults.TableHeight;
-                        preferences.Viewport = new GraphViewport();
-                        break;
-                    case Axes:
-                        preferences.AxisAttributes = defaults.AxisAttributes;
-                        preferences.XAxis = defaults.XAxis;
-                        preferences.YAxis = defaults.YAxis;
-                        preferences.Viewport = new GraphViewport();
-                        break;
-                    case Tooltips: preferences.TooltipAttributes = defaults.TooltipAttributes; break;
-                    case Details: preferences.DetailAttributes = defaults.DetailAttributes; break;
-                    case Columns:
-                        preferences.Columns = defaults.Columns;
-                        preferences.SortKey = defaults.SortKey;
-                        preferences.Descending = defaults.Descending;
-                        break;
-                    case Names: preferences.PersonalCaliberNames.Clear(); break;
-                    case Calibers:
-                        preferences.ExcludedCalibers = defaults.ExcludedCalibers;
-                        preferences.IncludedDefaultCalibers = defaults.IncludedDefaultCalibers;
-                        break;
-                    case Ammunition:
-                        preferences.ExcludedTemplates = defaults.ExcludedTemplates;
-                        preferences.IncludedDefaultTemplates = defaults.IncludedDefaultTemplates;
-                        break;
-                    case MagazineExclusions: preferences.ExcludedMagazines = defaults.ExcludedMagazines; break;
-                }
+                    for (int i = 0; i < Categories.Length; i++) Reset(i);
+                });
             });
+            GraphUi.Anchor(Rect(cancel), 0, 0, .5f, .28f, 8, 8, -4, 0);
+            GraphUi.Anchor(Rect(confirm), .5f, 0, 1, .28f, 4, 8, -8, 0);
+        }
+
+        void CloseConfirmation()
+        {
+            confirmation.gameObject.SetActive(false);
+            UnityEngine.Object.Destroy(confirmation.gameObject);
+            confirmation = null;
+        }
+
+        void Reset(int index)
+        {
+            var defaults = new GraphPreferences();
+            switch (index)
+            {
+                case General:
+                    preferences.LabelsVisible = defaults.LabelsVisible;
+                    preferences.DynamicAxes = defaults.DynamicAxes;
+                    preferences.ShowPellets = defaults.ShowPellets;
+                    preferences.TableHeight = defaults.TableHeight;
+                    preferences.TableWidth = defaults.TableWidth;
+                    preferences.Viewport = new GraphViewport();
+                    break;
+                case Axes:
+                    preferences.AxisAttributes = defaults.AxisAttributes;
+                    preferences.XAxis = defaults.XAxis;
+                    preferences.YAxis = defaults.YAxis;
+                    preferences.Viewport = new GraphViewport();
+                    break;
+                case Tooltips: preferences.TooltipAttributes = defaults.TooltipAttributes; break;
+                case Details: preferences.DetailAttributes = defaults.DetailAttributes; break;
+                case Columns:
+                    preferences.Columns = defaults.Columns;
+                    preferences.SortKey = defaults.SortKey;
+                    preferences.Descending = defaults.Descending;
+                    break;
+                case Names: preferences.PersonalCaliberNames.Clear(); break;
+                case Calibers:
+                    preferences.ExcludedCalibers = defaults.ExcludedCalibers;
+                    preferences.IncludedDefaultCalibers = defaults.IncludedDefaultCalibers;
+                    break;
+                case Ammunition:
+                    preferences.ExcludedTemplates = defaults.ExcludedTemplates;
+                    preferences.IncludedDefaultTemplates = defaults.IncludedDefaultTemplates;
+                    break;
+                case MagazineExclusions: preferences.ExcludedMagazines = defaults.ExcludedMagazines; break;
+            }
         }
 
         void ShowAll()
@@ -308,34 +344,29 @@ namespace AmmoGraph.Client
         {
             string key = GraphCatalog.NameKey(caliber.Id);
             string standard = catalog.CaliberName(caliber, new GraphPreferences(), text);
-            return new Option(key, standard + " " + key, parent =>
+            preferences.PersonalCaliberNames.TryGetValue(key, out var alias);
+            return new Option(key, standard + " " + key + " " + alias, parent =>
             {
                 GraphUi.Anchor(ui.Label(parent, key, 17).rectTransform, 0, 0, .28f, 1, 8, 0, -6, 0);
                 var input = ui.Input(parent, standard, _ => { }, 80);
-                GraphUi.Anchor(Rect(input), .28f, 0, .83f, 1, 0, 0, -41, 0);
-                preferences.PersonalCaliberNames.TryGetValue(key, out var saved);
-                input.SetTextWithoutNotify(saved ?? "");
-                var pencil = ui.Button(parent, "✎", () =>
-                {
-                    input.Select();
-                    input.ActivateInputField();
-                }, 23);
-                GraphUi.Anchor(Rect(pencil), .83f, 0, .83f, 1, -39, 0, -3, 0);
+                GraphUi.Anchor(Rect(input), .28f, 0, .83f, 1, 0, 0, -4, 0);
+                input.SetTextWithoutNotify(alias ?? "");
                 var restore = ui.Button(parent, text["Graph.ResetName"], () =>
                 {
-                    if (preferences.PersonalCaliberNames.Remove(key)) changed();
-                    saved = null;
-                    input.SetTextWithoutNotify("");
+                    if (!preferences.PersonalCaliberNames.ContainsKey(key)) return;
+                    Apply(() => preferences.PersonalCaliberNames.Remove(key));
                 }, 16);
                 GraphUi.Anchor(Rect(restore), .83f, 0, 1, 1);
                 input.onEndEdit.AddListener(value =>
                 {
                     var name = value.Trim();
-                    if ((saved ?? "") == name) return;
+                    preferences.PersonalCaliberNames.TryGetValue(key, out var saved);
+                    if ((saved ?? "") == name || !frame.gameObject.activeInHierarchy) return;
                     if (name.Length == 0) preferences.PersonalCaliberNames.Remove(key);
                     else preferences.PersonalCaliberNames[key] = name;
-                    saved = name;
                     changed();
+                    // TMP is still dispatching the end-edit event. Rebind on the next row update.
+                    rows.RefreshAfterInput(() => Render());
                 });
             });
         }

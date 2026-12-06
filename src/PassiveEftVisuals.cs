@@ -20,7 +20,7 @@ namespace AmmoGraph.Client
 
         internal sealed class Artwork
         {
-            internal Image Frame, Caption, Row, Selector;
+            internal Image Frame, Caption, Row, Selector, ConditionTrack, ConditionFill;
             internal Sprite[] Pattern;
         }
 
@@ -41,8 +41,12 @@ namespace AmmoGraph.Client
             if (kind == WindowKind.Confirmation) return new Artwork { Frame = frame, Caption = caption };
             if (kind == WindowKind.Inspect)
             {
-                var slot = (Component)Get(Get(window, "_itemSpecificationPanel"), "_modSlotViewPrefab");
-                return new Artwork { Frame = frame, Caption = caption, Row = FindFrame(slot.transform) };
+                var specification = Get(window, "_itemSpecificationPanel");
+                var slot = (Component)Get(specification, "_modSlotViewPrefab");
+                var condition = Get(specification, "_charDurability");
+                return new Artwork { Frame = frame, Caption = caption, Row = FindFrame(slot.transform),
+                    ConditionTrack = condition == null ? null : Get(condition, "Border") as Image,
+                    ConditionFill = condition == null ? null : Get(condition, "Current") as Image };
             }
 
             var editor = Get(window, "_presetEditor");
@@ -72,7 +76,7 @@ namespace AmmoGraph.Client
             return depth;
         }
 
-        static object Get(object instance, string name)
+        internal static object Get(object instance, string name)
         {
             if (instance == null) throw new NotSupportedException("Missing native popup reference " + name);
             for (Type type = instance.GetType(); type != null; type = type.BaseType)

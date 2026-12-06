@@ -10,6 +10,7 @@ using EFT.UI;
 using EFT.UI.Screens;
 using UnityEngine;
 using UnityEngine.UI;
+using UnityEngine.EventSystems;
 
 [BepInPlugin("com.acksberg.ammograph.client.tests.package", "AmmoGraph packaged Character probe", "0.1.0")]
 [BepInDependency("com.acksberg.ammograph.client")]
@@ -37,7 +38,7 @@ public sealed class PackagedCharacterProbe : BaseUnityPlugin
     {
         var args = Environment.GetCommandLineArgs();
         restart = args.Contains("-ammograph-phase4-package-restart");
-        passiveWindows = args.Contains("-ammograph-phase411-package");
+        passiveWindows = args.Contains("-ammograph-phase411-package") || args.Contains("-ammograph-phase42-package");
         editor = passiveWindows || restart || args.Contains("-ammograph-phase4-package");
         Logger.LogInfo("Packaged Character probe initialized");
     }
@@ -153,7 +154,10 @@ public sealed class PackagedCharacterProbe : BaseUnityPlugin
         }
         if (stage == 15)
         {
-            Click(GameObject.Find(EditorPanel), "Inspect");
+            var card = GameObject.Find(EditorPanel).GetComponentsInChildren<Transform>(false).Single(item => item.name == "Item Headwear");
+            if (!ExecuteEvents.Execute(card.gameObject, new PointerEventData(EventSystem.current)
+                { button = PointerEventData.InputButton.Left, clickCount = 2 }, ExecuteEvents.pointerClickHandler))
+                throw new InvalidOperationException("Packaged Gear card did not accept the Inspect gesture");
             next = Time.unscaledTime + .45f;
             stage = 16;
             return;

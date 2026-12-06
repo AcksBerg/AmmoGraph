@@ -88,13 +88,16 @@ namespace AmmoGraph.Client
         internal TMP_InputField Input(Transform parent, string hint, Action<string> change, int limit = 128)
         {
             var rect = Rect(hint, parent);
+            rect.gameObject.SetActive(false);
             var image = Paint(rect, Field, true);
             var viewport = Rect("Text area", rect);
             Anchor(viewport, 0, 0, 1, 1, 8, 1, -8, -1);
             viewport.gameObject.AddComponent<RectMask2D>();
             var value = Label(viewport, size: 16);
+            Anchor(value.rectTransform, 0, 0, 1, 1, 3, 0, -3, 0);
             value.overflowMode = TextOverflowModes.Overflow;
             var placeholder = Label(viewport, hint, 16);
+            Anchor(placeholder.rectTransform, 0, 0, 1, 1, 6, 0, -3, 0);
             placeholder.color = Muted;
             var input = rect.gameObject.AddComponent<GraphInput>();
             input.targetGraphic = image;
@@ -111,6 +114,7 @@ namespace AmmoGraph.Client
             input.onSelect.AddListener(_ => image.color = Selected);
             input.onDeselect.AddListener(_ => image.color = Field);
             input.onValueChanged.AddListener(valueChanged => change(valueChanged));
+            rect.gameObject.SetActive(true);
             return input;
         }
 

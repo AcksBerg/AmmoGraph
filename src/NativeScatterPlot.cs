@@ -21,7 +21,11 @@ namespace AmmoGraph.Client
         };
         static readonly string[] Symbols = { "●", "■", "◆", "▲", "▼", "✚", "⬟", "⬢", "◀" };
         readonly List<TextMeshProUGUI> labels = new List<TextMeshProUGUI>();
-        readonly List<Vector2> occupied = new List<Vector2>();
+        readonly List<Rect> occupied = new List<Rect>();
+        readonly List<KeyValuePair<Rect, int[]>> badges = new List<KeyValuePair<Rect, int[]>>();
+        readonly Dictionary<Vector2Int, List<int>> cells = new Dictionary<Vector2Int, List<int>>();
+        int[][] groups = Array.Empty<int[]>();
+        static readonly Color32 Highlight = Color.white;
         readonly List<PlotPoint> rendered = new List<PlotPoint>();
         GraphUi ui;
         GraphCatalog catalog;
@@ -97,6 +101,8 @@ namespace AmmoGraph.Client
             data = Array.Empty<GraphPlotPoint>();
             catalog = null;
             rendered.Clear();
+            badges.Clear();
+            cells.Clear();
             xView = null;
             Invalidate();
         }
@@ -124,6 +130,9 @@ namespace AmmoGraph.Client
             bounds = Rect.MinMaxRect(r.xMin + 66, r.yMin + 49, r.xMax - 22, r.yMax - 18);
             rendered.Clear();
             occupied.Clear();
+            badges.Clear();
+            cells.Clear();
+            groups = Array.Empty<int[]>();
             labelCount = 0;
             if (catalog != null && bounds.width > 40 && bounds.height > 34)
             {
@@ -146,21 +155,15 @@ namespace AmmoGraph.Client
                     if (position.x >= bounds.xMin && position.x <= bounds.xMax && position.y >= bounds.yMin && position.y <= bounds.yMax)
                         rendered.Add(new PlotPoint(datum, position));
                 }
+                var anchors = GroupPoints();
                 if (showLabels)
-                {
-                    // Reserve selected/context labels first. Dense labels share the same bounded pool.
-                    foreach (var point in rendered.OrderByDescending(p => p.Datum.Ammo.VariantId == selected)
-                         .ThenByDescending(p => p.Datum.Ammo.VariantId == compared))
+                    foreach (int i in anchors.OrderByDescending(i => groups[i].Length > 1)
+                        .ThenByDescending(i => groups[i].Any(index => rendered[index].Datum.Ammo.VariantId == selected))
+                        .ThenByDescending(i => groups[i].Any(index => rendered[index].Datum.Ammo.VariantId == compared)))
                     {
                         if (occupied.Count >= 90) break;
-                        var pos = point.Position + new Vector2(9, 0);
-                        if (pos.x > bounds.xMax - 28 || pos.y > bounds.yMax - 19 ||
-                            occupied.Any(item => Mathf.Abs(item.x - pos.x) < 112 && Mathf.Abs(item.y - pos.y) < 16))
-                            continue;
-                        occupied.Add(pos);
-                        Label(pos, Mathf.Min(138, bounds.xMax - pos.x), point.Datum.Ammo.Name, TextAlignmentOptions.MidlineLeft, 13);
+                        PointLabel(rendered[i], groups[i]);
                     }
-                }
             }
             for (int i = labelCount; i < labels.Count; i++) labels[i].gameObject.SetActive(false);
             SetVerticesDirty();
@@ -168,21 +171,91 @@ namespace AmmoGraph.Client
             RefreshHover();
         }
 
-        void Label(Vector2 position, float width, string value, TextAlignmentOptions alignment, float size)
+        static Vector2Int Cell(Vector2 position) => new Vector2Int(Mathf.FloorToInt(position.x / HitRadius), Mathf.FloorToInt(position.y / HitRadius));
+
+        IEnumerable<int> Nearby(Vector2 position)
         {
-            if (labelCount == labels.Count)
-                labels.Add(ui.Label(transform));
-            var label = labels[labelCount++];
-            label.gameObject.SetActive(true);
+            var cell = Cell(position);
+            for (int y = -1; y <= 1; y++)
+                for (int x = -1; x <= 1; x++)
+                    if (cells.TryGetValue(cell + new Vector2Int(x, y), out List<int> indices))
+                        foreach (int i in indices)
+                            if ((rendered[i].Position - position).sqrMagnitude <= HitRadius * HitRadius)
+                                yield return i;
+        }
+
+        List<int> GroupPoints()
+        {
+            var anchors = new List<int>();
+            groups = new int[rendered.Count][];
+            for (int i = 0; i < rendered.Count; i++)
+            {
+                var key = Cell(rendered[i].Position);
+                if (!cells.TryGetValue(key, out var bucket)) cells.Add(key, bucket = new List<int>());
+                bucket.Add(i);
+            }
+            for (int i = 0; i < rendered.Count; i++)
+            {
+                if (groups[i] != null) continue;
+                var group = Nearby(rendered[i].Position).Where(index => groups[index] == null).ToArray();
+                foreach (int member in group) groups[member] = group;
+                anchors.Add(i);
+            }
+            return anchors;
+        }
+
+        void PointLabel(PlotPoint point, int[] group)
+        {
+            bool badge = group.Length > 1;
+            string value = badge ? "+" + group.Length.ToString(System.Globalization.CultureInfo.InvariantCulture) : point.Datum.Ammo.Name;
+            var label = AvailableLabel();
+            label.fontSize = 13;
+            var preferred = label.GetPreferredValues(value, 4096, 4096);
+            float height = Mathf.Ceil(preferred.y) + 1;
+            float width = Mathf.Ceil(preferred.x) + 3;
+            Rect room = default;
+            for (int side = 0; side < 2; side++)
+            {
+                bool left = side == 1;
+                float min = left ? bounds.xMin : point.Position.x + 12;
+                float max = left ? point.Position.x - 12 : bounds.xMax;
+                float y = Mathf.Clamp(point.Position.y - height / 2, bounds.yMin, bounds.yMax - height);
+                foreach (var used in occupied)
+                {
+                    if (used.yMin >= y + height || used.yMax <= y || used.xMax <= min || used.xMin >= max) continue;
+                    if (left) min = Mathf.Max(min, used.xMax + 3);
+                    else max = Mathf.Min(max, used.xMin - 3);
+                }
+                float available = Mathf.Min(width, max - min);
+                if (available > room.width) room = new Rect(left ? max - available : min, y, available, height);
+                if (room.width >= width) break;
+            }
+            if (room.width < (badge ? width : Mathf.Min(width, label.GetPreferredValues("…W", 4096, 4096).x))) return;
+            occupied.Add(room);
+            Label(room.position, room.width, value, TextAlignmentOptions.MidlineLeft, 13, room.height, badge);
+            if (badge) badges.Add(new KeyValuePair<Rect, int[]>(room, group));
+        }
+
+        TextMeshProUGUI AvailableLabel()
+        {
+            if (labelCount == labels.Count) labels.Add(ui.Label(transform));
+            return labels[labelCount];
+        }
+
+        void Label(Vector2 position, float width, string value, TextAlignmentOptions alignment, float size, float height = 19, bool badge = false)
+        {
+            var label = AvailableLabel();
+            labelCount++;
             label.text = value;
             label.fontSize = size;
-            label.color = GraphUi.Muted;
+            label.color = badge ? (Color)Highlight : GraphUi.Muted;
             label.alignment = alignment;
             var rect = label.rectTransform;
             rect.anchorMin = rect.anchorMax = rectTransform.pivot;
             rect.pivot = Vector2.zero;
             rect.anchoredPosition = position;
-            rect.sizeDelta = new Vector2(width, 19);
+            rect.sizeDelta = new Vector2(width, height);
+            label.gameObject.SetActive(true);
         }
 
         float X(double value) => (float)(bounds.xMin + (value - xView.Min) / (xView.Max - xView.Min) * bounds.width);
@@ -223,7 +296,7 @@ namespace AmmoGraph.Client
         static void DrawMarker(VertexHelper mesh, PlotPoint point, int emphasis = 0)
         {
             if (emphasis == 1) Ring(mesh, point.Position, 8.5f, 1.1f, GraphUi.Accent);
-            if (emphasis == 2) Ring(mesh, point.Position, 10.1f, 2.2f, Color.white);
+            if (emphasis == 2) Ring(mesh, point.Position, 10.1f, 2.2f, Highlight);
             Marker(mesh, point.Position, emphasis == 2 ? 6.5f : 5, point.Datum.ColorIndex % Symbols.Length,
                 CaliberColor(point.Datum.ColorIndex));
         }
@@ -286,9 +359,19 @@ namespace AmmoGraph.Client
 
         internal ReferenceAmmo[] GroupAt(Vector2 position) => PointsAt(position).Select(item => item.Datum.Ammo).ToArray();
 
-        IEnumerable<PlotPoint> PointsAt(Vector2 position) => rendered
-            .Where(item => (item.Position - position).sqrMagnitude <= HitRadius * HitRadius)
-            .OrderBy(item => (item.Position - position).sqrMagnitude).ThenBy(item => item.Datum.Ammo.VariantId, StringComparer.Ordinal);
+        IEnumerable<PlotPoint> PointsAt(Vector2 position)
+        {
+            var indices = badges.FirstOrDefault(badge => badge.Key.Contains(position)).Value;
+            if (indices == null)
+            {
+                int nearest = Nearby(position).OrderBy(i => (rendered[i].Position - position).sqrMagnitude)
+                    .ThenBy(i => rendered[i].Datum.Ammo.VariantId, StringComparer.Ordinal).DefaultIfEmpty(-1).First();
+                if (nearest < 0) return Enumerable.Empty<PlotPoint>();
+                indices = groups[nearest];
+            }
+            return indices.Select(i => rendered[i]).OrderBy(item => (item.Position - position).sqrMagnitude)
+                .ThenBy(item => item.Datum.Ammo.VariantId, StringComparer.Ordinal);
+        }
 
         public void OnPointerMove(PointerEventData e)
         {
@@ -375,6 +458,39 @@ namespace AmmoGraph.Client
         }
 
 #if AMMOGRAPH_DIAGNOSTICS
+        internal bool ProbeLabelConsistency()
+        {
+            if (data.Length == 0) return false;
+            var original = data;
+            var names = showLabels;
+            var source = original[0];
+            var other = catalog.Reference.Data.Ammunition.First(ammo => ammo.VariantId != source.Ammo.VariantId);
+            try
+            {
+                data = new[] { source, new GraphPlotPoint(other, source.X, source.Y, source.ColorIndex) };
+                showLabels = true;
+                Rebuild();
+                if (badges.Count != 1 || badges[0].Value.Length != 2 || GroupAt(badges[0].Key.center).Length != 2 ||
+                    !labels.Any(label => label.gameObject.activeSelf && label.text == "+2" && label.color == (Color)Highlight)) return false;
+                var longName = Newtonsoft.Json.Linq.JObject.FromObject(other, ClientJson.Create());
+                longName["name"] = "Ammunition label with a name longer than the previous fixed width";
+                var descriptor = longName.ToObject<ReferenceAmmo>(ClientJson.Create());
+                var centerX = (xView.Min + xView.Max) / 2;
+                var centerY = (yView.Min + yView.Max) / 2;
+                data = new[] { new GraphPlotPoint(descriptor, centerX, centerY, source.ColorIndex) };
+                Rebuild();
+                var measured = labels.FirstOrDefault(label => label.gameObject.activeSelf && label.text == descriptor.Name);
+                if (measured == null || measured.rectTransform.rect.width <= 138) return false;
+                bounds.width = 160;
+                occupied.Clear();
+                PointLabel(new PlotPoint(data[0], bounds.center), new[] { 0 });
+                var shortened = labels[labelCount - 1];
+                return shortened.rectTransform.rect.width < measured.GetPreferredValues(descriptor.Name, 4096, 4096).x &&
+                    shortened.rectTransform.anchoredPosition.x + shortened.rectTransform.rect.width <= bounds.xMax;
+            }
+            finally { data = original; showLabels = names; Invalidate(); }
+        }
+
         internal Vector2 ProbePoint(string variant)
         {
             var point = rendered.First(item => item.Datum.Ammo.VariantId == variant).Position;
