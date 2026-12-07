@@ -95,15 +95,6 @@ public sealed class UiText(string language)
         using var settingsStream = typeof(UiText).Assembly.GetManifestResourceStream("AmmoGraph.Resources.settings.json")!;
         using var settings = JsonDocument.Parse(settingsStream);
         foreach (var translation in settings.RootElement.EnumerateObject()) result[translation.Name]["Settings"] = translation.Value.GetString()!;
-        using var transferStream = typeof(UiText).Assembly.GetManifestResourceStream("AmmoGraph.Resources.transfer.json")!;
-        using var transfer = JsonDocument.Parse(transferStream);
-        var transferKeys = transfer.RootElement.GetProperty("keys").EnumerateArray().Select(k => k.GetString()!).ToArray();
-        foreach (var translation in transfer.RootElement.GetProperty("translations").EnumerateObject())
-        {
-            var values = translation.Value.GetString()!.Split('|');
-            if (values.Length != transferKeys.Length) throw new InvalidDataException($"Invalid transfer translation for {translation.Name}");
-            for (var i = 0; i < transferKeys.Length; i++) result[translation.Name][transferKeys[i]] = values[i];
-        }
         using var editorStream = typeof(UiText).Assembly.GetManifestResourceStream("AmmoGraph.Resources.caliber-editor.json")!;
         using var editor = JsonDocument.Parse(editorStream);
         var editorKeys = editor.RootElement.GetProperty("keys").EnumerateArray().Select(k => k.GetString()!).ToArray();

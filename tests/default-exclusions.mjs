@@ -2,7 +2,7 @@ import {chromium} from 'playwright';
 import {openSettingsSection} from './settings-helper.mjs';
 import assert from 'node:assert/strict';
 import {readFile,writeFile} from 'node:fs/promises';
-const browser=await chromium.launch({executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true});
+const browser=await chromium.launch({executablePath:process.env.CHROME_PATH||'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true});
 const context=await browser.newContext({ignoreHTTPSErrors:true}),page=await context.newPage(),errors=[],passed=[];
 page.on('pageerror',e=>errors.push(e.message));
 async function until(fn){for(let i=0;i<100;i++){if(await fn())return;await page.waitForTimeout(100);}throw Error('UI timeout');}
@@ -10,7 +10,7 @@ async function check(name,fn){await fn();passed.push(name);console.log('PASS',na
 const ready=()=>page.locator('.ag-app[data-ready="true"]').waitFor();
 async function menu(){await openSettingsSection(page,'exclusions');}
 try{
-    await page.goto('https://localhost:6969/AmmoGraph',{waitUntil:'networkidle'});await ready();
+    await page.goto(process.env.AMMOGRAPH_URL||'https://localhost:6969/AmmoGraph',{waitUntil:'networkidle'});await ready();
     const rules=JSON.parse(await readFile('SPT_Runtime/user/mods/AmmoGraph/config/default-exclusions.json','utf8'));
     await check('Default file contains 40x46 and all prior default ammunition rules',async()=>{
         assert.deepEqual(Object.keys(rules).sort(),['ammo','calibers','nameContains']);assert.ok(rules.calibers.includes('40x46'));assert.ok(rules.ammo.includes('6241c316234b593b5676b637'));assert.ok(rules.ammo.includes('5943d9c186f7745a13413ac9'));assert.ok(rules.ammo.every(id=>/^[0-9a-f]{24}$/i.test(id)));assert.ok(rules.nameContains.includes('!!!DO_NOT_USE!!!'));

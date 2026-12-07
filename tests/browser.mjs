@@ -41,7 +41,7 @@ try {
         await check('Real server data, initial locale, and cookie initialization', async () => {
             assert.equal(await page.locator('.ag-app').getAttribute('lang'), 'de');
             assert.ok(await page.locator('.ag-point').count() > 5);
-            assert.ok((await context.cookies()).some(c => c.name === 'spt-ammo-graph.v2' && c.secure && c.sameSite === 'Lax'));
+            assert.ok((await context.cookies()).some(c => c.name === 'spt-ammo-graph.v2' && c.secure === (new URL(page.url()).protocol === 'https:') && c.sameSite === 'Lax'));
             assert.equal(await page.locator('#ag-shotgun').count(), 0);
         });
         await check('Every SPT language is selectable and renders translated controls', async () => {
@@ -141,11 +141,8 @@ try {
             await page.locator('#ag-language').selectOption('fr');
             await until(async () => await page.locator('.ag-app').getAttribute('lang') === 'fr');
             await page.locator('#ag-x').selectOption('InitialSpeed');
-            await page.locator('.ag-exclusions>summary').click();
-            await page.locator('[data-settings-section="attributes"]>summary').click();
             await page.locator('[data-attributes="axes"]>summary').click();
-            await page.locator('[data-attributes="axes"] [data-attribute="AmmoRec"]').click();
-            await page.locator('[data-attributes="axes"] [data-transfer="add"]').click();
+            await page.locator('[data-attributes="axes"] input[data-attribute="AmmoRec"]').check();
             await page.keyboard.press('Escape');
             await page.locator('#ag-y').selectOption('AmmoRec');
             await page.locator('.ag-chart-options input').nth(1).check();

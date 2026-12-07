@@ -2,6 +2,7 @@
 import { chromium } from 'playwright';
 import { mkdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
+import { openAttributeMenu } from './attribute-menu-helper.mjs';
 import { openSettingsSection } from './settings-helper.mjs';
 
 const output = fileURLToPath(new URL('../docs/images/', import.meta.url));
@@ -38,14 +39,19 @@ try {
     await page.evaluate(() => scrollTo(0, 0));
     await openSettingsSection(page, 'view');
     await capture('view-settings', page.locator('.ag-exclusions .ag-menu-panel'));
-    await openSettingsSection(page, 'attributes');
-    await page.locator('[data-attributes="tooltip"]>summary').click();
-    await capture('attribute-settings', page.locator('.ag-exclusions .ag-menu-panel'));
     await openSettingsSection(page, 'caliber-names');
     await capture('caliber-names', page.locator('.ag-exclusions .ag-menu-panel'));
     await openSettingsSection(page, 'exclusions');
     await capture('exclusions', page.locator('.ag-exclusions .ag-menu-panel'));
     await page.keyboard.press('Escape');
+    await openAttributeMenu(page, 'axes');
+    await capture('attribute-menus');
+    await page.keyboard.press('Escape');
+    await page.locator('.ag-chart').focus();
+    await page.locator('.ag-point:not([data-id*=","]):not(.is-selected)').first().focus();
+    await page.locator('.ag-tooltip[data-open]').waitFor();
+    await openAttributeMenu(page, 'tooltip');
+    await capture('tooltip-attributes');
     await context.close();
 } finally {
     await browser.close();

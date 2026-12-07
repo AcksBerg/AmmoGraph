@@ -26,7 +26,7 @@ The table's lower edge has a drag handle. The same focused handle supports Up/Do
 
 Magazine add actions are now the first simulator-table column. Its remove action removes that ammunition's start/end blocks and matching middle blocks through the existing recipe update path. An empty middle pattern shows the existing validation message.
 
-The view toggle, settings menu, and column picker have visible localized labels alongside their icons. Header controls wrap on small screens. The settings dialog stays inside the viewport, including tablet widths. Category shortcuts and expanded-state accents expose the existing four accordions; **Graph attributes** also opens the attribute section directly from the graph toolbar.
+The view toggle, settings menu, and column picker have visible localized labels alongside their icons. Header controls wrap on small screens. The settings dialog stays inside the viewport, including tablet widths. **Display Elements**, **Caliber names**, and **Hide calibers and ammunition** are the three settings accordions. The axes, tooltip, and selected-ammunition panel each have a contextual checkbox menu for their own metrics. **Apply filter** explains how it changes the caliber selection on hover.
 
 ![Comparison table with labeled column settings and height controls](images/usability-table.png)
 

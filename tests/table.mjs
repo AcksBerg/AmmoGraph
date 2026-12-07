@@ -51,7 +51,7 @@ try {
     });
     await check('All metrics can be displayed, sorted and persisted as table columns',async()=>{
         await openMenu('.ag-column-picker');
-        for(const key of ['ArmorDamage','AmmoRec','HeatFactor'])await page.locator(`.ag-column-options [data-column="${key}"]`).check();
+        for(const key of ['ArmorDamage','AmmoRec','HeatFactor'])await page.locator(`.ag-column-picker .ag-column-options [data-column="${key}"]`).check();
         await until(async()=>(await columns()).includes('HeatFactor'));
         assert.equal((await columns()).length,8);
         await page.keyboard.press('Escape');
@@ -67,16 +67,16 @@ try {
         assert.equal(await page.locator('.ag-comparison-table tr.is-selected').count(),1);
         assert.equal(await page.locator('.ag-table-reference').count(),0);
         await openMenu('.ag-column-picker');
-        const selectedKeys=await page.locator('.ag-column-options input:checked').evaluateAll(es=>es.map(e=>e.dataset.column));
+        const selectedKeys=await page.locator('.ag-column-picker .ag-column-options input:checked').evaluateAll(es=>es.map(e=>e.dataset.column));
         for(const key of selectedKeys) {
-            const input=page.locator(`.ag-column-options input[data-column="${key}"]`);
+            const input=page.locator(`.ag-column-picker .ag-column-options input[data-column="${key}"]`);
             if(!(await input.isDisabled())) {
                 await input.uncheck();
                 await until(async()=>!(await settings()).columns.includes(key));
             }
         }
         await until(async()=>(await columns()).length===1);
-        assert.equal(await page.locator('.ag-column-options input:checked:disabled').count(),1);
+        assert.equal(await page.locator('.ag-column-picker .ag-column-options input:checked:disabled').count(),1);
         await page.locator('.ag-column-picker button').click();
         await until(async()=>JSON.stringify(await columns())===JSON.stringify(defaultColumns));
     });

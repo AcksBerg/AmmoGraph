@@ -66,14 +66,16 @@ try {
         await page.locator('[data-save-error]').waitFor({ state: 'hidden' });
         assert.equal((await saved()).showNames, true);
     });
-    await check('Graph attribute shortcut and labeled settings categories open the existing sections', async () => {
-        await page.locator('.ag-attribute-shortcut').click();
-        assert.equal(await page.locator('.ag-exclusions').evaluate(e => e.open), true);
-        assert.equal(await page.locator('[data-settings-section=attributes]').evaluate(e => e.open), true);
-        assert.equal(await page.locator('.ag-settings-categories [data-open-settings=attributes]').getAttribute('aria-pressed'), 'true');
-        await page.locator('.ag-settings-categories [data-open-settings=view]').click();
-        assert.equal(await page.locator('[data-settings-section=view]').evaluate(e => e.open), true);
-        assert.equal(await page.locator('[data-settings-section=attributes]').evaluate(e => e.open), false);
+    await check('Display Elements and the two other settings sections retain the accordion', async () => {
+        await openSettingsSection(page, 'view');
+        assert.equal(await page.locator('[data-settings-section=view] > summary').innerText(), 'Display Elements\nFilters, table and details');
+        assert.deepEqual(await page.locator('.ag-exclusion-panel > details').evaluateAll(sections => sections.map(section => section.dataset.settingsSection)),
+            ['view', 'caliber-names', 'exclusions']);
+        assert.equal(await page.locator('.ag-settings-categories, [data-open-settings]').count(), 0);
+        await openSettingsSection(page, 'caliber-names');
+        assert.equal(await page.locator('[data-settings-section=view]').evaluate(e => e.open), false);
+        await page.locator('[data-settings-section=exclusions] > summary').click();
+        assert.equal(await page.locator('[data-settings-section=caliber-names]').evaluate(e => e.open), false);
         assert.ok((await page.locator('.ag-exclusion-panel').textContent()).includes('save automatically'));
         await page.keyboard.press('Escape');
         assert.ok((await page.locator('.ag-column-picker>summary').textContent()).trim().length > 3);
@@ -173,7 +175,7 @@ try {
             assert.equal(await page.locator('[data-view-toggle] span').isVisible(), true);
             const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
             assert.ok(overflow <= 1, `No page overflow at ${width}px: ${overflow}`);
-            await openSettingsSection(page, 'attributes');
+            await openSettingsSection(page, 'view');
             const menu = await page.locator('.ag-exclusion-panel').boundingBox();
             assert.ok(menu.x >= 0 && menu.x + menu.width <= width + 1);
             await page.keyboard.press('Escape');

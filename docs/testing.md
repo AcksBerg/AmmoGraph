@@ -50,7 +50,7 @@ Browsers use fresh temporary contexts, leaving the personal Chrome profile untou
 | Search and SVG symbols | `node AmmoGraph/tests/search-symbols.mjs` |
 | Tooltip, details, and attributes | `node AmmoGraph/tests/presentation.mjs` |
 | Name mappings | `node AmmoGraph/tests/caliber-map.mjs` |
-| Attribute transfer and ordering | `node AmmoGraph/tests/attribute-transfer.mjs` |
+| Contextual attribute menus, ordered preferences, tooltip interaction and responsive layout | `node AmmoGraph/tests/attribute-menus.mjs` against the separate simulation test host |
 | Default exclusions | `node AmmoGraph/tests/default-exclusions.mjs` |
 | Personal name editor and visitor isolation | `node AmmoGraph/tests/caliber-editor.mjs` |
 | Light/dark themes | `node AmmoGraph/tests/theme.mjs` |
@@ -72,7 +72,7 @@ Remove the test mod from the test installation afterward and restart the server.
 
 ## Updating screenshots
 
-GitHub images live in [docs/images](images) so they can be committed independently of the ignored `artifacts` test directory. [tests/screenshots.mjs](../tests/screenshots.mjs) captures eight views of the running application:
+GitHub images live in [docs/images](images) so they can be committed independently of the ignored `artifacts` test directory. [tests/screenshots.mjs](../tests/screenshots.mjs) captures nine views of the running application:
 
 ```powershell
 node AmmoGraph/tests/screenshots.mjs
@@ -86,7 +86,7 @@ $env:AMMOGRAPH_URL = 'https://localhost:6969/AmmoGraph'
 node AmmoGraph/tests/screenshots.mjs
 ```
 
-It creates a fresh browser context with an English locale, selects English and a reference cartridge, and opens the settings sections. It writes PNG files into `docs/images`. It does not edit personal settings in the normal browser or server configuration files. At least one cartridge must be visible in the default selection.
+It creates a fresh browser context with an English locale, selects English and a reference cartridge, and captures the axis and tooltip attribute menus and each settings section. It writes PNG files into `docs/images`. It does not edit personal settings in the normal browser or server configuration files. At least one cartridge must be visible in the default selection.
 
 Inspect the generated images for loaded data, readable labels, the correct menu sections, and useful framing. The script captures views; it is not a complete functional test.
 
@@ -113,9 +113,9 @@ node AmmoGraph/tests/screenshots-shots-to-kill.mjs
 node AmmoGraph/tests/screenshots-simulator.mjs
 ```
 
-Together these recreate all 19 PNG images in `docs/images`: eight general views, two header themes, three Shots to Kill views, four simulator views and two usability views. Each script uses a fresh English browser context. General, Shots to Kill and simulator captures wait for transient automatic-save notifications to clear. Simulator captures show real 2,000-run results, the configured carrier and front plate, a zoomed selection, contextual help with readable ammunition names, and buckshot at 50% mean pellet hits. The simulator script requires the standard 5.45x39 and 12/70 calibers, Ars Arma CPC MOD.1 carrier and GAC 3s15m front plate present in the test installation.
+Together these recreate the documentation images in `docs/images`, covering the general page, header themes, Shots to Kill, the simulator and usability. Each script uses a fresh English browser context. General, Shots to Kill and simulator captures wait for transient automatic-save notifications to clear. Simulator captures show real 2,000-run results, the configured carrier and front plate, a zoomed selection, contextual help with readable ammunition names, and buckshot at 50% mean pellet hits. The simulator script requires the standard 5.45x39 and 12/70 calibers, Ars Arma CPC MOD.1 carrier and GAC 3s15m front plate present in the test installation.
 
-The full image set was recreated from the live SPT server running AmmoGraph **0.25.5** on **2026-11-16**. The normal browser profile and installed configuration files are not changed by these capture scripts.
+The full image set was regenerated from the isolated fixture host for AmmoGraph **0.25.7** on **2026-12-07**. The normal browser profile and installed configuration files are not changed by these capture scripts.
 
 ## Keeping documentation current
 

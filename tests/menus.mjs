@@ -1,6 +1,6 @@
 import { chromium } from 'playwright';
 import {openSettingsSection} from './settings-helper.mjs';
-import {setAttribute} from './transfer-helper.mjs';
+import {setAttribute} from './attribute-menu-helper.mjs';
 import assert from 'node:assert/strict';
 import { readFile,writeFile,mkdir } from 'node:fs/promises';
 import path from 'node:path';
@@ -49,15 +49,13 @@ try{
         assert.equal(await page.locator('.ag-exclusions').evaluate(e=>e.open),false);
         await page.locator('.ag-column-picker>summary').focus();await page.keyboard.press('Enter');
         await until(async()=>await page.locator('.ag-column-picker').evaluate(e=>e.open));
-        await until(async()=>{const r=await page.locator('.ag-column-panel').boundingBox();return r&&r.y>=0&&r.y+r.height<=1101;});
-        await fits('.ag-column-panel');
+        await until(async()=>{const r=await page.locator('#ag-column-panel').boundingBox();return r&&r.y>=0&&r.y+r.height<=1101;});
+        await fits('#ag-column-panel');
         await page.screenshot({path:path.join(artifacts,'columns-desktop-v6.png'),fullPage:true});
         await page.keyboard.press('Escape');assert.equal(await page.locator('.ag-column-picker').evaluate(e=>e.open),false);
     });
     await check('Attributes and language names are capitalized and units use parentheses',async()=>{
-        await open('.ag-exclusions');
-        await openSettingsSection(page,'attributes');
-        await page.locator('[data-attributes="axes"]>summary').click();
+        await open('[data-attributes="axes"]');
         for(const key of ['RicochetChance','BulletMassGram'])await setAttribute(page.locator('[data-attributes="axes"]'),key,true);
         await until(async()=>(await page.locator('#ag-x option').allTextContents()).includes('Geschossmasse (g)'));
         await page.keyboard.press('Escape');
@@ -104,7 +102,7 @@ try{
         await page.setViewportSize({width:390,height:844});await open('.ag-exclusions');await fits('.ag-exclusion-panel');
         assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
         await page.screenshot({path:path.join(artifacts,'settings-mobile-v6.png'),fullPage:true});
-        await page.keyboard.press('Escape');await open('.ag-column-picker');await fits('.ag-column-panel');
+        await page.keyboard.press('Escape');await open('.ag-column-picker');await fits('#ag-column-panel');
         await page.keyboard.press('Escape');await page.setViewportSize({width:320,height:844});
         assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
         await page.locator('#ag-language').selectOption('ar');await until(async()=>await page.locator('.ag-app').getAttribute('dir')==='rtl');

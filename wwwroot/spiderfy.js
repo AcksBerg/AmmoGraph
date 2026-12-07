@@ -4,6 +4,7 @@ const clamp=(value,min,max)=>Math.max(min,Math.min(max,value));
 function create(svg) {
     let active, timer, ignoreFocus=false;
     const root=svg.closest('.ag-app');
+    const tooltipMenuOpen=()=>root.querySelector('.ag-tooltip .ag-attribute-menu[open]');
     const findFan=key=>[...svg.querySelectorAll('.ag-fan')].find(f=>f.dataset.group===key);
     function close(restoreFocus=false) {
         clearTimeout(timer);
@@ -52,16 +53,16 @@ function create(svg) {
         fan.classList.add('is-expanded');fan.querySelectorAll('.ag-fan-point').forEach(p=>p.setAttribute('tabindex','0'));layout();
     }
     function enter(e) {
-        if(ignoreFocus||svg.classList.contains('ag-interacting'))return;
+        if(ignoreFocus||tooltipMenuOpen()||svg.classList.contains('ag-interacting'))return;
         const fan=e.target.closest?.('.ag-fan');if(fan&&active?.fan===fan){clearTimeout(timer);return;}
         const point=e.target.closest?.('.ag-point');
         if(point&&svg.contains(point)){if(point.dataset.id.includes(','))expand(point);else close();}
         else if(e.target.closest?.('.ag-tooltip'))clearTimeout(timer);
     }
     function leave(e) {
-        if(!active)return;const next=e.relatedTarget;
+        if(!active||tooltipMenuOpen())return;const next=e.relatedTarget;
         if(next&&(active.origin.contains(next)||active.fan.contains(next)||next.closest?.('.ag-tooltip')))return;
-        if(active.origin.contains(e.target)||active.fan.contains(e.target)||e.target.closest?.('.ag-tooltip')){clearTimeout(timer);timer=setTimeout(()=>close(),200);}
+        if(active.origin.contains(e.target)||active.fan.contains(e.target)||e.target.closest?.('.ag-tooltip')){clearTimeout(timer);timer=setTimeout(()=>{if(!tooltipMenuOpen())close();},200);}
     }
     function click(e) {
         const point=e.target.closest?.('.ag-point');
@@ -75,11 +76,12 @@ function create(svg) {
         else if(e.key===' '&&e.target.closest?.('.ag-fan-point'))e.preventDefault();
     }
     function navigate(){close();}
+    function resize(){if(tooltipMenuOpen())layout();else navigate();}
     root.addEventListener('pointerover',enter);root.addEventListener('pointerout',leave);root.addEventListener('focusin',enter);root.addEventListener('focusout',leave);
     svg.addEventListener('click',click,true);svg.addEventListener('keydown',key,true);svg.addEventListener('ag-navigation-start',navigate);
-    window.addEventListener('resize',navigate);document.addEventListener('pointerdown',outside);
+    window.addEventListener('resize',resize);document.addEventListener('pointerdown',outside);
     function outside(e){if(active&&!svg.contains(e.target)&&!e.target.closest?.('.ag-tooltip'))close();}
-    return {svg,sync(){if(!active)return;if(!active.origin.isConnected||active.origin.dataset.id!==active.key||!active.fan.isConnected)close();else layout();},destroy(){close();root.removeEventListener('pointerover',enter);root.removeEventListener('pointerout',leave);root.removeEventListener('focusin',enter);root.removeEventListener('focusout',leave);svg.removeEventListener('click',click,true);svg.removeEventListener('keydown',key,true);svg.removeEventListener('ag-navigation-start',navigate);window.removeEventListener('resize',navigate);document.removeEventListener('pointerdown',outside);}};
+    return {svg,sync(){if(!active)return;if(!active.origin.isConnected||active.origin.dataset.id!==active.key||!active.fan.isConnected)close();else layout();},destroy(){close();root.removeEventListener('pointerover',enter);root.removeEventListener('pointerout',leave);root.removeEventListener('focusin',enter);root.removeEventListener('focusout',leave);svg.removeEventListener('click',click,true);svg.removeEventListener('keydown',key,true);svg.removeEventListener('ag-navigation-start',navigate);window.removeEventListener('resize',resize);document.removeEventListener('pointerdown',outside);}};
 }
 export function syncFans(){const svg=document.querySelector('.ag-chart');if(!svg){destroyFans();return;}if(controller?.svg!==svg){destroyFans();controller=create(svg);}controller.sync();}
 export function destroyFans(){controller?.destroy();controller=undefined;}

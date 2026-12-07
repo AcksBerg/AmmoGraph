@@ -46,9 +46,9 @@ In the code: `VisibleItems`, `OrderedColumns`, and `SortItems` in [AmmoGraphPage
 
 ## Shots to Kill
 
-Add **Shots to Kill · Armor Class N** under **Attributes and order**, then select it in either axis dropdown. The table has its own column picker. Classes reflect eligible loaded armor data; class 10 is excluded.
+Add **Shots to Kill · Armor Class N** in **Axis Attributes**, then select it in either axis dropdown. The table has its own column picker. Classes reflect eligible loaded armor data; class 10 is excluded.
 
-![English attribute settings with reference-armor Shots to Kill metrics available and armor class 6 selected for the axes](images/shots-to-kill-attributes.png)
+![Axis Attributes checkbox menu showing the reference-armor Shots to Kill metrics](images/shots-to-kill-attributes.png)
 
 ![Shots to Kill against armor class 6 on the horizontal axis, with damage on the vertical axis and the selected cartridge's result in the details panel](images/shots-to-kill-graph.png)
 
@@ -64,17 +64,19 @@ In the code: [ShotsToKillEvaluation](../Core/ShotsToKill.cs) prepares and attach
 
 ![Settings showing visibility controls for the filter sidebar, table, and selected ammunition](images/view-settings.png)
 
-Use **Graph view** to show or hide the filter sidebar, table, and selected-ammunition panel. The remaining sections use the available space.
+Use **Display Elements** to show or hide the filter sidebar, table, and selected-ammunition panel. The remaining sections use the available space.
 
 In the code: [ExclusionEditor](../Web/ExclusionEditor.razor) and the view toggles in [AmmoGraphPage](../Web/AmmoGraphPage.razor).
 
-## Attributes and order
+## Attribute menus
 
-![Settings showing available and selected tooltip metrics with transfer and ordering controls](images/attribute-settings.png)
+![Axis Attributes menu open beside the X- and Y-axis selectors](images/attribute-menus.png)
 
-This section selects metrics for the tooltip, details panel, and both axis selectors. Available metrics are on the left; selected metrics are on the right. Buttons and drag and drop control membership and order.
+![Ammunition tooltip with its Attributes menu open](images/tooltip-attributes.png)
 
-In the code: [AttributePicker.razor](../Web/AttributePicker.razor) and [attribute-picker.js](../wwwroot/attribute-picker.js). `SetAttributes` on the main page applies the result.
+**Axis Attributes** follows the Y-axis selector. **Attributes** appears beside the selected-ammunition heading and at the top of each tooltip. All three menus use the same eye icon, checkbox grid, count and reset layout as the **Columns** menu. The tooltip keeps the active cartridge visible while its menu is open. The menu sits beside the card when space allows and moves above or below it at narrower widths.
+
+Each menu updates its own ordered list. New selections appear last, and **Default Attributes** restores damage, penetration and velocity. The [AttributeMenu component](../Web/AttributeMenu.razor) sends each change to the page’s `SetAttributes` callback.
 
 ## Personal caliber names
 

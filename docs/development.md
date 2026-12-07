@@ -189,7 +189,7 @@ The main page owns the state. Child components receive values through `[Paramete
 | Component | Responsibility |
 | --- | --- |
 | [ExclusionEditor](../Web/ExclusionEditor.razor) | Settings menu, view options, and exclusion lists; accepts additional settings sections as child content. |
-| [AttributePicker](../Web/AttributePicker.razor) | Add, remove, and reorder metrics; uses JavaScript for drag and drop. |
+| [AttributeMenu](../Web/AttributeMenu.razor) | Uses the column picker’s checkbox grid for axes, tooltip and selected-ammunition metrics. Passes updated ordered selections to `SetAttributes`. |
 | [CaliberNameEditor](../Web/CaliberNameEditor.razor) | Save, suppress, and reset personal display names. |
 | [ColumnPicker](../Web/ColumnPicker.razor) | Choose visible table columns. |
 | [TableValue](../Web/TableValue.razor) | Display a table value and its difference from the reference. |

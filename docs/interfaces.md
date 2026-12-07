@@ -19,7 +19,6 @@ flowchart LR
     Prefs <-->|load and save| Cookie[Browser cookies]
     Prefs --> Navigation[navigation.js]
     Prefs --> Presentation[presentation.js]
-    Picker[AttributePicker] <-->|bind, Drop, and unbind| Drag[attribute-picker.js]
 ```
 
 The configuration flow represents read access by the mod. Personal changes in the browser pass through page state into cookies.
@@ -60,8 +59,7 @@ References to these SPT types come from the local runtime; see [AmmoGraph.csproj
 | `/AmmoGraph` | Blazor page using `InteractiveServer`. |
 | `/ammo-graph/preferences.js` | Cookies, menus, and re-exports of chart and presentation functions. |
 | `/ammo-graph/navigation.js` | Local zoom and pan for the SVG chart. |
-| `/ammo-graph/presentation.js` | Tooltip positioning, layout sizing, and a theme helper. |
-| `/ammo-graph/attribute-picker.js` | Drag and drop for metric lists. |
+| `/ammo-graph/presentation.js` | Interactive tooltip visibility and positioning, layout sizing, and a theme helper. |
 | `/ammo-graph/graph.css` | Installed CSS file; the layout also emits CSS content embedded in the DLL. |
 
 JavaScript imports use version parameters such as `?v=21`. When changing a module, check whether the affected import paths need a cache version update. The existing Blazor web host handles communication for the interactive C# code.
@@ -117,24 +115,7 @@ Sources: [AmmoGraphPage.razor](../Web/AmmoGraphPage.razor), [preferences.js](../
 | `bindPresentation()` / `syncPresentation()` / `unbindPresentation()` | None | Set up, refresh, and remove tooltip and layout behavior; re-exported from `presentation.js`. |
 | `oppositeTheme()` | `"light"` or `"dark"` | Return the opposite of the color scheme actually being displayed. |
 
-The separate [AttributePicker](../Web/AttributePicker.razor) imports `attribute-picker.js`:
-
-```mermaid
-sequenceDiagram
-    participant Picker as AttributePicker (C#)
-    participant JS as attribute-picker.js
-    participant Page as AmmoGraphPage
-    Picker->>JS: bind(root, dotnetReference)
-    Note over JS: Visitor drags a metric
-    JS->>Picker: Drop(key, side, before)
-    Picker->>Picker: Validate key and destination
-    Picker->>Page: OnChange(new list)
-    Page->>Page: SetAttributes and update state
-    Note over Picker,JS: When the component is disposed
-    Picker->>JS: unbind(root)
-```
-
-`Drop` is marked `[JSInvokable]`. `side` is `selected` or `available`; `before` is the next entry's key, or `null` to append. The C# method checks whether the metric exists in the available options.
+[AttributeMenu](../Web/AttributeMenu.razor) receives the current ordered list and the metric catalog. Checkbox changes and resets call `SetAttributes` through the page’s callback. `preferences.js` positions the dialog and closes it on outside clicks or Escape. While the tooltip’s dialog is open, `presentation.js` keeps the active point and tooltip anchor in place.
 
 When the page is disposed, `DisposeAsync` removes JavaScript listeners and releases module references. `JSDisconnectedException` handles a disconnected Blazor connection during cleanup.
 

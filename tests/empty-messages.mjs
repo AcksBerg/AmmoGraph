@@ -2,8 +2,7 @@ import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { openSettingsSection } from './settings-helper.mjs';
-import { setAttribute } from './transfer-helper.mjs';
+import { openAttributeMenu, setAttribute } from './attribute-menu-helper.mjs';
 
 const artifacts = fileURLToPath(new URL('../artifacts/', import.meta.url));
 await mkdir(artifacts, { recursive: true });
@@ -50,9 +49,7 @@ try {
         await page.locator('.ag-table-empty').waitFor({ state: 'detached' });
     });
     await check('Missing axis attributes show a graph error without hiding table data', async () => {
-        const section = await openSettingsSection(page, 'attributes');
-        const picker = section.locator('[data-attributes=axes]');
-        await picker.locator('summary').click();
+        const picker = await openAttributeMenu(page, 'axes');
         for (const key of ['Damage', 'PenetrationPower', 'InitialSpeed']) await setAttribute(picker, key, false);
         await page.keyboard.press('Escape');
         await assertError('.ag-chart-empty');

@@ -1,12 +1,11 @@
 import {chromium} from 'playwright';
 import assert from 'node:assert/strict';
 import {writeFile} from 'node:fs/promises';
-import {openSettingsSection} from './settings-helper.mjs';
-import {setAttribute} from './transfer-helper.mjs';
-const browser=await chromium.launch({executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true});
+import {openAttributeMenu,setAttribute} from './attribute-menu-helper.mjs';
+const browser=await chromium.launch({executablePath:process.env.CHROME_PATH||'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true});
 const context=await browser.newContext({ignoreHTTPSErrors:true,viewport:{width:1600,height:1100}}),page=await context.newPage(),passed=[],errors=[];
 page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>{if(m.type()==='error')errors.push(m.text());});
-const url='https://localhost:6969/AmmoGraph';
+const url=process.env.AMMOGRAPH_URL||'https://localhost:6969/AmmoGraph';
 async function until(fn){for(let i=0;i<120;i++){if(await fn())return;await page.waitForTimeout(100);}throw Error('UI timeout');}
 async function check(name,fn){await fn();passed.push(name);console.log('PASS',name);}
 const active=()=>page.locator('.ag-fan.is-expanded');
@@ -15,6 +14,7 @@ async function screen(x,y){return page.locator('.ag-chart').evaluate((e,p)=>{con
 let group;
 try{
     await page.goto(url,{waitUntil:'networkidle'});await page.waitForFunction(()=>document.querySelector('.ag-app')?.dataset.ready==='true'&&document.querySelector('.ag-chart')?.dataset.zoom);
+    await page.locator('.ag-chart-options input').nth(1).uncheck();
     await page.locator('[data-legend-all]').click();await until(async()=>await page.locator('.ag-point[data-id*=","]').count()>0&&await page.locator('.ag-comparison-table tbody tr').count()>100);await page.locator('.ag-chart').scrollIntoViewIfNeeded();
     group=await page.locator('.ag-point[data-id*=","]').evaluateAll(es=>{
         const visible=es.filter(e=>{const c=e.querySelector('.ag-hit-area'),r=c.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2;return y>0&&y<innerHeight&&document.elementFromPoint(x,y)?.closest('.ag-point')===e;});
@@ -23,6 +23,8 @@ try{
     await check('Mouse hover unfolds grouped ammunition into distinct symbols with dashed links',async()=>{
         const origin=page.locator(`.ag-point[data-id="${group}"]`);await origin.locator('.ag-hit-area').hover({force:true});await until(async()=>await active().count()===1);
         group=await active().getAttribute('data-group');const ids=group.split(',');assert.equal(await active().locator('.ag-fan-point').count(),ids.length);
+        await until(async()=>await page.locator('.ag-tooltip [data-tooltip-ammo]').count()===ids.length);
+        assert.equal(await page.locator('.ag-tooltip [data-attributes="tooltip"]').count(),1);
         const positions=await active().locator('.ag-fan-point').evaluateAll(es=>es.map(e=>e.getAttribute('transform')));assert.equal(new Set(positions).size,ids.length);
         const lines=await active().locator('.ag-fan-line').evaluateAll(es=>es.map(e=>({x1:Number(e.getAttribute('x1')),y1:Number(e.getAttribute('y1')),dash:getComputedStyle(e).strokeDasharray})));
         const x=Number(await active().getAttribute('data-origin-x')),y=Number(await active().getAttribute('data-origin-y'));
@@ -35,6 +37,17 @@ try{
         await until(async()=>await page.locator('.ag-tooltip').getAttribute('data-open')==='true'&&await page.locator('[data-tooltip-ammo]').count()===1);
         assert.equal(await page.locator('[data-tooltip-ammo]').getAttribute('data-tooltip-ammo'),id);
         assert.equal(await active().count(),1);await page.screenshot({path:'AmmoGraph/artifacts/spiderfy-tooltip-v22.png'});
+        const tooltipMenu=await openAttributeMenu(page,'tooltip');
+        await setAttribute(tooltipMenu,'ArmorDamage',true);
+        await page.locator('.ag-tooltip[data-open] [data-tooltip-column="ArmorDamage"]').waitFor();
+        await page.mouse.move(10,10);
+        await page.waitForTimeout(230);
+        assert.equal(await active().count(),1);
+        assert.equal(await page.locator('.ag-tooltip[data-open] [data-tooltip-ammo]').getAttribute('data-tooltip-ammo'),id);
+        await setAttribute(tooltipMenu,'ArmorDamage',false);
+        await page.keyboard.press('Escape');
+        assert.equal(await page.locator('.ag-tooltip[data-open]').count(),1);
+        assert.equal(await active().count(),1);
     });
     await check('Show all names also controls every fanned member and persists after reload',async()=>{
         assert.equal(await active().locator('.ag-fan-name').count(),0);
@@ -68,13 +81,13 @@ try{
         assert.ok(Math.abs(Number(await active().getAttribute('data-origin-x'))-expected.x)<.001);assert.ok(Math.abs(Number(await active().getAttribute('data-origin-y'))-expected.y)<.001);await page.keyboard.press('Escape');await page.locator('[data-nav="reset"]').click();
     });
     await check('Large groups use multiple rings while all symbols stay within the SVG',async()=>{
-        await page.evaluate(()=>scrollTo(0,0));await openSettingsSection(page,'attributes');const p=page.locator('[data-attributes="axes"]');if(!(await p.evaluate(e=>e.open)))await p.locator('summary').click();await setAttribute(p,'ProjectileCount',true);await page.keyboard.press('Escape');
+        await page.evaluate(()=>scrollTo(0,0));const p=await openAttributeMenu(page,'axes');await setAttribute(p,'ProjectileCount',true);await page.keyboard.press('Escape');
         await page.locator('#ag-x').selectOption('ProjectileCount');await page.locator('#ag-y').selectOption('ProjectileCount');await until(async()=>await page.locator('.ag-point').count()<20);
         const key=await page.locator('.ag-point[data-id*=","]').evaluateAll(es=>es.sort((a,b)=>b.dataset.id.split(',').length-a.dataset.id.split(',').length)[0].dataset.id);
         await openGroup(key);assert.equal(await active().locator('.ag-fan-point').count(),key.split(',').length);assert.ok(key.split(',').length>10);
         const coords=await active().locator('.ag-fan-point').evaluateAll(es=>es.map(e=>{const m=e.transform.baseVal.consolidate().matrix;return{x:m.e,y:m.f};}));assert.ok(coords.every(p=>p.x>=5&&p.x<=955&&p.y>=5&&p.y<=545));
         await page.screenshot({path:'AmmoGraph/artifacts/spiderfy-rings-v22.png'});await page.keyboard.press('Escape');
-        await openSettingsSection(page,'attributes');await p.locator('.ag-reset-attributes').click();await page.keyboard.press('Escape');await page.locator('#ag-x').selectOption('Damage');await page.locator('#ag-y').selectOption('PenetrationPower');
+        await openAttributeMenu(page,'axes');await p.locator('.ag-menu-panel > button').click();await page.keyboard.press('Escape');await page.locator('#ag-x').selectOption('Damage');await page.locator('#ag-y').selectOption('PenetrationPower');
     });
     await check('Touch can unfold a group and select one of its fanned members',async()=>{
         const c=await browser.newContext({ignoreHTTPSErrors:true,viewport:{width:390,height:844},isMobile:true,hasTouch:true}),p=await c.newPage();p.on('pageerror',e=>errors.push(e.message));await p.goto(url,{waitUntil:'networkidle'});await p.waitForFunction(()=>document.querySelector('.ag-chart')?.dataset.zoom);
@@ -84,7 +97,13 @@ try{
         await p.waitForFunction(()=>document.querySelector('.ag-tooltip')?.dataset.open==='true');
         const fanBox=await p.locator('.ag-fan.is-expanded').boundingBox(),tipBox=await p.locator('.ag-tooltip').boundingBox();
         assert.ok(tipBox.y+tipBox.height<=fanBox.y||tipBox.y>=fanBox.y+fanBox.height||tipBox.x+tipBox.width<=fanBox.x||tipBox.x>=fanBox.x+fanBox.width);
-        assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));await p.screenshot({path:'AmmoGraph/artifacts/spiderfy-mobile-v22.png'});await c.close();
+        assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));await p.screenshot({path:'AmmoGraph/artifacts/spiderfy-mobile-v22.png'});
+        const touchMenu=p.locator('.ag-tooltip [data-attributes="tooltip"]');
+        await touchMenu.locator('summary').tap();
+        await touchMenu.locator('input[data-attribute="ArmorDamage"]').tap();
+        await p.locator('.ag-tooltip[data-open] [data-tooltip-column="ArmorDamage"]').waitFor();
+        assert.equal(await p.locator('.ag-tooltip[data-open] [data-tooltip-ammo]').getAttribute('data-tooltip-ammo'),id);
+        await c.close();
     });
     assert.deepEqual(errors,[]);await writeFile('AmmoGraph/artifacts/spiderfy-results-v22.json',JSON.stringify({passed,errors},null,2));
 }catch(e){console.log({errors,group,state:await page.evaluate(()=>({expanded:[...document.querySelectorAll('.ag-point[data-expanded]')].map(e=>e.dataset.id),fans:[...document.querySelectorAll('.ag-fan.is-expanded')].map(e=>e.dataset.group),focused:document.activeElement?.getAttribute('data-id')}))});await page.screenshot({path:'AmmoGraph/artifacts/spiderfy-failure-v22.png',fullPage:true}).catch(()=>{});throw e;}finally{await browser.close();}

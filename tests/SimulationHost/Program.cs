@@ -3,6 +3,7 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.Loader;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.StaticFiles;
 using AmmoGraph.Core;
 using SPTarkov.Server.Core.Models.Eft.Common.Tables;
 using SPTarkov.Server.Core.Models.Spt.Tables;
@@ -20,7 +21,10 @@ var json = new JsonUtil([new SptJsonConverterRegistrator()]);
 var templates = json.DeserializeFromFile<Dictionary<string, TemplateItem>>(Path.Combine(runtime, "SPT_Data/database/templates/items.json"))!;
 var globals = json.DeserializeFromFile<GlobalTable>(Path.Combine(runtime, "SPT_Data/database/globals.json"))!;
 using var uiLanguages = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(root, "AmmoGraph/Resources/ui.json")));
-var languages = uiLanguages.RootElement.GetProperty("ui").EnumerateObject().Select(p => p.Name).ToArray();
+using var serverLocales = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(runtime, "SPT_Data/configs/locale.json")));
+var languages = uiLanguages.RootElement.GetProperty("ui").EnumerateObject().Select(p => p.Name)
+    .Concat(serverLocales.RootElement.GetProperty("serverSupportedLocales").EnumerateArray().Select(p => p.GetString()!.ToLowerInvariant()))
+    .Distinct().ToArray();
 var locales = languages.ToDictionary(l => l, l =>
 {
     var path = Path.Combine(runtime, "SPT_Data/database/locales/global/" + SnapshotBuilder.GameLocale(l) + ".json");
@@ -63,11 +67,12 @@ app.MapGet("/test/shots-to-kill", () => Results.Json(new
     })
 }));
 app.MapGet("/favicon.ico", () => Results.NoContent());
+var contentTypes = new FileExtensionContentTypeProvider();
 app.MapGet("/ammo-graph/{file}", (string file) =>
 {
     if (Path.GetFileName(file) != file) return Results.NotFound();
     var path = Path.Combine(root, "AmmoGraph/wwwroot", file);
-    return File.Exists(path) ? Results.File(path, file.EndsWith(".js") ? "text/javascript" : "text/css") : Results.NotFound();
+    return File.Exists(path) && contentTypes.TryGetContentType(path, out var type) ? Results.File(path, type) : Results.NotFound();
 });
 app.MapRazorComponents<AmmoGraph.SimulationHost.App>().AddInteractiveServerRenderMode()
     .AddAdditionalAssemblies(typeof(AmmoGraph.Web.AmmoGraphPage).Assembly);

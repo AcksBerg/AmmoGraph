@@ -107,7 +107,10 @@ Check(AmmoSearch.Matches(".308/m80", "308/M80") && AmmoSearch.Matches("1270", "1
 Check(AmmoSearch.Matches(" ss/a/p ", "SSAP") && AmmoSearch.Matches("./", "any ammunition"), "Search remains case insensitive, trims query and accepts punctuation-only input");
 Check(new UiText("de")["NoCalibers"].StartsWith("Keine Kaliber ausgewählt.") && new UiText("en")["EmptySelection"].Contains("exclusions"), "Empty states distinguish caliber selection from ammunition filtering");
 Check(config.RootElement.GetProperty("serverSupportedLocales").EnumerateArray().All(code => new UiText(code.GetString()!)["NoCalibers"] != "NoCalibers" && new UiText(code.GetString()!)["EmptySelection"] != "EmptySelection"), "New empty-state messages are available in every supported SPT language");
-Check(config.RootElement.GetProperty("serverSupportedLocales").EnumerateArray().All(code => new UiText(code.GetString()!)["Attributes"] != "Attributes" && new UiText(code.GetString()!)["MoveUp"] != "MoveUp"), "Attribute configuration is translated for every supported SPT language");
+var contextualKeys = new[] { "AxisAttributes", "TooltipAttributes", "DetailAttributes", "DefaultAttributes", "DisplayElements", "ApplyFilterHint" };
+Check(config.RootElement.GetProperty("serverSupportedLocales").EnumerateArray().All(code => contextualKeys.All(key => new UiText(code.GetString()!)[key] != key)), "Contextual controls are translated for every supported SPT language");
+Check(new UiText("de")["AxisAttributes"] == "Achsenattribute" && new UiText("de")["DisplayElements"] == "Anzeigeelemente", "German axis and display labels");
+Check(new UiText("en")["AxisAttributes"] == "Axis Attributes" && new UiText("en")["DisplayElements"] == "Display Elements", "English axis and display labels");
 var wttNames = new Dictionary<string,string> { ["1036x77"] = ".408 Cheyenne", ["11x33R"] = ".44 Magnum", ["762x67B"] = ".300 Winchester", ["86x63"] = ".338 Norma Magnum" };
 foreach (var (key, expected) in wttNames)
 {

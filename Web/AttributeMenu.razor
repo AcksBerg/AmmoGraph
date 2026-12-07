@@ -1,0 +1,40 @@
+<details class="ag-attribute-menu ag-icon-menu" data-attributes="@Scope">
+    <summary aria-label="@Heading" title="@Heading" aria-controls="@PanelId" aria-haspopup="dialog">
+        <MenuIcon Kind="eye" /><span>@Label</span>
+    </summary>
+    <section class="ag-menu-panel ag-column-panel" id="@PanelId" role="dialog" aria-labelledby="@($"{PanelId}-title")">
+        <h2><span id="@($"{PanelId}-title")">@Heading</span> <span class="ag-count">@Selected.Count</span></h2>
+        <div class="ag-column-options">
+            @foreach (var metric in Metrics)
+            {
+                <label @key="metric.Key">
+                    <input type="checkbox" data-attribute="@metric.Key" checked="@Selected.Contains(metric.Key)" @onchange="e => Toggle(metric.Key, (bool)e.Value!)" />
+                    @metric.DisplayLabel
+                </label>
+            }
+        </div>
+        <button type="button" @onclick="() => OnChange.InvokeAsync(Defaults.ToList())">@Text["DefaultAttributes"]</button>
+    </section>
+</details>
+
+@code {
+    [Parameter, EditorRequired] public string Scope { get; set; } = "";
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    [Parameter, EditorRequired] public string Heading { get; set; } = "";
+    [Parameter, EditorRequired] public IReadOnlyList<string> Selected { get; set; } = [];
+    [Parameter, EditorRequired] public IReadOnlyList<AmmoMetric> Metrics { get; set; } = [];
+    [Parameter, EditorRequired] public IReadOnlyList<string> Defaults { get; set; } = [];
+    [Parameter, EditorRequired] public UiText Text { get; set; } = null!;
+    [Parameter] public EventCallback<List<string>> OnChange { get; set; }
+
+    private string PanelId => $"ag-{Scope}-attributes";
+
+    private Task Toggle(string key, bool enabled)
+    {
+        if (enabled == Selected.Contains(key)) return Task.CompletedTask;
+        var values = Selected.ToList();
+        if (enabled) values.Add(key);
+        else values.Remove(key);
+        return OnChange.InvokeAsync(values);
+    }
+}

@@ -1,6 +1,6 @@
 import { chromium } from 'playwright';
 import {openSettingsSection} from './settings-helper.mjs';
-import {setAttribute} from './transfer-helper.mjs';
+import {openAttributeMenu,setAttribute} from './attribute-menu-helper.mjs';
 import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -51,11 +51,6 @@ try {
     await page.locator('tbody .ag-ammo-name').first().click();
     const selected = await page.locator('[data-detail="Name"]').textContent();
     const originalCalibers = await page.locator('.ag-calibers input:checked').evaluateAll(nodes => nodes.map(n => n.closest('[data-caliber]').dataset.caliber));
-    const attributes = await openSettingsSection(page, 'attributes');
-    const tooltipPicker = attributes.locator('[data-attributes="tooltip"]');
-    if (!(await tooltipPicker.evaluate(e => e.open))) await tooltipPicker.locator('summary').click();
-    await setAttribute(tooltipPicker, 'ArmorDamage', true);
-    await page.keyboard.press('Escape');
     await page.locator('[data-view-toggle]').click();
     await page.locator('[data-simulator]').waitFor();
     assert.equal(await page.locator('.ag-axis-controls,.ag-details').count(), 0);
@@ -152,10 +147,20 @@ try {
     await ammoPicker.locator('summary').scrollIntoViewIfNeeded();
     await page.waitForTimeout(150); // Let scrolling settle before testing hover dismissal.
     await ammoPicker.locator('summary').hover();
+    await page.locator('.ag-tooltip[data-open="true"]').waitFor();
+    const tooltipPicker = await openAttributeMenu(page, 'tooltip');
+    await setAttribute(tooltipPicker, 'ArmorDamage', true);
     await page.locator('.ag-tooltip[data-open="true"] [data-tooltip-column="ArmorDamage"]').waitFor();
+    await page.keyboard.press('Escape');
     await ammoPicker.locator('summary').click();
     await ammoPicker.locator('[data-ammo-choice]').first().hover();
     await page.locator('.ag-tooltip[data-open="true"] [data-tooltip-column="ArmorDamage"]').waitFor();
+    await openAttributeMenu(page, 'tooltip');
+    await setAttribute(tooltipPicker, 'RicochetChance', true);
+    await page.locator('.ag-tooltip[data-open="true"] [data-tooltip-column="RicochetChance"]').waitFor();
+    assert.equal(await ammoPicker.evaluate(e => e.open), true);
+    await page.keyboard.press('Escape');
+    await page.locator('.ag-sim-heading').click();
     await page.locator('.ag-magazine-editor').screenshot({ path: path.join(root, 'artifacts/ammunition-dropdown.png') });
     await page.locator('.ag-sim-heading').click();
     await page.locator('.ag-magazine-preview summary').click();

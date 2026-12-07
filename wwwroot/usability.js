@@ -4,23 +4,6 @@ export function bindUsability() {
     const root = document.querySelector('.ag-app');
     if (!root) return;
     let drag;
-    function categories() {
-        for (const button of root.querySelectorAll('.ag-settings-categories [data-open-settings]')) {
-            const section = root.querySelector(`[data-settings-section="${button.dataset.openSettings}"]`);
-            button.setAttribute('aria-pressed', String(!!section?.open));
-        }
-    }
-    function open(event) {
-        const button = event.target.closest?.('[data-open-settings]');
-        if (!button) return;
-        const menu = root.querySelector('.ag-exclusions');
-        const section = root.querySelector(`[data-settings-section="${button.dataset.openSettings}"]`);
-        if (!menu || !section) return;
-        menu.open = true;
-        section.open = true;
-        section.querySelector('summary').focus();
-        categories();
-    }
     function setHeight(panel, value, commit) {
         const slider = panel.querySelector('[data-table-height]');
         const height = Math.max(160, Math.min(760, Math.round(value / 20) * 20));
@@ -58,17 +41,12 @@ export function bindUsability() {
         setHeight(panel, event.key === 'Home' ? 160 : event.key === 'End' ? 760 : value + (event.key === 'ArrowDown' ? 20 : -20), true);
         event.preventDefault();
     }
-    root.addEventListener('click', open);
-    root.addEventListener('toggle', categories, true);
     root.addEventListener('pointerdown', down);
     root.addEventListener('keydown', key);
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
     window.addEventListener('pointercancel', up);
-    categories();
     cleanup = () => {
-        root.removeEventListener('click', open);
-        root.removeEventListener('toggle', categories, true);
         root.removeEventListener('pointerdown', down);
         root.removeEventListener('keydown', key);
         window.removeEventListener('pointermove', move);

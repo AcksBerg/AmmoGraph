@@ -54,7 +54,7 @@ A checked caliber in the left sidebar is selected for display. **All** and **Non
 
 Caliber, ammunition, and exclusion searches ignore dots and `/` on both sides of the comparison. For example, `545`, `5.45`, and `5/4.5` can match the same caliber, while `1270` matches `12/70`. Matching is case-insensitive. Caliber search checks displayed labels only, including in exclusions: `762` does not match `.300 BLK` through its internal template identifier.
 
-**Apply filter**, below **All / None**, makes the caliber search results the new selection. It is enabled only when the search text is effective. All matching visible calibers are selected and other calibers are deselected; exclusions and pellet visibility still apply. A search with no results produces an empty selection. Search text and selection are saved in cookies.
+**Apply filter**, below **All / None**, makes the caliber search results the new selection. Hover over the button for an explanation. It is enabled only when the search text is effective. All matching visible calibers are selected and other calibers are deselected; exclusions and pellet visibility still apply. A search with no results produces an empty selection. Search text and selection are saved in cookies.
 
 The caliber list reserves fixed columns for checkboxes and symbols so labels align regardless of symbol shape. Circles, triangles, squares, diamonds, and stars each have filled and outline variants. The same SVG shapes appear in the filter list, chart, legend, details, and table.
 
@@ -76,7 +76,7 @@ The **20x1, 26x75, and 40x46** calibers are hidden by default. They remain fully
 
 ## View sections and scrolling
 
-Under **Graph view** in the gear menu, the left caliber/filter sidebar, table, and **Selected ammunition** details panel can each be hidden. The remaining sections use the available width. Axis selection and the chart legend remain accessible. Hiding a section does not itself change the caliber selection or a pinned comparison reference.
+Under **Display Elements** in the gear menu, the left caliber/filter sidebar, table, and **Selected ammunition** details panel can each be hidden. The remaining sections use the available width. Axis selection and the chart legend remain accessible. Hiding a section does not itself change the caliber selection or a pinned comparison reference.
 
 On desktop, the filter sidebar uses the available viewport height and remains visible while scrolling toward the table, together with its search and All/None controls. Only the caliber list scrolls internally. On narrow screens, the sidebar stays compact with a maximum height of 300 px.
 
@@ -102,21 +102,19 @@ The upper bound is exactly `Maximum + min(abs(Maximum) × 0.1, 10)`. The lower b
 
 Overlapping points are grouped. The hover tooltip shows one compact card per cartridge, with vertical attribute/value rows. By default it includes the symbol, caliber, name, damage, penetration, and bullet velocity. Units are attached to attribute names and numeric values are right-aligned.
 
-The tooltip also opens on keyboard focus, closes with Escape, and stays open when the pointer moves into the card. Long attribute lists scroll inside the tooltip and stay within the window. Hovering a grouped point fans its cartridges out around their common location, with dashed connectors back to the actual data point. Select one of these symbols directly, or choose a cartridge in the main table. **Show all names** also labels every fanned member; switching it off hides these labels again. Large stacks use multiple rings. Leaving the fan, pressing Escape, zooming, or panning collapses it. Tab focuses a group, Enter moves into its individual symbols, and Enter or Space selects a focused symbol.
+The tooltip also opens on keyboard focus and stays open when the pointer moves into the card. Press F2 on a focused chart point or simulator ammunition target to reach the tooltip’s **Attributes** button. Press Enter to open the menu, Tab to reach its checkboxes, and Space to toggle an attribute. Escape closes the menu first. Press Escape again to dismiss the tooltip. Hovering a grouped point fans its cartridges out around their common location, with dashed connectors back to the actual data point. Select one of these symbols directly, or choose a cartridge in the main table. **Show all names** also labels every fanned member; switching it off hides these labels again. Large stacks use multiple rings. Leaving the fan, pressing Escape, zooming, or panning collapses it. Tab focuses a group, Enter moves into its individual symbols, and Enter or Space selects a focused symbol.
 
 Symbol, caliber, and ammunition name form a fixed header in both the tooltip and details panel, outside the configurable metric selection. In the tooltip, the symbol always sits immediately beside the caliber. Saved attribute lists from older versions are reduced to metrics while preserving their order.
 
-In the details panel, **All values** remains below the visible metrics, including after expansion. This button is omitted when every metric is already enabled in the settings.
+In the details panel, **All values** remains below the visible metrics, including after expansion. This button is omitted when every metric is already enabled in the panel’s **Attributes** menu.
 
-## Attributes and order
+## Attribute menus
 
-The gear menu provides selections for the tooltip, selected ammunition, and one shared list for the X/Y axes. Available metrics are on the left and selected metrics on the right. Clicking marks an entry. The four central controls add or remove one entry or all entries.
+Open **Axis Attributes** beside the Y-axis selector to choose the metrics available in both axis dropdowns. Use **Attributes** in the selected-ammunition panel or in an open ammunition tooltip to choose the metrics for that surface. The checkbox menus apply and save changes immediately. Each menu can be configured independently, and the tooltip shares one menu across its cartridge cards.
 
-Drag and drop works between lists and for reordering the selected list. Up/down buttons remain available. With the keyboard, Enter moves a focused entry between lists; Alt+Up/Down changes its order.
+Both axis dropdowns use the same available metrics in the same order. Their active selections are independent. Removing an active metric selects the first remaining one. All three menus allow empty selections. With no axis metrics, the chart pauses and the **Axis Attributes** menu stays available.
 
-Symbol, caliber, and name remain fixed headers outside these options. Default metrics are damage, penetration, and velocity. Both axis dropdowns use the same available selection and order, but their active metrics are chosen independently. Removing an active metric selects the first remaining one. Empty lists are allowed; with no axis metrics, the chart pauses and shows a message.
-
-Each selection can be reset. Membership and order persist in cookies. Older separate X/Y lists are merged without losing configured metrics.
+Existing attributes keep their saved order. Enabling an attribute adds it at the end, and disabling it removes it. To move an attribute to the end, disable it and enable it again. **Default Attributes** restores damage, penetration and velocity in that order. The browser continues to restore saved selections and merge older separate X/Y lists.
 
 ## Chart navigation
 
@@ -146,7 +144,7 @@ Differences between percentages are absolute percentage points; bleeding deltas 
 
 ## Shots to Kill
 
-Open **Attributes and order** in settings and add **Shots to Kill · Armor Class N** to the axis list, tooltip or selected-ammunition metrics. Use the table column picker to add it to the table. Select an enabled metric in either axis dropdown, or click its table header to sort. Lower values are better. Eligible classes come from the loaded armor data; class 10 is excluded.
+Enable **Shots to Kill · Armor Class N** in **Axis Attributes** or in the **Attributes** menu for the tooltip or selected ammunition. Use the table column picker to add it to the table. Select an enabled metric in either axis dropdown, or click its table header to sort. Lower values are better. Eligible classes come from the loaded armor data; class 10 is excluded.
 
 A number is the upward-rounded average of successful trials, provided at least eight of ten deterministic trials kill an 85 HP chest target within 100 shots. `100+` means that success threshold was not met; it is not a measured kill count or a numeric graph coordinate. It remains visible in tables, tooltips and details, with no extra notice below the graph. `—` means no usable result. Comparisons involving a capped value show direction without an invented numeric difference.
 
@@ -201,7 +199,7 @@ Under **Caliber names** in the gear menu, select a loaded caliber and save a per
 
 The page provides no write function for `caliber-names.json` or `default-exclusions.json`, and no buttons to open or edit them. Server defaults are changed by editing these files outside the page and restarting the server. Personal browser names can override those defaults for that visitor's view. The editor lists only calibers actually loaded.
 
-The four settings sections, **Graph view**, **Attributes and order**, **Caliber names**, and **Hide calibers and ammunition**, are accordions. They start collapsed; opening a main section closes the previous one. Attribute selectors remain independently expandable within their section.
+Settings lists **Display Elements** first, followed by **Caliber names** and **Hide calibers and ammunition**. Opening one section closes the previous one.
 
 ## Project layout and styling
 
@@ -226,7 +224,7 @@ node AmmoGraph/tests/filter-pan.mjs
 node AmmoGraph/tests/search-symbols.mjs
 node AmmoGraph/tests/presentation.mjs
 node AmmoGraph/tests/caliber-map.mjs
-node AmmoGraph/tests/attribute-transfer.mjs
+node AmmoGraph/tests/attribute-menus.mjs
 node AmmoGraph/tests/default-exclusions.mjs
 node AmmoGraph/tests/caliber-editor.mjs
 ```
@@ -243,9 +241,9 @@ The filter/pan check covers suspending and reapplying the table filter, the reve
 
 The search/symbol check covers empty-message priority, shared search normalization, all ten SVG symbol variants, and alignment at different viewport widths.
 
-The presentation check covers tooltip tables with mouse and keyboard, overlapping points, independent attribute selections and ordering, reset and cookie migration, axis changes, internally scrolling details, and the sticky filter sidebar at different viewport widths.
+The presentation check covers tooltip cards with mouse and keyboard, overlapping points, internally scrolling details, and the sticky filter sidebar at different viewport widths.
 
-The attribute-transfer check covers individual/bulk actions, mouse drag between lists and reordering, up/down buttons, shared and empty axis lists, and preference restoration and migration.
+The attribute-menu check covers metric selection and reset, shared and empty axis lists, tooltip interaction, saved ordering, themes, and narrow and right-to-left layouts.
 
 `tests/StartupFixture` is **not part of the distributed mod**. Install it temporarily in a test installation for the integration check. It adds a caliber early and changes its damage from 111 to 777 after `PostLoad`. `node AmmoGraph/tests/browser.mjs --fixture` checks the final value on the prepared server. Remove the test mod afterward and restart the server. It changes only loaded tables in the test process, not database files.
 

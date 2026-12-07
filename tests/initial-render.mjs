@@ -1,8 +1,8 @@
 import {chromium} from 'playwright';
 import assert from 'node:assert/strict';
 import {writeFile} from 'node:fs/promises';
-const browser=await chromium.launch({executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true}),passed=[];
-const url='https://localhost:6969/AmmoGraph';
+const browser=await chromium.launch({executablePath:process.env.CHROME_PATH||'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true}),passed=[];
+const url=process.env.AMMOGRAPH_URL||'https://localhost:6969/AmmoGraph';
 try{
     const cold=await browser.newContext({ignoreHTTPSErrors:true,javaScriptEnabled:false,viewport:{width:1600,height:1100}}),p=await cold.newPage();
     const cssRequests=[];p.on('request',r=>{if(r.url().includes('/ammo-graph/graph.css'))cssRequests.push(r.url());});
@@ -19,13 +19,13 @@ try{
     assert.ok((await page.locator('#ag-exclusion-title').innerText()).startsWith('Kaliber und Munition ausblenden'));
     assert.ok(await page.locator('#ag-exclusion-title').evaluate(e=>e.parentElement.matches('[data-settings-section="exclusions"]')&&e.nextElementSibling.matches('.ag-exclusion-toolbar')));
     assert.equal(await page.locator('[data-settings-section="view"]').evaluate(e=>getComputedStyle(e).borderBottomWidth),'1px');
-    assert.equal(await page.locator('.ag-attribute-settings').evaluate(e=>getComputedStyle(e).borderTopWidth),'0px');
-    passed.push('Settings title is at the top, exclusion heading and count are beside their section, with a single View separator');
+    assert.deepEqual(await page.locator('.ag-exclusion-panel > details').evaluateAll(es=>es.map(e=>e.dataset.settingsSection)),['view','caliber-names','exclusions']);
+    passed.push('Settings title is at the top, exclusion heading and count are beside their section, and all three Display Elements, Caliber Names and exclusion sections are present');
     await page.keyboard.press('Escape');
-    for(const [id,name] of [['Caliber93x64','9.3x64'],['Caliber792x57','7.92x57']])assert.equal(await page.locator(`.ag-caliber[data-caliber="${id}"]>span`).innerText(),name);
-    const search=page.locator('.ag-sidebar>.ag-input');await search.fill('9.3×64');
+    for(const [id,name] of [['Caliber545x39','5.45x39'],['Caliber556x45NATO','5.56x45']])assert.equal(await page.locator(`.ag-caliber[data-caliber="${id}"]>span`).innerText(),name);
+    const search=page.locator('.ag-sidebar>.ag-input');await search.fill('5.45×39');
     await page.waitForFunction(()=>document.querySelectorAll('.ag-caliber').length===1);
-    assert.equal(await page.locator('.ag-caliber>span').innerText(),'9.3x64');
-    passed.push('Existing multiplication-sign map keys load correctly and searches accept both x and ×');
+    assert.equal(await page.locator('.ag-caliber>span').innerText(),'5.45x39');
+    passed.push('Canonical caliber names are displayed and searches accept both x and ×');
     assert.deepEqual(errors,[]);await writeFile('AmmoGraph/artifacts/initial-render-results-v15.json',JSON.stringify({passed,errors},null,2));for(const name of passed)console.log('PASS',name);
 }finally{await browser.close();}

@@ -3,7 +3,7 @@ import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { openSettingsSection } from './settings-helper.mjs';
+import { openAttributeMenu } from './attribute-menu-helper.mjs';
 
 const output = fileURLToPath(new URL('../docs/images/', import.meta.url));
 await mkdir(output, { recursive: true });
@@ -74,9 +74,7 @@ try {
     assert.ok((await page.locator(`td[data-column="${key}"] .ag-table-value`).allTextContents()).some(t => t.trim() === '100+'));
     await capture('shots-to-kill-table', page.locator('.ag-table-panel'));
     await page.evaluate(() => scrollTo(0, 0));
-    await openSettingsSection(page, 'attributes');
-    await page.locator('[data-attributes="axes"] > summary').click();
-    await page.locator('[data-attributes="axes"] [data-side="available"]').evaluate(e => e.scrollTop = e.scrollHeight);
-    await capture('shots-to-kill-attributes', page.locator('.ag-exclusions .ag-menu-panel'));
+    const axes = await openAttributeMenu(page, 'axes');
+    await capture('shots-to-kill-attributes', axes.locator('.ag-menu-panel'));
     await context.close();
 } finally { await browser.close(); }

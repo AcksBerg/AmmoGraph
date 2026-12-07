@@ -4,11 +4,11 @@ import {readFile,writeFile} from 'node:fs/promises';
 import {openSettingsSection} from './settings-helper.mjs';
 const mapFile='SPT_Runtime/user/mods/AmmoGraph/config/caliber-names.json',exclusionFile='SPT_Runtime/user/mods/AmmoGraph/config/default-exclusions.json';
 const mapBefore=await readFile(mapFile,'utf8'),exclusionsBefore=await readFile(exclusionFile,'utf8');
-const browser=await chromium.launch({executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true});
+const browser=await chromium.launch({executablePath:process.env.CHROME_PATH||'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true});
 const context=await browser.newContext({ignoreHTTPSErrors:true,viewport:{width:1600,height:1100}}),page=await context.newPage(),errors=[],passed=[];
 const otherContext=await browser.newContext({ignoreHTTPSErrors:true}),other=await otherContext.newPage();
 for(const p of [page,other]){p.on('pageerror',e=>errors.push(e.message));p.on('console',m=>{if(m.type()==='error')errors.push(m.text());});}
-const url='https://localhost:6969/AmmoGraph',target='Caliber545x39',second='Caliber11x33R',alias='Private Alias 545';
+const url=process.env.AMMOGRAPH_URL||'https://localhost:6969/AmmoGraph',target='Caliber545x39',alias='Private Alias 545';
 async function until(fn){for(let i=0;i<120;i++){if(await fn())return;await page.waitForTimeout(100);}throw Error('UI timeout');}
 async function check(name,fn){await fn();passed.push(name);console.log('PASS',name);}
 const ready=p=>p.locator('.ag-app[data-ready="true"]').waitFor();
@@ -19,11 +19,13 @@ async function select(id){await page.locator('#ag-name-caliber').selectOption(id
 async function save(id,name){await editor();await select(id);await page.locator('#ag-name-value').fill(name);await page.locator('.ag-save-caliber-name').click();await until(async()=>await label(page,id)===name);}
 try{
     await page.goto(url,{waitUntil:'networkidle'});await ready(page);await other.goto(url,{waitUntil:'networkidle'});await ready(other);
+    const hasConfiguredSecond=await page.locator('.ag-caliber[data-caliber="Caliber11x33R"]').count()>0;
+    const second=hasConfiguredSecond?'Caliber11x33R':'Caliber556x45NATO';
     const baseline=await label(page,target),secondBaseline=await label(page,second);
-    await check('Settings use four accordions and the editor has only personal actions',async()=>{
-        assert.equal(await page.locator('[data-settings-section]').count(),4);assert.equal(await page.locator('[data-settings-section][open]').count(),0);
+    await check('Settings use three accordions and the editor has only personal actions',async()=>{
+        assert.equal(await page.locator('[data-settings-section]').count(),3);assert.equal(await page.locator('[data-settings-section][open]').count(),0);
         await openSettingsSection(page,'view');await editor();assert.equal(await page.locator('[data-settings-section][open]').count(),1);
-        assert.ok((await page.locator('.ag-settings-hint').innerText()).includes('nur für diesen Browser'));
+        assert.ok((await page.locator('.ag-caliber-names .ag-settings-hint').innerText()).includes('nur für diesen Browser'));
         assert.equal(await page.locator('.ag-delete-caliber-name').count(),1);assert.equal(await page.locator('.ag-reset-caliber-names').count(),1);
         await select(target);await page.locator('#ag-name-value').fill('   ');await until(async()=>await page.locator('.ag-save-caliber-name').isDisabled());
     });
@@ -38,11 +40,13 @@ try{
         await until(async()=>await page.locator('.ag-comparison-table tbody tr').count()>0);await page.locator('.ag-ammo-name').first().click();await until(async()=>await page.locator('[data-detail="Caliber"]').innerText()===alias);
         await page.locator('.ag-sidebar>.ag-input').fill('');
     });
-    await check('Delete name suppresses only the selected configured translation in this browser',async()=>{
-        await editor();await select(second);await page.locator('.ag-delete-caliber-name').click();await until(async()=>(await settings()).caliberNames?.['11x33R']===null);
-        await until(async()=>await label(page,second)!==secondBaseline);assert.equal(await label(page,target),alias);assert.equal(await label(other,second),secondBaseline);
+    await check('Delete name suppresses only the selected translation in this browser',async()=>{
+        if(!hasConfiguredSecond)await save(second,'Private Alias 556');
+        const beforeDelete=await label(page,second);
+        await editor();await select(second);await page.locator('.ag-delete-caliber-name').click();await until(async()=>(await settings()).caliberNames?.[second.slice('Caliber'.length)]===null);
+        await until(async()=>await label(page,second)!==beforeDelete);assert.equal(await label(page,target),alias);assert.equal(await label(other,second),secondBaseline);
         assert.equal(await page.locator(`[data-edit-caliber="${second}"]`).count(),0);
-        await page.reload({waitUntil:'networkidle'});await ready(page);assert.notEqual(await label(page,second),secondBaseline);assert.equal(await label(page,target),alias);
+        await page.reload({waitUntil:'networkidle'});await ready(page);assert.notEqual(await label(page,second),beforeDelete);assert.equal(await label(page,target),alias);
     });
     await check('Reset defaults restores all configured names and removes personal overrides and deletions',async()=>{
         await editor();await page.locator('.ag-reset-caliber-names').click();await until(async()=>Object.keys((await settings()).caliberNames??{}).length===0);

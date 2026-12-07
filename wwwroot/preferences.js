@@ -1,4 +1,4 @@
-import { bindUsability, unbindUsability } from './usability.js?v=26.1';
+import { bindUsability, unbindUsability } from './usability.js?v=26.2';
 const key = 'spt-ammo-graph.v2';
 const saveOwner = Symbol('ammo-graph-preferences');
 const legacyKey = 'spt-ammo-graph.preferences.v1';
@@ -110,9 +110,21 @@ export function bindMenus() {
     const root = document.querySelector('.ag-app');
     if (!root) return;
     function closeOutside(event) {
+        const tooltipTarget = event.target.closest?.('.ag-tooltip')
+            ? root.querySelector('[aria-details="ag-tooltip"]') : null;
         for (const menu of root.querySelectorAll('details.ag-icon-menu[open], .ag-armor-filters details[open], details.ag-ammo-picker[open]')) {
+            if (menu.matches('.ag-ammo-picker') && menu.contains(tooltipTarget)) continue;
             if (!menu.contains(event.target)) menu.open = false;
         }
+    }
+    function escapeAttributes(event) {
+        if (event.key !== 'Escape') return;
+        const menu = root.querySelector('.ag-attribute-menu[open]');
+        if (!menu) return;
+        menu.open = false;
+        menu.querySelector('summary').focus({ preventScroll: true });
+        event.preventDefault();
+        event.stopPropagation();
     }
     function escape(event) {
         if (event.key !== 'Escape') return;
@@ -121,15 +133,69 @@ export function bindMenus() {
             menu.querySelector('summary')?.focus();
         }
     }
-    function positionMenu(event) {
-        const menus = event?.type === 'toggle' ? [event.target] : root.querySelectorAll('details.ag-icon-menu[open], .ag-armor-filters details[open], details.ag-ammo-picker[open]');
-        for (const menu of menus) {
-            if (!menu.matches('details.ag-icon-menu') || !menu.open) continue;
-            menu.classList.remove('ag-menu-above');
-            const panel = menu.querySelector('.ag-menu-panel');
-            const anchor = menu.querySelector('summary').getBoundingClientRect();
-            if (innerWidth > 600 && panel.getBoundingClientRect().bottom > innerHeight - 12 && anchor.top > innerHeight - anchor.bottom) menu.classList.add('ag-menu-above');
+    function positionMenu(menu) {
+        const panel = menu.querySelector('.ag-menu-panel');
+        const anchor = menu.querySelector('summary').getBoundingClientRect();
+        if (menu.matches('.ag-attribute-menu')) {
+            if (!anchor.width || !anchor.height) return;
+            positionAttributeMenu(menu, panel, anchor);
+            return;
         }
+        menu.classList.remove('ag-menu-above');
+        if (innerWidth > 600 && panel.getBoundingClientRect().bottom > innerHeight - 12 && anchor.top > innerHeight - anchor.bottom) menu.classList.add('ag-menu-above');
+    }
+    function positionAttributeMenu(menu, panel, anchor) {
+        const gap = 8, edge = 12;
+        const { clientWidth: width, clientHeight: height } = document.documentElement;
+        const tooltip = menu.closest('.ag-tooltip');
+        const card = tooltip?.getBoundingClientRect();
+        const leftRoom = card ? card.left - edge - gap : 0;
+        const rightRoom = card ? width - card.right - edge - gap : 0;
+        const sideRoom = Math.max(leftRoom, rightRoom);
+        const beside = sideRoom >= 420;
+        panel.style.setProperty('--ag-menu-width', beside ? `${sideRoom}px` : '');
+        const panelWidth = panel.offsetWidth;
+        const panelHeight = panel.scrollHeight + panel.offsetHeight - panel.clientHeight;
+        let left, y, room, aboveAnchor = false;
+        if (beside) {
+            left = leftRoom > rightRoom ? card.left - panelWidth - gap : card.right + gap;
+            y = Math.max(edge, Math.min(anchor.top, height - edge - Math.min(panelHeight, height * .75, 720)));
+            room = height - y - edge;
+        } else {
+            const inlineEnd = getComputedStyle(menu).direction === 'rtl' ? anchor.left : anchor.right - panelWidth;
+            left = Math.max(edge, Math.min(inlineEnd, width - panelWidth - edge));
+            const anchorTop = Math.max(edge, Math.min((card ?? anchor).top, height - edge));
+            const anchorBottom = Math.max(edge, Math.min((card ?? anchor).bottom, height - edge));
+            const below = height - anchorBottom - edge - gap;
+            const above = anchorTop - edge - gap;
+            aboveAnchor = panelHeight > below && above > below;
+            y = aboveAnchor ? height - anchorTop + gap : anchorBottom + gap;
+            room = aboveAnchor ? above : below;
+        }
+        // Leave the ammunition values visible while the menu is in use, even
+        // when a change adds rows to a card with the menu beneath it.
+        tooltip?.style.setProperty('--ag-tooltip-menu-room', !beside && !aboveAnchor ? `${card.height}px` : '');
+        panel.style.setProperty('--ag-menu-left', `${left}px`);
+        panel.style.setProperty('--ag-menu-y', `${y}px`);
+        panel.style.setProperty('--ag-menu-room', `${Math.max(0, room)}px`);
+        menu.classList.toggle('ag-menu-above', aboveAnchor);
+    }
+    function repositionAttributes(event) {
+        if (event.target.closest?.('.ag-tooltip, .ag-attribute-menu .ag-menu-panel')) return;
+        for (const menu of root.querySelectorAll('.ag-attribute-menu[open]')) positionMenu(menu);
+    }
+    function resizeMenus() {
+        for (const menu of root.querySelectorAll('.ag-icon-menu[open]')) positionMenu(menu);
+    }
+    function toggleMenu(event) {
+        const menu = event.target;
+        if (!menu.matches('details.ag-icon-menu[open]')) return;
+        if (menu.matches('.ag-attribute-menu')) {
+            for (const other of root.querySelectorAll('details.ag-icon-menu[open]')) {
+                if (other !== menu) other.open = false;
+            }
+        }
+        positionMenu(menu);
     }
     function chooseAmmo(event) { if (event.target.closest?.('[data-ammo-choice]')) { const picker = event.target.closest('details.ag-ammo-picker'); if (picker) picker.open = false; } }
     function ammoKeys(event) {
@@ -155,13 +221,29 @@ export function bindMenus() {
     document.addEventListener('keydown', ammoKeys);
     document.addEventListener('click', chooseAmmo);
     document.addEventListener('pointerdown', closeOutside);
+    document.addEventListener('keydown', escapeAttributes, true);
     document.addEventListener('keydown', escape);
-    root.addEventListener('toggle', positionMenu, true);
-    window.addEventListener('resize', positionMenu);
-    menuCleanup = () => { flushSave(); clearTimeout(statusTimer); document.removeEventListener('click', retrySave); window.removeEventListener('pagehide', flushSave); window.removeEventListener('ag-preferences-saved', externalSave); document.removeEventListener('keydown', ammoKeys); document.removeEventListener('click', chooseAmmo); document.removeEventListener('pointerdown', closeOutside); document.removeEventListener('keydown', escape); root.removeEventListener('toggle', positionMenu, true); window.removeEventListener('resize', positionMenu); };
+    root.addEventListener('toggle', toggleMenu, true);
+    window.addEventListener('scroll', repositionAttributes, true);
+    window.addEventListener('resize', resizeMenus);
+    menuCleanup = () => {
+        flushSave();
+        clearTimeout(statusTimer);
+        document.removeEventListener('click', retrySave);
+        window.removeEventListener('pagehide', flushSave);
+        window.removeEventListener('ag-preferences-saved', externalSave);
+        document.removeEventListener('keydown', ammoKeys);
+        document.removeEventListener('click', chooseAmmo);
+        document.removeEventListener('pointerdown', closeOutside);
+        document.removeEventListener('keydown', escapeAttributes, true);
+        document.removeEventListener('keydown', escape);
+        root.removeEventListener('toggle', toggleMenu, true);
+        window.removeEventListener('scroll', repositionAttributes, true);
+        window.removeEventListener('resize', resizeMenus);
+    };
 }
 export function unbindMenus() { unbindUsability(); menuCleanup?.(); menuCleanup = undefined; }
 export { syncChart, destroyChart } from './navigation.js?v=26.1';
-export { bindPresentation, syncPresentation, unbindPresentation, oppositeTheme } from './presentation.js?v=23.3';
-export { syncFans, destroyFans } from './spiderfy.js?v=22.1';
+export { bindPresentation, syncPresentation, unbindPresentation, oppositeTheme } from './presentation.js?v=26.2';
+export { syncFans, destroyFans } from './spiderfy.js?v=26.2';
 
