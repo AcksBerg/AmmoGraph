@@ -11,14 +11,15 @@ namespace AmmoGraph.Client
     internal enum DiagnosticWork
     {
         ApplicationTick, CharacterTick, GraphTick, EditorTick, ProtectionRebuild, VirtualRows, RootSlice, RootStep,
-        CatalogFilter, DescribeCandidate, RootSort, ItemFactory, Compatibility, DetachedEquipment, Characteristics, IconLookup,
+        CatalogFilter, DescribeCandidate, RootSort, ItemFactory, Compatibility, DetachedEquipment, Characteristics, IconLookup, ProtectionArtwork, ProtectionCards,
         Count
     }
 
     internal enum IconObservation
     {
         Hit, CacheMiss, CreatorUnavailable, TemplateUnavailable, RejectedTemplate, HashFailure,
-        RaidIcon, SpriteUnavailable, ConfiguredHashDiffers, ConfiguredHashMatches, ConfiguredProbeUnavailable, Count
+        RaidIcon, SpriteUnavailable, ConfiguredHashDiffers, ConfiguredHashMatches, ConfiguredProbeUnavailable,
+        DiskHit, DiskMemoryHit, DiskMiss, DiskFailure, Cancelled, Eviction, CapacityLimited, Count
     }
 
     internal sealed class RuntimeDiagnostics : IDisposable
@@ -251,7 +252,8 @@ namespace AmmoGraph.Client
             }
             if (iconCounts != null)
             {
-                report.Append(" addon_icon_pending=0");
+                report.Append($" addon_icon_pending={GraphItemArt.Pending} addon_icon_reads={GraphItemArt.OutstandingReads}" +
+                    $" addon_icon_owned_sprites={GraphItemArt.OwnedSprites} addon_icon_owned_textures={GraphItemArt.OwnedSprites}");
                 for (int i = 0; i < iconCounts.Length; i++)
                     report.Append(FormattableString.Invariant($" icon_{(IconObservation)i}={iconCounts[i]}"));
                 Array.Clear(iconCounts, 0, iconCounts.Length);

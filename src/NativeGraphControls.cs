@@ -118,12 +118,12 @@ namespace AmmoGraph.Client
             return input;
         }
 
-        internal static void AddVerticalScrollbar(ScrollRect view)
+        internal static void AddVerticalScrollbar(ScrollRect view, bool conditionalGutter = false)
         {
             if (view.verticalScrollbar != null) return;
             var track = Rect("Vertical scrollbar", view.transform);
             Anchor(track, 1, 0, 1, 1, -12, 0, 0, 0);
-            Anchor(view.viewport, 0, 0, 1, 1, 0, 0, -15, 0);
+            if (!conditionalGutter) Anchor(view.viewport, 0, 0, 1, 1, 0, 0, -15, 0);
             Paint(track, Field, true);
             var area = Rect("Track", track);
             Anchor(area, 0, 0, 1, 1, 2, 2, -2, -2);
@@ -134,7 +134,9 @@ namespace AmmoGraph.Client
             scrollbar.targetGraphic = Paint(thumb, Muted, true);
             scrollbar.direction = Scrollbar.Direction.BottomToTop;
             view.verticalScrollbar = scrollbar;
-            view.verticalScrollbarVisibility = ScrollRect.ScrollbarVisibility.AutoHide;
+            view.verticalScrollbarSpacing = conditionalGutter ? 3 : 0;
+            view.verticalScrollbarVisibility = conditionalGutter ? ScrollRect.ScrollbarVisibility.AutoHideAndExpandViewport :
+                ScrollRect.ScrollbarVisibility.AutoHide;
         }
 
         internal static ScrollRect Scroll(Transform parent, string name, bool horizontal, bool vertical)

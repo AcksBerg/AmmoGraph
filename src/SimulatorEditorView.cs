@@ -188,6 +188,7 @@ namespace AmmoGraph.Client
                 dirty = true;
             }
             ConstrainInspections();
+            art.Tick();
             if (!dirty) return;
             dirty = false;
             using (RuntimeDiagnostics.Measure(DiagnosticWork.ProtectionRebuild)) Render();
@@ -430,7 +431,7 @@ namespace AmmoGraph.Client
             var image = GraphUi.Paint(sprite, Color.white);
             image.preserveAspect = true;
             image.enabled = false;
-            frame.gameObject.AddComponent<EditorThumbnail>().Bind(art.Find(template, true), image);
+            frame.gameObject.AddComponent<EditorThumbnail>().Bind(art, image, template, true);
         }
 
         void ShowTip(string value)

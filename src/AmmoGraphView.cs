@@ -28,6 +28,7 @@ namespace AmmoGraph.Client
         readonly NativeScatterPlot plot;
         readonly NativeAmmoTable table;
         readonly Image itemImage;
+        readonly EditorThumbnail detailImage;
         readonly GraphItemArt art = new GraphItemArt();
         readonly List<CaliberRow> caliberRows = new List<CaliberRow>();
         readonly Action<string> announce;
@@ -138,6 +139,7 @@ namespace AmmoGraph.Client
             itemImage = GraphUi.Paint(artRect, Color.white);
             itemImage.preserveAspect = true;
             itemImage.enabled = false;
+            detailImage = artRect.gameObject.AddComponent<EditorThumbnail>();
             var artLabel = Ui.Label(artFrame, "•", 27, TextAlignmentOptions.Center);
             artLabel.color = GraphUi.Accent;
             artRect.SetAsLastSibling();
@@ -234,7 +236,7 @@ namespace AmmoGraph.Client
             finally
             {
                 try { editor?.Hide(); }
-                finally { root.gameObject.SetActive(false); }
+                finally { root.gameObject.SetActive(false); art.Clear(); }
             }
         }
 
@@ -264,6 +266,8 @@ namespace AmmoGraph.Client
                     entries = Array.Empty<ReferenceAmmo>();
                     table.Clear();
                     plot.Clear();
+                    detailImage.Bind(art, itemImage, null);
+                    currentIconId = null;
                     art.Clear();
                     if (settings == null) CloseModal();
                 }
@@ -316,6 +320,7 @@ namespace AmmoGraph.Client
                 requestedScroll = null;
             }
             table.Render();
+            art.Tick();
             RefreshSaveStatus();
         }
 
@@ -633,8 +638,7 @@ namespace AmmoGraph.Client
             if (ammo?.TemplateId != currentIconId)
             {
                 currentIconId = ammo?.TemplateId;
-                itemImage.sprite = currentIconId == null ? null : art.Find(currentIconId);
-                itemImage.enabled = itemImage.sprite != null;
+                detailImage.Bind(art, itemImage, currentIconId);
                 localObservation = ammo == null ? null : LocalTemplateData.Observe(catalog.Reference, ammo.TemplateId);
                 if (ammo != null) localChecks++;
             }

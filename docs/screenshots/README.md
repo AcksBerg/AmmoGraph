@@ -24,3 +24,17 @@ These images were captured from the running Unity client in the disposable SPT 4
 | [Reference unavailable](phase3-reference-unavailable.png) | Readiness message from the real older server without the v1 interface. |
 | [2560×1440 Wine desktop](phase3-qhd.png) | The actual 2554×1408 game window after opening AmmoGraph. |
 | [Production 0.3.0 archive](phase3-packaged.png) | The exact packaged DLL running in the actual 1914×1048 game window, with the original Character tabs. |
+
+## 4.3 completion (0.4.4)
+
+These 1274 × 688 Unity captures use the production candidate in disposable SPT. A diamond indicates an unavailable thumbnail.
+
+| Capture | Visible evidence |
+| --- | --- |
+| [Protection overview](phase-4-3/phase44-protection.png) | Common slot styling and the TC-2002 and ECLiPSE in their verified slots |
+| [Empty Tactical Rig](phase-4-3/phase44-empty-rig.png) | Tactical Rig silhouette with the shared card styling |
+| [TC-2002 Inspect](phase-4-3/phase44-helmet.png) | Native characteristics, empty attachment graphics, and locked TOP and NAPE |
+| [German TC-2002 Inspect](phase-4-3/phase44-helmet-de.png) | SCHEITEL and NACKEN from the EFT locale |
+| [ECLiPSE Inspect](phase-4-3/phase44-carrier.png) | Armor Points, weight, expanded Armor Areas and the installed plate slots |
+| [List plate picker](phase-4-3/phase44-plate-picker.png) | Cult Termite effective class and pristine condition |
+| [Tile plate picker](phase-4-3/phase44-plate-tiles.png) | Native class 6 badge and pristine condition |

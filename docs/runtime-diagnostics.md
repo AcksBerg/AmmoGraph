@@ -1,8 +1,8 @@
-# AmmoGraph.Client 0.4.3-D1 runtime diagnostics
+# AmmoGraph.Client runtime diagnostics
 
-Exit EFT before replacing `BepInEx/plugins/AmmoGraph.Client/AmmoGraph.Client.dll` with the DLL from the diagnostic archive. Keep a copy of the original DLL outside the plugins directory. The diagnostic uses the existing plugin GUID and workspace. It has no development fixtures and requires no launch arguments.
+The 0.4.4 production archive supports diagnostics through the existing BepInEx plugin configuration. Exit EFT before replacing the DLL. Keep any earlier DLL outside the plugins directory. The same workspace and plugin GUID are used. Diagnostic modes require no launcher arguments.
 
-Open AmmoGraph.Client in BepInEx Configuration Manager, or edit `BepInEx/config/com.acksberg.ammograph.client.cfg` with EFT closed. All diagnostic settings apply on the next full game restart. The diagnostic package defaults all four logging switches to true, and the production build defaults them to false. Existing saved values take precedence. The legacy `-ammograph-lifecycle` flag still enables lifecycle logging.
+Open AmmoGraph.Client in BepInEx Configuration Manager, or edit `BepInEx/config/com.acksberg.ammograph.client.cfg` with EFT closed. All diagnostic settings apply on the next full game restart. The production build defaults to Full with all four logging switches off. The opt-in diagnostic build defaults those switches to true. Existing saved values take precedence. The legacy `-ammograph-lifecycle` flag still enables lifecycle logging.
 
 ```ini
 [Diagnostics]
@@ -14,7 +14,7 @@ EnableIconDiagnostics = false
 DiagnosticStartupMode = BootstrapOnly
 ```
 
-## Initial shutdown comparison
+## Historical D1 shutdown comparison
 
 Leave the server, profile, graphics, menu flow and other installed plugins fixed. In each row, reach the main menu without opening Character or AmmoGraph, choose normal Exit, then record whether the EFT process disappears and whether Unity prints final Memory Statistics. Start a fresh EFT process for every row. Use lifecycle logging alone for the initial diagnostic rows. Repeat any divergent result.
 
@@ -42,6 +42,8 @@ Select Full. Turn on performance, resource and icon logging. Keep the sample int
 4. Back to Gear, then Main Menu with the addon closed. Leave it idle for several minutes.
 5. Repeat with warm caches, then repeat in Full with logging off using the external sampler for comparable process metrics.
 
-Use steady samples with `mixed_states=False`. Each work category reports count/total ms/max ms, and nested entries are inclusive. CPU percent is relative to one logical CPU. Check `frames_seen` against `frames_sampled` for ring-buffer wrap. Unity main-thread and GPU values are single frame timing snapshots when supported. A missing counter reports `unavailable`. Resource counts cover addon-owned hierarchy and coverage-preview leases. Icon outcomes are interval counts. Configured hash comparisons occur only for an already assembled detached Inspect item with a previously observed pristine hash.
+Use steady samples with `mixed_states=False`. Each work category reports count/total ms/max ms, and nested entries are inclusive. CPU percent is relative to one logical CPU. Check `frames_seen` against `frames_sampled` for ring-buffer wrap. Unity main-thread and GPU values are single frame timing snapshots when supported. A missing counter reports `unavailable`. Resource counts cover addon-owned hierarchy and coverage-preview leases. Icon outcomes are interval counts. Configured hash comparisons use the same detached tree as the configured cache lookup and are sampled only when icon logging is enabled.
+
+`icon_Hit` is a completed EFT memory sprite. `icon_DiskHit` records a successful first decode of a verified native cache PNG, and `icon_DiskMemoryHit` records reuse of an already decoded addon copy. `icon_DiskMiss`, `icon_DiskFailure`, `icon_Cancelled`, `icon_Eviction` and `icon_CapacityLimited` report acquisition outcomes. `addon_icon_pending` counts waiting disk entries and `addon_icon_reads` counts background I/O still in flight. The owned sprite and texture counters exclude borrowed native resources and count Unity destruction requests at release. A cancelled disk read can finish after the view closes. No new Unity art is published from that read. `ProtectionArtwork` and `ProtectionCards` identify costs within the inclusive `ProtectionRebuild` sample.
 
 For a Linux-side cross-check, run `python3 tools/sample-eft-linux.py <linux-pid>` from the client source checkout. Add `--gpu-counter /sys/class/drm/cardN/device/gpu_busy_percent` only if that device exposes a readable counter for the GPU in use. The counter measures the entire GPU. Compare identical test conditions and align the UTC columns with the journal header. Use the same sampler for the DLL-absent control and Full with logging off.

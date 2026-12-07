@@ -11,5 +11,5 @@ output=${2:?Pass the output path for the disposable probe DLL}
 mcs -nostdlib -langversion:7.2 -warnaserror -target:library -out:"$output" \
     -r:"$managed/mscorlib.dll" -r:"$managed/System.dll" -r:"$managed/System.Core.dll" -r:"$managed/netstandard.dll" \
     -r:"$spt_root/BepInEx/core/BepInEx.dll" -r:"$managed/Assembly-CSharp.dll" \
-    -r:"$managed/Sirenix.Serialization.dll" -r:"$managed/UnityEngine.dll" -r:"$managed/UnityEngine.CoreModule.dll" \
-    -r:"$managed/UnityEngine.UI.dll" -r:"$managed/UnityEngine.UIModule.dll" -r:"$managed/UnityEngine.ScreenCaptureModule.dll" "$project/tests/PackageProbe/PackagedCharacterProbe.cs"
+    -r:"$managed/Sirenix.Serialization.dll" -r:"$managed/ItemComponent.Types.dll" -r:"$managed/UnityEngine.dll" -r:"$managed/UnityEngine.CoreModule.dll" \
+    -r:"$managed/UnityEngine.UI.dll" -r:"$managed/UnityEngine.UIModule.dll" -r:"$managed/UnityEngine.ScreenCaptureModule.dll" -r:"$managed/Unity.TextMeshPro.dll" "$project/tests/PackageProbe/PackagedCharacterProbe.cs"

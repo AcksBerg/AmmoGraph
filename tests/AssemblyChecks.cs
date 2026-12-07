@@ -116,13 +116,19 @@ internal static class AssemblyChecks
         var preset = addon.GetType("AmmoGraph.Client.NativeMagazinePresetImport");
         var protection = addon.GetType("AmmoGraph.Client.ProtectionCharacteristics");
         var protectionInput = addon.GetType("AmmoGraph.Client.ProtectionCardInput");
-        Calls(art.Methods.Single(method => method.Name == "Find"), "FindCached");
-        Calls(art.Methods.Single(method => method.Name == "FindCached"), "TryGetCachedIcon");
-        Calls(art.Methods.Single(method => method.Name == "ReadHash"), "CreateDetached", "GetItemHash");
+        Calls(art.Methods.Single(method => method.Name == "Attach"), "TryGetCachedIcon", "TryGetIconPath");
+        Calls(art.Methods.Single(method => method.Name == "ReadHash"), "GetItemHash");
+        Calls(art.Methods.Single(method => method.Name == "ReadPng"), "Read", "ThrowIfCancellationRequested");
+        Calls(art.Methods.Single(method => method.Name == "Publish"), "LoadImage", "CreateSprite", "Show");
+        Calls(art.Methods.Single(method => method.Name == "Clear"), "Release");
         Require(!Methods(art).SelectMany(References).Any(call => call.Name == "LoadItemIcon" ||
-            call.Name == "GetItemIcon" || call.Name == "LoadFromUserCacheAsync" || call.Name == "FillIconWithNewSpriteAsync" ||
-            call.Name == "SaveIconAsync" || call.Name == "ClearMemoryCache" || call.Name == "Destroy"),
-            "Virtual item artwork borrows completed memory-cache sprites without spawning native work");
+            call.Name == "GetItemIcon" || call.Name == "GetItemSpriteAsync" || call.Name == "LoadFromUserCacheAsync" ||
+            call.Name == "FillIconWithNewSpriteAsync" || call.Name == "SaveIconAsync" || call.Name == "ClearMemoryCache" ||
+            call.Name == "RenderModel" || call.Name == "Write" || call.Name == "EncodeToPNG"),
+            "Virtual item artwork avoids native cache mutation, renderer and file writes");
+        var artAssets = addon.GetType("AmmoGraph.Client.ProtectionSlotArt/Assets");
+        Calls(artAssets.Methods.Single(method => method.Name == "Empty"), "Load");
+        Calls(artAssets.Methods.Single(method => method.Name == "Badge"), "Load");
         var thumbnail = addon.GetType("AmmoGraph.Client.EditorThumbnail");
         Require(!thumbnail.Methods.Any(method => method.Name == "Update"), "Virtual thumbnails have no frame polling");
         Calls(editorData.Methods.Single(method => method.Name == "MagazineIssue"), "get_MaxCount", "CheckMagazineCompatibility");

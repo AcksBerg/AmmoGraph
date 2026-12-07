@@ -1,4 +1,5 @@
 using System;
+using EFT.InventoryLogic;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
@@ -31,6 +32,12 @@ namespace AmmoGraph.Client
             GraphUi.Anchor(label.rectTransform, 0, 0, 1, 1, 8, 2, -8, -2);
         }
 
+        internal void ResizeLast(RectTransform row, float height)
+        {
+            row.offsetMin += Vector2.down * height;
+            Height += height;
+        }
+
         internal void End() => content.sizeDelta = new Vector2(content.sizeDelta.x, Height + 8);
 
         internal static void Place(RectTransform rect, float left, float right, float top, float height) =>
@@ -51,12 +58,115 @@ namespace AmmoGraph.Client
     internal sealed class EditorThumbnail : MonoBehaviour
     {
         Image image;
+        GraphItemArt art;
+        EditorSymbol placeholder;
+        internal string Template { get; private set; }
+        internal bool Equipment { get; private set; }
+        internal EquipmentSpec Configuration { get; private set; }
+        internal Func<string, Item> Create { get; private set; }
         internal bool HasSprite => image != null && image.sprite != null;
-        internal void Bind(Sprite source, Image target)
+
+        internal void Bind(GraphItemArt source, Image target, string template, bool equipment = false,
+            EquipmentSpec configuration = null, Func<string, Item> create = null)
         {
+            art?.Disconnect(this);
+            art = source;
             image = target;
+            Template = template;
+            Equipment = equipment;
+            Configuration = configuration;
+            Create = create;
+            if (placeholder == null)
+            {
+                placeholder = EditorSymbol.Put((RectTransform)target.transform, EditorSymbol.Kind.Item);
+                placeholder.onCullStateChanged.AddListener(VisibilityChanged);
+            }
+            Show(null);
+            VisibilityChanged(placeholder.canvasRenderer.cull);
+        }
+
+        internal void Show(Sprite source)
+        {
+            if (image == null) return;
             image.sprite = source;
             image.enabled = source != null;
+            if (placeholder != null)
+                placeholder.color = source == null && Template != null ? GraphUi.Muted : Color.clear;
+        }
+
+        void VisibilityChanged(bool culled)
+        {
+            if (Template == null || !isActiveAndEnabled) return;
+            if (culled)
+            {
+                art.Disconnect(this);
+                Show(null);
+            }
+            else art.Connect(this);
+        }
+
+        void OnEnable() { if (placeholder != null) VisibilityChanged(placeholder.canvasRenderer.cull); }
+        void OnDisable()
+        {
+            art?.Disconnect(this);
+            Show(null);
+        }
+    }
+
+    internal sealed class EditorSymbol : MaskableGraphic
+    {
+        internal enum Kind { Item, Chevron, Lock }
+        Kind kind;
+
+        internal static EditorSymbol Put(RectTransform parent, Kind kind)
+        {
+            var rect = GraphUi.Rect(kind.ToString(), parent);
+            GraphUi.Anchor(rect, 0, 0, 1, 1);
+            var symbol = rect.gameObject.AddComponent<EditorSymbol>();
+            symbol.kind = kind;
+            symbol.color = kind == Kind.Item ? GraphUi.Muted : GraphUi.Ink;
+            symbol.raycastTarget = false;
+            return symbol;
+        }
+
+        protected override void OnPopulateMesh(VertexHelper mesh)
+        {
+            mesh.Clear();
+            var rect = GetPixelAdjustedRect();
+            var center = rect.center;
+            float size = Mathf.Clamp(Mathf.Min(rect.width, rect.height) * .31f, 0, kind == Kind.Item ? 11 : 6);
+            if (size < 1) return;
+            if (kind == Kind.Chevron)
+            {
+                Segment(mesh, center + size * new Vector2(-1, .45f), center + size * new Vector2(0, -.55f));
+                Segment(mesh, center + size * new Vector2(0, -.55f), center + size * new Vector2(1, .45f));
+            }
+            else if (kind == Kind.Lock)
+            {
+                Segment(mesh, center + size * new Vector2(-.45f, .1f), center + size * new Vector2(-.45f, .77f));
+                Segment(mesh, center + size * new Vector2(-.45f, .77f), center + size * new Vector2(.45f, .77f));
+                Segment(mesh, center + size * new Vector2(.45f, .77f), center + size * new Vector2(.45f, .1f));
+                Segment(mesh, center + size * new Vector2(-.66f, -.3f), center + size * new Vector2(.66f, -.3f), size);
+            }
+            else
+            {
+                var points = new[] { Vector2.up, Vector2.right, Vector2.down, Vector2.left };
+                for (int i = 0; i < points.Length; i++)
+                    Segment(mesh, center + size * points[i], center + size * points[(i + 1) % points.Length]);
+            }
+        }
+
+        void Segment(VertexHelper mesh, Vector2 start, Vector2 end, float width = 1.6f)
+        {
+            var delta = (end - start).normalized;
+            var edge = new Vector2(-delta.y, delta.x) * (width * .5f);
+            int index = mesh.currentVertCount;
+            mesh.AddVert(start + edge, color, Vector2.zero);
+            mesh.AddVert(end + edge, color, Vector2.zero);
+            mesh.AddVert(end - edge, color, Vector2.zero);
+            mesh.AddVert(start - edge, color, Vector2.zero);
+            mesh.AddTriangle(index, index + 1, index + 2);
+            mesh.AddTriangle(index, index + 2, index + 3);
         }
     }
 }

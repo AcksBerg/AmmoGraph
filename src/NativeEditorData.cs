@@ -19,14 +19,16 @@ namespace AmmoGraph.Client
     {
         internal readonly string Id, Name, ShortName, Caliber;
         internal readonly int ArmorClass, Durability, Projectiles;
-        internal readonly string Material;
-        internal readonly bool Supported;
+        internal readonly string Material, LocalizedName, LocalizedShortName;
+        internal readonly bool Supported, IsArmorPlate;
 
         internal EditorItem(ItemTemplate template, bool supported)
         {
             Id = template.StringId;
-            Name = NativeEditorData.Localize(template.NameLocalizationKey, template.Name ?? template.StringId);
-            ShortName = NativeEditorData.Localize(template.ShortNameLocalizationKey, template.ShortName ?? Name);
+            LocalizedName = NativeEditorData.Localize(template.NameLocalizationKey, null);
+            LocalizedShortName = NativeEditorData.Localize(template.ShortNameLocalizationKey, LocalizedName);
+            Name = LocalizedName ?? template.Name ?? template.StringId;
+            ShortName = LocalizedShortName ?? template.ShortName ?? Name;
             var armor = template as IArmorComponentTemplate;
             ArmorClass = armor?.ArmorClass ?? 0;
             Material = armor?.Material.ToString();
@@ -34,20 +36,24 @@ namespace AmmoGraph.Client
             Caliber = (template as AmmoTemplate)?.Caliber;
             Projectiles = (template as AmmoTemplate)?.ProjectileCount ?? 0;
             Supported = supported;
+            IsArmorPlate = JsonTypes.TypeTable.TryGetValue(NativeEditorData.ConstructorKey(template) ?? "", out var itemType) &&
+                typeof(ArmorPlate).IsAssignableFrom(itemType);
         }
     }
 
     internal sealed class EditorSlot
     {
-        internal readonly string Id, Name;
-        internal readonly bool Locked, Required;
+        internal readonly string Id, Name, ArtName;
+        internal readonly bool Locked, Required, IsArmorSlot;
         internal readonly EditorItem[] Choices;
 
         internal EditorSlot(Slot slot, string id, IEnumerable<EditorItem> choices)
         {
             Id = id;
-            string name = slot.LocalizedName();
-            Name = string.IsNullOrWhiteSpace(name) ? id : name;
+            ArtName = slot.Name;
+            Name = NativeEditorData.Localize(ArtName?.ToUpperInvariant(), null) ?? NativeEditorData.Localize(ArtName, null) ??
+                NativeEditorData.Localize(id, null);
+            IsArmorSlot = slot is ArmorSlot;
             Locked = slot.Locked;
             Required = slot.Required;
             Choices = choices.ToArray();
@@ -87,8 +93,10 @@ namespace AmmoGraph.Client
 
         internal static string Localize(string key, string fallback)
         {
-            var value = LocalizationManager.Instance?.LocalizedValue(key);
-            return string.IsNullOrWhiteSpace(value) || value == key ? fallback : value;
+            if (string.IsNullOrEmpty(key)) return fallback;
+            var locales = LocalizationManager.Instance;
+            return locales != null && locales.TryGetLocalization(key.Trim(), locales.Culture, out var value) &&
+                !string.IsNullOrWhiteSpace(value) ? value.Trim() : fallback;
         }
 
         ItemTemplate Find(string id) =>
@@ -107,7 +115,7 @@ namespace AmmoGraph.Client
             return cached;
         }
 
-        static string ConstructorKey(ItemTemplate item) =>
+        internal static string ConstructorKey(ItemTemplate item) =>
             item._type == NodeType.Node ? item.StringId : item.ParentId?.ToString();
 
         internal Item Create(string id)
