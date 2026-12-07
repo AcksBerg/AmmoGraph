@@ -85,7 +85,9 @@ namespace AmmoGraph.Client
         Item Install(Slot slot, EquipmentSpec spec, InventoryController owner)
         {
             Item item = create(spec.Template);
-            if (!slot.CheckCompatibility(item))
+            bool compatible;
+            using (RuntimeDiagnostics.Measure(DiagnosticWork.Compatibility)) compatible = slot.CheckCompatibility(item);
+            if (!compatible)
                 throw new EquipmentPlacementException("Editor.SlotRejected", spec.Template + " / " + slot.ID,
                     "Loaded slot filter rejected " + spec.Template + " for " + slot.ID);
 

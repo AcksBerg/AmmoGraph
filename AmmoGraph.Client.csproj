@@ -4,6 +4,7 @@
     <LangVersion>7.2</LangVersion>
     <Version>0.4.3</Version>
     <BuildDiagnostics Condition="'$(BuildDiagnostics)' == ''">true</BuildDiagnostics>
+    <DefineConstants Condition="'$(RuntimeDiagnostics)' == 'true'">$(DefineConstants);AMMOGRAPH_RUNTIME_DIAGNOSTICS</DefineConstants>
     <DefineConstants Condition="'$(BuildDiagnostics)' == 'true'">$(DefineConstants);AMMOGRAPH_DIAGNOSTICS</DefineConstants>
     <SptRoot Condition="'$(SptRoot)' == ''">$(MSBuildProjectDirectory)/../../SPT4.1</SptRoot>
     <Managed>$(SptRoot)/EscapeFromTarkov_Data/Managed</Managed>

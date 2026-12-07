@@ -37,6 +37,7 @@ namespace AmmoGraph.Client
     {
         const BindingFlags Fields = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
         static readonly FieldInfo Tabs = typeof(InventoryScreen).GetField("_tabs", Fields);
+        static readonly FieldInfo GroupTabs = typeof(TabGroup).GetField("_tabs", Fields);
         static readonly FieldInfo TabMap = typeof(InventoryScreen).GetField("_tabDictionary", Fields);
         bool hasLoggedIn;
         internal IEftSession Session { get; private set; }
@@ -99,7 +100,7 @@ namespace AmmoGraph.Client
                 !(TabMap?.GetValue(inventory) is IReadOnlyDictionary<EInventoryTab, Tab> values))
                 return null;
             int index = group.SelectedTabIndex;
-            var ordered = CharacterTabs.GroupTabs?.GetValue(group) as Tab[];
+            var ordered = GroupTabs?.GetValue(group) as Tab[];
             if (ordered == null || index < 0 || index >= ordered.Length) return null;
             foreach (var entry in values)
                 if (entry.Value == ordered[index])

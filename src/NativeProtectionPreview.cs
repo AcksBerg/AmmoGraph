@@ -37,11 +37,14 @@ namespace AmmoGraph.Client
             var ambient = UnityEngine.Random.state;
             Scene scene = default;
             GameObject root = null;
+            bool tracked = false;
             try
             {
                 var catalog = adapter.GetCatalog();
                 scene = SceneManager.CreateScene("AmmoGraph editor coverage " + NativeBallisticsAdapter.FreshId(),
                     new CreateSceneParameters(LocalPhysicsMode.Physics3D));
+                RuntimeDiagnostics.PreviewOpened();
+                tracked = true;
                 root = new GameObject("AmmoGraph editor coverage geometry");
                 root.SetActive(false);
                 SceneManager.MoveGameObjectToScene(root, scene);
@@ -104,8 +107,12 @@ namespace AmmoGraph.Client
             finally
             {
                 if (root != null) Object.Destroy(root);
-                if (scene.IsValid() && scene.isLoaded) SceneManager.UnloadSceneAsync(scene);
-                UnityEngine.Random.state = ambient;
+                try
+                {
+                    var unload = scene.IsValid() && scene.isLoaded ? SceneManager.UnloadSceneAsync(scene) : null;
+                    if (tracked) RuntimeDiagnostics.PreviewClosed(unload);
+                }
+                finally { UnityEngine.Random.state = ambient; }
             }
         }
     }

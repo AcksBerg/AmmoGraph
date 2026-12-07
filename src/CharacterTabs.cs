@@ -67,16 +67,21 @@ namespace AmmoGraph.Client
             var show = AccessTools.Method(typeof(InventoryScreen), "ShowWithTab", new[] { typeof(EInventoryTab), typeof(bool) });
             if (show == null || show.ReturnType != typeof(IEnumerator))
                 throw new NotSupportedException("InventoryScreen.ShowWithTab was unavailable");
+            long patchStart = System.Diagnostics.Stopwatch.GetTimestamp();
+            RuntimeDiagnostics.Current?.Event("Character Harmony install begin owner=" + PatchOwner);
             try
             {
                 harmony.Patch(show, postfix: new HarmonyMethod(typeof(CharacterTabs), nameof(ObserveShow)));
                 harmony.Patch(close, prefix: new HarmonyMethod(typeof(CharacterTabs), nameof(BeforeClose)),
                     postfix: new HarmonyMethod(typeof(CharacterTabs), nameof(AfterClose)));
                 installed = this;
+                RuntimeDiagnostics.Current?.Event("Character Harmony install end methods=2", RuntimeDiagnostics.Elapsed(patchStart));
             }
             catch
             {
+                RuntimeDiagnostics.Current?.Event("Character Harmony install failed, rollback begin", RuntimeDiagnostics.Elapsed(patchStart));
                 harmony.UnpatchSelf();
+                RuntimeDiagnostics.Current?.Event("Character Harmony rollback end");
                 throw;
             }
         }
@@ -177,6 +182,8 @@ namespace AmmoGraph.Client
 
         void Attach(InventoryScreen inventory, InventoryScreen.InventoryScreenController active, TabGroup tabs)
         {
+            long attachedAt = System.Diagnostics.Stopwatch.GetTimestamp();
+            RuntimeDiagnostics.Current?.Event("Character tab attach begin");
             screen = inventory;
             controller = active;
             group = tabs;
@@ -189,6 +196,7 @@ namespace AmmoGraph.Client
             var label = lease.Tab.GetComponentsInChildren<TMP_Text>(true).FirstOrDefault(candidate => candidate.font != null);
             overflow = new TabOverflow(lease.Tab, new GraphUi(label?.font));
             log("AmmoGraph Character tab attached");
+            RuntimeDiagnostics.Current?.Event("Character tab attach end", RuntimeDiagnostics.Elapsed(attachedAt));
 #if AMMOGRAPH_DIAGNOSTICS
             CharacterUiDiagnostic.AfterRegistration(this);
 #endif
@@ -200,6 +208,7 @@ namespace AmmoGraph.Client
             if (view == null)
             {
                 var watch = System.Diagnostics.Stopwatch.StartNew();
+                RuntimeDiagnostics.Current?.Event("Character view construction begin");
                 ownedPanel = GraphUi.Rect("AmmoGraph Character view", screen.transform);
                 ownedPanel.gameObject.SetActive(false);
                 try { view = new AmmoGraphView(ownedPanel, lease.Tab, application, this, log); }
@@ -210,6 +219,7 @@ namespace AmmoGraph.Client
                     throw;
                 }
                 log(FormattableString.Invariant($"AmmoGraph Character view built in {watch.Elapsed.TotalMilliseconds:F1} ms"));
+                RuntimeDiagnostics.Current?.Event("Character view construction end", watch.Elapsed.TotalMilliseconds);
             }
             view.Show(Mode);
         }
@@ -289,6 +299,8 @@ namespace AmmoGraph.Client
         {
             if (detaching || ReferenceEquals(screen, null)) return;
             detaching = true;
+            long detachStart = System.Diagnostics.Stopwatch.GetTimestamp();
+            RuntimeDiagnostics.Current?.Event("Character detach begin", essential: disposed);
             try
             {
                 if (restoreContent && lease != null && screen != null && screen.isActiveAndEnabled &&
@@ -336,14 +348,26 @@ namespace AmmoGraph.Client
                     previousLastVisible = null;
                     previousIndex = -1;
                     detaching = false;
+                    RuntimeDiagnostics.Current?.Event("Character detach end", RuntimeDiagnostics.Elapsed(detachStart), disposed);
                 }
             }
         }
 
         void Cleanup(string resource, Action release)
         {
-            try { release(); }
-            catch (Exception error) { log("AmmoGraph could not release Character " + resource + ". " + error); }
+            long start = System.Diagnostics.Stopwatch.GetTimestamp();
+            RuntimeDiagnostics.Current?.Event("Character cleanup begin " + resource, essential: disposed);
+            try
+            {
+                release();
+                RuntimeDiagnostics.Current?.Event("Character cleanup end " + resource, RuntimeDiagnostics.Elapsed(start), disposed);
+            }
+            catch (Exception error)
+            {
+                log("AmmoGraph could not release Character " + resource + ". " + error);
+                RuntimeDiagnostics.Current?.Event("Character cleanup failed " + resource + " error=" + error.GetType().Name,
+                    RuntimeDiagnostics.Elapsed(start), disposed);
+            }
         }
 
         public void Dispose() => Dispose(true);
@@ -354,7 +378,29 @@ namespace AmmoGraph.Client
             disposed = true;
             if (installed == this) installed = null;
             try { Detach(restoreContent); }
-            finally { harmony.UnpatchSelf(); }
+            finally
+            {
+                long start = System.Diagnostics.Stopwatch.GetTimestamp();
+                RuntimeDiagnostics.Current?.Event("Character Harmony removal begin", essential: true);
+                harmony.UnpatchSelf();
+                RuntimeDiagnostics.Current?.Event("Character Harmony removal end", RuntimeDiagnostics.Elapsed(start), essential: true);
+            }
+        }
+
+        internal int CountOwnedObjects(List<Transform> buffer)
+        {
+            int count = 0;
+            if (ownedPanel != null)
+            {
+                ownedPanel.GetComponentsInChildren(true, buffer);
+                count += buffer.Count;
+            }
+            if (lease?.Tab != null)
+            {
+                lease.Tab.GetComponentsInChildren(true, buffer);
+                count += buffer.Count;
+            }
+            return count + (overflow?.CountOwnedObjects(buffer) ?? 0);
         }
 
         internal sealed class TabLease : IDisposable
@@ -499,6 +545,17 @@ namespace AmmoGraph.Client
         {
             offset = Mathf.Clamp(value, 0, limit);
             if (tabs != null) tabs.anchoredPosition = origin - new Vector2(offset, 0);
+        }
+
+        internal int CountOwnedObjects(List<Transform> buffer)
+        {
+            int count = 0;
+            if (controls != null)
+            {
+                controls.GetComponentsInChildren(true, buffer);
+                count += buffer.Count;
+            }
+            return count + (wheelSurface != null ? 1 : 0);
         }
 
         public void Dispose()

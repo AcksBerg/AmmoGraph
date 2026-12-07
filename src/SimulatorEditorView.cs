@@ -42,6 +42,10 @@ namespace AmmoGraph.Client
         bool dirty = true, catalogFailed, targetFailed, targetsLoaded, disposed;
         ClientText text;
         internal SimulationRequest Draft => application.State.Simulation.Draft ?? EditorDraft.Empty;
+        internal string DiagnosticUiState => !Active ? null : section == 0 ?
+            modal != null ? modal.name == "Simulator selector" ? "Protection/Picker" : "Protection/Modal" :
+            inspections.Count > 0 ? "Protection/Inspect" : "Protection" :
+            section == 1 ? "Magazine" : "ReferenceTarget";
         internal string LifecycleState => $"Inspect windows={inspections.Count}, popup={modal != null}, parent popups={parents.Count}";
         internal bool Active => root != null && root.gameObject.activeInHierarchy;
         internal EditorIssue EquipmentIssue => equipmentIssue;
@@ -83,6 +87,11 @@ namespace AmmoGraph.Client
 
         internal void Tick()
         {
+            using (RuntimeDiagnostics.Measure(DiagnosticWork.EditorTick)) TickVisible();
+        }
+
+        void TickVisible()
+        {
             if (!Active || disposed || application.State == null)
                 return;
             if (application.Language != language || text == null || native != null && !native.IsCurrent)
@@ -107,6 +116,7 @@ namespace AmmoGraph.Client
                 {
                     native = application.GetEditorData();
                     serviceIssue = null;
+                    RuntimeDiagnostics.Current?.Event("editor data acquired roots=" + (native.RootsReady ? "warm" : "cold-or-partial"), timer.Elapsed.TotalMilliseconds);
                     log?.Invoke(FormattableString.Invariant($"AmmoGraph editor data acquired in {timer.Elapsed.TotalMilliseconds:F1} ms"));
                 }
                 catch (Exception error)
@@ -121,7 +131,9 @@ namespace AmmoGraph.Client
             {
                 try
                 {
-                    if (native.AdvanceRoots())
+                    bool ready;
+                    using (RuntimeDiagnostics.Measure(DiagnosticWork.RootSlice)) ready = native.AdvanceRoots();
+                    if (ready)
                     {
                         var items = native.Roots();
                         log?.Invoke(FormattableString.Invariant(
@@ -178,7 +190,7 @@ namespace AmmoGraph.Client
             ConstrainInspections();
             if (!dirty) return;
             dirty = false;
-            Render();
+            using (RuntimeDiagnostics.Measure(DiagnosticWork.ProtectionRebuild)) Render();
             RefreshInspections();
             if (magazinePopup != null) RenderMagazinePopup();
         }

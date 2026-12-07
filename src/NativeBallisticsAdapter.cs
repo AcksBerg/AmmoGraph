@@ -64,7 +64,9 @@ namespace AmmoGraph.Client
 
         internal static Item CreateDetached(ItemFactory factory, string template)
         {
-            var item = factory.CreateItem(FreshId(), template, null);
+            Item item;
+            using (RuntimeDiagnostics.Measure(DiagnosticWork.ItemFactory))
+                item = factory.CreateItem(FreshId(), template, null);
             if (item == null || item.Owner != null || item.CurrentAddress != null)
                 throw new InvalidOperationException("Item factory returned a non-detached item for " + template);
             return item;

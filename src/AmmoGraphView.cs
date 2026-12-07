@@ -240,6 +240,11 @@ namespace AmmoGraph.Client
 
         internal void Tick()
         {
+            using (RuntimeDiagnostics.Measure(DiagnosticWork.GraphTick)) TickVisible();
+        }
+
+        void TickVisible()
+        {
             if (!Active) return;
             var state = application.Reference;
             if (sessionRevision != application.SessionRevision)
@@ -784,6 +789,7 @@ namespace AmmoGraph.Client
         void Save() => application.QueueGraphSave();
 
         internal SimulatorEditorView Editor => editor;
+        internal string DiagnosticUiState => !Active ? null : Mode == TabGraphMode.Graph ? "Graph" : editor?.DiagnosticUiState;
 
         public void Dispose()
         {

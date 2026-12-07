@@ -117,27 +117,78 @@ namespace AmmoGraph.Client
             return NativeBallisticsAdapter.CreateDetached(factory, id);
         }
 
+        internal static bool CheckSlotCompatibility(Slot slot, Item item)
+        {
+            using (RuntimeDiagnostics.Measure(DiagnosticWork.Compatibility)) return slot.CheckCompatibility(item);
+        }
+
+        static bool CheckMagazineCompatibility(Magazine magazine, Ammo item)
+        {
+            using (RuntimeDiagnostics.Measure(DiagnosticWork.Compatibility)) return magazine.CheckCompatibility(item);
+        }
+
         InventoryEquipment EquipmentRoot() => Create(NativeBallisticsAdapter.EquipmentTemplateId) as InventoryEquipment
             ?? throw new NotSupportedException("Native equipment root is unavailable");
 
         // The installed ItemFilter matches an exact ID or a TypeTable class for every filter.
         // This is a leaf-template prefilter. Native CheckCompatibility and Slot.Add remain authoritative.
-        static bool Possible(ItemTemplate template, ItemFilter[] filters)
+        bool Possible(ItemTemplate template, ItemFilter[] filters)
         {
+            if (filters == null) return true;
             var key = ConstructorKey(template);
             Type type = key != null && JsonTypes.TypeTable.TryGetValue(key, out var native) ? native : null;
-            return filters == null || filters.All(filter => filter != null &&
-                filter.Filter != null && filter.Filter.Any(id => Match(id, template, type)) &&
-                (filter.ExcludedFilter == null || !filter.ExcludedFilter.Any(id => Match(id, template, type))));
+            foreach (var filter in filters)
+            {
+                if (filter?.Filter == null || !MatchesAny(filter.Filter, template, type) ||
+                    filter.ExcludedFilter != null && MatchesAny(filter.ExcludedFilter, template, type))
+                    return false;
+            }
+            return true;
         }
 
-        static bool Match(MongoID id, ItemTemplate item, Type type) => id.ToString() == item.StringId ||
-            type != null && JsonTypes.TypeTable.TryGetValue(id.ToString(), out var accepted) && accepted.IsAssignableFrom(type);
+        static bool MatchesAny(MongoID[] ids, ItemTemplate item, Type type)
+        {
+            string templateId = item.StringId;
+            foreach (var id in ids)
+            {
+                string filterId = id.ToString();
+                if (filterId == templateId ||
+                    type != null && JsonTypes.TypeTable.TryGetValue(filterId, out var accepted) && accepted.IsAssignableFrom(type))
+                    return true;
+            }
+            return false;
+        }
 
-        bool HasProtection(ItemTemplate value) => (value as IArmorComponentTemplate)?.ArmorClass > 0 ||
-            value is CompoundItemTemplate compound && compound.Slots != null && compound.Slots.Any(slot =>
-                slot.Filters?.Any(filter => filter?.Plate != null) == true ||
-                slot.Filters?.Length > 0 && protection.Any(part => Possible(part, slot.Filters)));
+        // A failed component prefilter is a scheduling boundary in the root catalog scan.
+        IEnumerable<bool> FindProtection(ItemTemplate value)
+        {
+            if ((value as IArmorComponentTemplate)?.ArmorClass > 0)
+            {
+                yield return true;
+                yield break;
+            }
+            if (!(value is CompoundItemTemplate compound) || compound.Slots == null) yield break;
+            foreach (var slot in compound.Slots)
+            {
+                if (slot.Filters?.Any(filter => filter?.Plate != null) == true)
+                {
+                    yield return true;
+                    yield break;
+                }
+                if (slot.Filters == null || slot.Filters.Length == 0) continue;
+                foreach (var part in protection)
+                {
+                    bool compatible = CandidatePossible(part, slot.Filters);
+                    yield return compatible;
+                    if (compatible) yield break;
+                }
+            }
+        }
+
+        bool CandidatePossible(ItemTemplate template, ItemFilter[] filters)
+        {
+            using (RuntimeDiagnostics.Measure(DiagnosticWork.CatalogFilter)) return Possible(template, filters);
+        }
 
         static IEnumerable<EditorItem> ByName(IEnumerable<EditorItem> values) =>
             values.OrderBy(item => item.Name, StringComparer.CurrentCultureIgnoreCase).ThenBy(item => item.Id, StringComparer.Ordinal);
@@ -150,15 +201,23 @@ namespace AmmoGraph.Client
             if (RootsReady) return true;
             NativeMenuContext.RequireMainThread();
             var timer = Stopwatch.StartNew();
+            bool finished = false;
             try
             {
-                if (rootScan == null) rootScan = ScanRoots().GetEnumerator();
+                if (rootScan == null)
+                {
+                    RuntimeDiagnostics.Current?.BeginCatalog();
+                    rootScan = ScanRoots().GetEnumerator();
+                }
                 do
                 {
-                    if (!rootScan.MoveNext())
+                    bool more;
+                    using (RuntimeDiagnostics.Measure(DiagnosticWork.RootStep)) more = rootScan.MoveNext();
+                    if (!more)
                     {
                         roots = rootResults.ToArray();
                         StopRootScan();
+                        finished = true;
                         return true;
                     }
                     if (rootScan.Current != null) rootResults.Add(rootScan.Current);
@@ -176,6 +235,7 @@ namespace AmmoGraph.Client
                 double elapsed = timer.Elapsed.TotalMilliseconds;
                 RootWorkMilliseconds += elapsed;
                 LongestRootSliceMilliseconds = Math.Max(LongestRootSliceMilliseconds, elapsed);
+                RuntimeDiagnostics.Current?.CatalogSlice(elapsed, finished);
             }
         }
 
@@ -190,15 +250,29 @@ namespace AmmoGraph.Client
                 var choices = new List<EditorItem>();
                 foreach (var template in templates)
                 {
-                    if (Possible(template, slot.Filters))
+                    if (CandidatePossible(template, slot.Filters))
                     {
                         if (!protective.TryGetValue(template.StringId, out bool hasProtection))
-                            protective.Add(template.StringId, hasProtection = HasProtection(template));
-                        if (hasProtection) choices.Add(Describe(template));
+                        {
+                            foreach (bool found in FindProtection(template))
+                            {
+                                if (found) { hasProtection = true; break; }
+                                yield return null;
+                            }
+                            protective.Add(template.StringId, hasProtection);
+                        }
+                        if (hasProtection)
+                            using (RuntimeDiagnostics.Measure(DiagnosticWork.DescribeCandidate)) choices.Add(Describe(template));
                     }
                     yield return null;
                 }
-                if (choices.Count > 0) yield return new EditorSlot(slot, id.ToString(), ByName(choices));
+                if (choices.Count > 0)
+                {
+                    EditorSlot result;
+                    using (RuntimeDiagnostics.Measure(DiagnosticWork.RootSort))
+                        result = new EditorSlot(slot, id.ToString(), ByName(choices));
+                    yield return result;
+                }
             }
         }
 
@@ -245,7 +319,7 @@ namespace AmmoGraph.Client
                 if (template == null || branch.Contains(template) || Describe(template)?.Supported != true)
                     continue;
                 var partItem = Create(template);
-                if (child.CheckCompatibility(partItem))
+                if (CheckSlotCompatibility(child, partItem))
                     children.Add(DefaultPart(child.ID, partItem, configured, branch));
             }
             branch.Remove(item.StringTemplateId);
@@ -296,7 +370,7 @@ namespace AmmoGraph.Client
             var compatible = new HashSet<string>(StringComparer.Ordinal);
             if (magazine != null)
                 foreach (var item in Cartridges(magazineId))
-                    if (SupportsCartridge(item.Id) && Create(item.Id) is Ammo ammo && magazine.CheckCompatibility(ammo))
+                    if (SupportsCartridge(item.Id) && Create(item.Id) is Ammo ammo && CheckMagazineCompatibility(magazine, ammo))
                         compatible.Add(item.Id);
             magazineCompatibility.Add(magazineId, compatible);
             return compatible;
@@ -353,7 +427,7 @@ namespace AmmoGraph.Client
                     if (item == null || item.ProjectileCount < 1 || item.ProjectileCount > 32 ||
                         item.GetItemComponent<ExplosiveAmmoComponent>() != null)
                         return new EditorIssue("Editor.AmmoUnsupported", Describe(id)?.Name ?? id);
-                    if (magazine != null && !magazine.CheckCompatibility(item))
+                    if (magazine != null && !CheckMagazineCompatibility(magazine, item))
                         return new EditorIssue("Editor.MagazineRejects", Describe(id)?.Name ?? id);
                 }
                 return null;

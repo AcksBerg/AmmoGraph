@@ -25,3 +25,10 @@ mcs -sdk:4.7.2 -langversion:7.2 -warnaserror \
     "$project/src/ReferenceDatasetService.cs" "$project/src/ClientText.cs" "$project/src/GraphText.cs" "$project/src/EditorText.cs" "$project/src/ApplicationState.cs" \
     "$project/src/SimulationApplicationService.cs" "$project/src/GraphCatalog.cs" "$project/src/GraphNumbers.cs" "$project/src/WorkspaceStore.cs" "$project/src/ClientJson.cs" "$project/tests/InfrastructureChecks.cs"
 MONO_PATH="$managed_test_refs" mono "$output/InfrastructureChecks.exe"
+for flavor in production runtime-diagnostic; do
+    flags=()
+    if [[ $flavor == runtime-diagnostic ]]; then flags+=(-define:AMMOGRAPH_RUNTIME_DIAGNOSTICS); fi
+    mcs -sdk:4.7.2 -langversion:7.2 -warnaserror "${flags[@]}" -r:"$cecil/BepInEx.dll" \
+        -out:"$output/DiagnosticSettingsChecks.exe" "$project/src/DiagnosticSettings.cs" "$project/tests/DiagnosticSettingsChecks.cs"
+    MONO_PATH="$cecil" mono "$output/DiagnosticSettingsChecks.exe" "$managed_test_refs/client.cfg"
+done

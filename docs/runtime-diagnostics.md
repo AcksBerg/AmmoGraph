@@ -1,0 +1,47 @@
+# AmmoGraph.Client 0.4.3-D1 runtime diagnostics
+
+Exit EFT before replacing `BepInEx/plugins/AmmoGraph.Client/AmmoGraph.Client.dll` with the DLL from the diagnostic archive. Keep a copy of the original DLL outside the plugins directory. The diagnostic uses the existing plugin GUID and workspace. It has no development fixtures and requires no launch arguments.
+
+Open AmmoGraph.Client in BepInEx Configuration Manager, or edit `BepInEx/config/com.acksberg.ammograph.client.cfg` with EFT closed. All diagnostic settings apply on the next full game restart. The diagnostic package defaults all four logging switches to true, and the production build defaults them to false. Existing saved values take precedence. The legacy `-ammograph-lifecycle` flag still enables lifecycle logging.
+
+```ini
+[Diagnostics]
+EnableLifecycleLogging = true
+EnablePerformanceLogging = false
+PerformanceSampleIntervalSeconds = 5
+EnableResourceTracking = false
+EnableIconDiagnostics = false
+DiagnosticStartupMode = BootstrapOnly
+```
+
+## Initial shutdown comparison
+
+Leave the server, profile, graphics, menu flow and other installed plugins fixed. In each row, reach the main menu without opening Character or AmmoGraph, choose normal Exit, then record whether the EFT process disappears and whether Unity prints final Memory Statistics. Start a fresh EFT process for every row. Use lifecycle logging alone for the initial diagnostic rows. Repeat any divergent result.
+
+| Run | Configuration | Expected startup activity |
+| --- | --- | --- |
+| DLL-absent control | Move the client DLL outside `BepInEx/plugins` | No AmmoGraph.Client session markers |
+| BootstrapOnly | Diagnostic DLL installed | Plugin, config and journal |
+| ApplicationOnly | Same diagnostic DLL | Bootstrap plus application and workspace load. Game observation, reference transport and Character patches are off. |
+| ReferenceOnly | Same diagnostic DLL | Application, game state and the reference request. Character patches are off. |
+| CharacterOnly | Same diagnostic DLL | Application, game state and Character patches. Reference transport is off. |
+| Full | Same diagnostic DLL | Application, reference transport and Character integration |
+| Full, logging off | Same diagnostic DLL, all four logging switches false | Measures the diagnostic observer baseline with the same assembly |
+
+Wait for the reference request to finish in the ReferenceOnly and Full rows. Save the matching per-session journal under `BepInEx/config/AmmoGraph.Diagnostics/`, `BepInEx/LogOutput.log`, and the Unity `Player.log` referenced by EFT's runtime environment. When a crash report is produced, retain its module list or dump, any exception and crash-handler lines, and the final diagnostic marker. The journal includes UTC, elapsed monotonic time, the process ID where available and the actual UnityPlayer load base if the runtime exposes it. Collect the original crash report locally and share only relevant excerpts with private identifiers removed.
+
+If the window disappears while the process remains, record the EFT PID or process state and whether a Unity crash-handler process remains. A log with a native crash entry and a lingering crash handler is a distinct outcome from EFT waiting during managed cleanup. Normal termination requires process exit.
+
+## Performance pass
+
+Select Full. Turn on performance, resource and icon logging. Keep the sample interval at five seconds unless you need another consistent interval. Reuse the same graphics settings, resolution and frame cap in every comparison. Hold these states for several intervals each.
+
+1. Fresh Main Menu, then real Gear.
+2. Ammo Graph, then Protection overview.
+3. Equipment picker, then parent and nested Inspect.
+4. Back to Gear, then Main Menu with the addon closed. Leave it idle for several minutes.
+5. Repeat with warm caches, then repeat in Full with logging off using the external sampler for comparable process metrics.
+
+Use steady samples with `mixed_states=False`. Each work category reports count/total ms/max ms, and nested entries are inclusive. CPU percent is relative to one logical CPU. Check `frames_seen` against `frames_sampled` for ring-buffer wrap. Unity main-thread and GPU values are single frame timing snapshots when supported. A missing counter reports `unavailable`. Resource counts cover addon-owned hierarchy and coverage-preview leases. Icon outcomes are interval counts. Configured hash comparisons occur only for an already assembled detached Inspect item with a previously observed pristine hash.
+
+For a Linux-side cross-check, run `python3 tools/sample-eft-linux.py <linux-pid>` from the client source checkout. Add `--gpu-counter /sys/class/drm/cardN/device/gpu_busy_percent` only if that device exposes a readable counter for the GPU in use. The counter measures the entire GPU. Compare identical test conditions and align the UTC columns with the journal header. Use the same sampler for the DLL-absent control and Full with logging off.

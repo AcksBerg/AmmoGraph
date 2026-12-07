@@ -81,6 +81,11 @@ namespace AmmoGraph.Client
 
         void Render()
         {
+            using (RuntimeDiagnostics.Measure(DiagnosticWork.VirtualRows)) RenderRows();
+        }
+
+        void RenderRows()
+        {
             if (updating) return;
             updating = true;
             try

@@ -116,7 +116,8 @@ internal static class AssemblyChecks
         var preset = addon.GetType("AmmoGraph.Client.NativeMagazinePresetImport");
         var protection = addon.GetType("AmmoGraph.Client.ProtectionCharacteristics");
         var protectionInput = addon.GetType("AmmoGraph.Client.ProtectionCardInput");
-        Calls(art.Methods.Single(method => method.Name == "Find"), "TryGetCachedIcon");
+        Calls(art.Methods.Single(method => method.Name == "Find"), "FindCached");
+        Calls(art.Methods.Single(method => method.Name == "FindCached"), "TryGetCachedIcon");
         Calls(art.Methods.Single(method => method.Name == "ReadHash"), "CreateDetached", "GetItemHash");
         Require(!Methods(art).SelectMany(References).Any(call => call.Name == "LoadItemIcon" ||
             call.Name == "GetItemIcon" || call.Name == "LoadFromUserCacheAsync" || call.Name == "FillIconWithNewSpriteAsync" ||
@@ -124,7 +125,8 @@ internal static class AssemblyChecks
             "Virtual item artwork borrows completed memory-cache sprites without spawning native work");
         var thumbnail = addon.GetType("AmmoGraph.Client.EditorThumbnail");
         Require(!thumbnail.Methods.Any(method => method.Name == "Update"), "Virtual thumbnails have no frame polling");
-        Calls(editorData.Methods.Single(method => method.Name == "MagazineIssue"), "get_MaxCount", "CheckCompatibility");
+        Calls(editorData.Methods.Single(method => method.Name == "MagazineIssue"), "get_MaxCount", "CheckMagazineCompatibility");
+        Calls(editorData.Methods.Single(method => method.Name == "CheckMagazineCompatibility"), "CheckCompatibility");
         Calls(preview.Methods.Single(method => method.Name == "Inspect"), "CreateScene", "GetPhysicsScene",
             "SetArmorPlateCollidersState", "Resolve", "Raycast", "UnloadSceneAsync");
         Calls(preset.Methods.Single(method => method.Name == "Import"), "RequireMainThread", "GetMagTemplate", "ToArray", "Reverse");
@@ -154,6 +156,17 @@ internal static class AssemblyChecks
             .Any(call => call.Name == "TranslateCommand" || call.Name == "ShowContextMenu" || call.Name == "SetupItemPreview" ||
                  call.Name == "GetWeaponPreview" || call.Name == "ReturnToPool" || call.Name == "RunNetworkTransaction"),
             "Protection input and characteristics avoid live commands, context menus and the shared native preview pool");
+        var plugin = addon.GetType("AmmoGraph.Client.ClientPlugin");
+        var app = addon.GetType("AmmoGraph.Client.ClientApplication");
+        Require(plugin.Fields.Any(field => field.Name == "startupSettings" && field.IsStatic),
+            "Plugin keeps its diagnostic settings for the lifetime of the process");
+        var startup = plugin.Methods.Single(method => method.Name == "Initialize");
+        Calls(startup, "get_Application", "get_Character", "get_ObserveGame", "get_Reference", "CaptureMainThread");
+        Calls(app.Methods.Single(method => method.Name == "BeginReference"), "Load");
+        Require(References(app.Methods.Single(method => method.Name == "Tick")).All(call =>
+            call.DeclaringType.Name != "SptReferenceTransport"), "Application tick reaches transport only through guarded scheduling");
+        Require(References(plugin.Methods.Single(method => method.Name == "Update")).All(call =>
+            call.Name != "CaptureMainThread" && call.DeclaringType.Name != "SptReferenceTransport"), "Plugin update does not bootstrap disabled native subsystems");
         if (addon.GetType("AmmoGraph.Client.DiagnosticPlugin") == null)
             Require(new[] { "DiagnosticPlugin", "TrajectoryDiagnostic", "DiagnosticFlightGeometry", "ProductionDiagnostic", "InfrastructureDiagnostic", "CharacterUiDiagnostic", "EditorUiDiagnostic", "UsabilityDiagnostic", "ProtectionDiagnostic" }
                 .All(name => addon.GetType("AmmoGraph.Client." + name) == null), "Integration build excludes diagnostic fixtures");

@@ -15,6 +15,9 @@ printf '[assembly: System.Reflection.AssemblyVersion("%s.0")]\n' "$version" > "$
 mkdir -p -- "$output"
 sources=("$assembly_info")
 defines=()
+if [[ ${AMMOGRAPH_RUNTIME_DIAGNOSTICS:-0} == 1 ]]; then
+    defines+=(-define:AMMOGRAPH_RUNTIME_DIAGNOSTICS)
+fi
 if [[ ${AMMOGRAPH_BUILD_DIAGNOSTICS:-1} != 0 ]]; then
     defines+=(-define:AMMOGRAPH_DIAGNOSTICS)
 fi

@@ -1,17 +1,19 @@
 using BepInEx;
 using System;
 using System.IO;
+using System.Diagnostics;
 
 namespace AmmoGraph.Client
 {
     [BepInPlugin("com.acksberg.ammograph.client", "AmmoGraph.Client", "0.4.3")]
     public sealed class ClientPlugin : BaseUnityPlugin
     {
+        static DiagnosticSettings startupSettings;
         public ClientApplication Application { get; private set; }
         ReferenceStatus lastReference;
         CharacterTabs character;
-        bool shutdown, quitting;
-        Action<string> lifecycle;
+        bool shutdown, quitting, nativeContext;
+        RuntimeDiagnostics runtime;
 #if AMMOGRAPH_DIAGNOSTICS
         CharacterUiDiagnostic diagnostic;
         UsabilityDiagnostic usability;
@@ -24,15 +26,32 @@ namespace AmmoGraph.Client
         {
             if (quitting) return;
             shutdown = false;
-            lifecycle = Array.IndexOf(Environment.GetCommandLineArgs(), "-ammograph-lifecycle") >= 0
-                ? (Action<string>)(message => Logger.LogInfo("AmmoGraph lifecycle · " + message)) : null;
-            NativeMenuContext.CaptureMainThread();
+            var settings = startupSettings ?? (startupSettings = new DiagnosticSettings(Config,
+                Array.IndexOf(Environment.GetCommandLineArgs(), "-ammograph-lifecycle") >= 0));
+            runtime = settings.Recording ? new RuntimeDiagnostics(settings, BepInEx.Paths.ConfigPath, Logger.LogInfo) : null;
+            long start = Stopwatch.GetTimestamp();
+            runtime?.Event("plugin initialization begin");
+            try { Initialize(settings); }
+            finally { runtime?.Event("plugin initialization end", RuntimeDiagnostics.Elapsed(start)); }
+        }
+
+        void Initialize(DiagnosticSettings settings)
+        {
+            if (!settings.Application) return;
+            if (settings.Character)
+            {
+                NativeMenuContext.CaptureMainThread();
+                nativeContext = true;
+            }
 #if AMMOGRAPH_DIAGNOSTICS
-            diagnostic = CharacterUiDiagnostic.Create(Logger.LogInfo, Logger.LogError);
-            editorDiagnostic = EditorUiDiagnostic.Create(Logger.LogInfo, Logger.LogError);
-            usability = UsabilityDiagnostic.Create(Logger.LogInfo, Logger.LogError);
-            protection = ProtectionDiagnostic.Create(Logger.LogInfo, Logger.LogError);
-            if (usability != null) Logger.LogInfo("Phase 4.1 usability fixture initialized");
+            if (settings.Mode == DiagnosticStartupMode.Full)
+            {
+                diagnostic = CharacterUiDiagnostic.Create(Logger.LogInfo, Logger.LogError);
+                editorDiagnostic = EditorUiDiagnostic.Create(Logger.LogInfo, Logger.LogError);
+                usability = UsabilityDiagnostic.Create(Logger.LogInfo, Logger.LogError);
+                protection = ProtectionDiagnostic.Create(Logger.LogInfo, Logger.LogError);
+                if (usability != null) Logger.LogInfo("Phase 4.1 usability fixture initialized");
+            }
 #endif
             string directory = Path.Combine(BepInEx.Paths.ConfigPath, "AmmoGraph.Client");
 #if AMMOGRAPH_DIAGNOSTICS
@@ -41,10 +60,10 @@ namespace AmmoGraph.Client
             if (usability != null) directory = usability.Workspace;
             if (protection != null) directory = protection.Workspace;
 #endif
-            Application = new ClientApplication(directory);
-            lifecycle?.Invoke("enabled");
+            Application = new ClientApplication(directory, settings.ObserveGame, settings.Reference, settings.Character);
+            if (!settings.Character) return;
             try { character = new CharacterTabs(Application, Logger.LogInfo); }
-            catch (System.Exception error) { Logger.LogError(error); }
+            catch (Exception error) { Logger.LogError(error); }
         }
 
         void Update()
@@ -57,8 +76,13 @@ namespace AmmoGraph.Client
                 Logger.LogInfo("Phase 4.1 usability fixture entered Unity Update");
             }
 #endif
-            Application?.Tick();
-            try { character?.Tick(); }
+            if (Application != null)
+                using (RuntimeDiagnostics.Measure(DiagnosticWork.ApplicationTick)) Application.Tick();
+            try
+            {
+                if (character != null)
+                    using (RuntimeDiagnostics.Measure(DiagnosticWork.CharacterTick)) character.Tick();
+            }
             catch (System.Exception error)
             {
                 Logger.LogError(error);
@@ -72,6 +96,7 @@ namespace AmmoGraph.Client
             usability?.Tick(Application, character);
             protection?.Tick(Application, character);
 #endif
+            if (runtime?.SamplesEnabled == true) runtime.Frame(Application, character);
             if (Application == null || Application.Reference.Status == lastReference)
                 return;
             lastReference = Application.Reference.Status;
@@ -84,12 +109,22 @@ namespace AmmoGraph.Client
 
         void OnApplicationQuit()
         {
+            runtime?.Event("application quit entry", essential: true);
             quitting = true;
             Shutdown();
         }
 
-        void OnDisable() => Shutdown();
-        void OnDestroy() => Shutdown();
+        void OnDisable()
+        {
+            runtime?.Event("plugin OnDisable entry", essential: true);
+            Shutdown();
+        }
+
+        void OnDestroy()
+        {
+            runtime?.Event("plugin OnDestroy entry", essential: true);
+            Shutdown();
+        }
 
         void Shutdown()
         {
@@ -98,22 +133,40 @@ namespace AmmoGraph.Client
             var tabs = character;
             character = null;
             var application = Application;
-            lifecycle?.Invoke($"begin, quitting={quitting}, Character lease={tabs?.Attached == true}, " +
-                $"visible view={tabs?.IsSelected == true}, {tabs?.View?.Editor?.LifecycleState ?? "no editor"}");
-            Release(() => tabs?.Dispose(!quitting), "Character views and tab patches");
-            Release(() => application?.Shutdown(quitting, lifecycle), "application");
-            Release(NativeMenuContext.Disable, "native menu context");
-            lifecycle?.Invoke("end");
+            long start = Stopwatch.GetTimestamp();
+            runtime?.Event($"shutdown begin quitting={quitting} character_lease={tabs?.Attached == true} " +
+                $"visible_view={tabs?.IsSelected == true} {tabs?.View?.Editor?.LifecycleState ?? "no editor"}", essential: true);
+            Release(() => tabs?.Dispose(!quitting), tabs != null, "Character");
+            Action<string> trace = runtime == null ? null : (Action<string>)(message => runtime.Event(message, essential: true));
+            Release(() => application?.Shutdown(quitting, trace), application != null, "application");
+            if (nativeContext) Release(NativeMenuContext.Disable, true, "native menu context");
+            else runtime?.Event("shutdown skipped native menu context", essential: true);
+            nativeContext = false;
+            runtime?.Event("shutdown end", RuntimeDiagnostics.Elapsed(start), essential: true);
+            runtime?.Dispose();
+            runtime = null;
         }
 
-        void Release(Action cleanup, string resource)
+        void Release(Action cleanup, bool initialized, string resource)
         {
+            if (!initialized)
+            {
+                runtime?.Event("shutdown skipped " + resource, essential: true);
+                return;
+            }
+            long start = Stopwatch.GetTimestamp();
+            runtime?.Event("shutdown begin " + resource, essential: true);
             try
             {
                 cleanup();
-                lifecycle?.Invoke("released " + resource);
+                runtime?.Event("shutdown end " + resource, RuntimeDiagnostics.Elapsed(start), essential: true);
             }
-            catch (Exception error) { Logger.LogError("AmmoGraph cleanup failed for " + resource + ". " + error); }
+            catch (Exception error)
+            {
+                Logger.LogError("AmmoGraph cleanup failed for " + resource + ". " + error);
+                runtime?.Event("shutdown failed " + resource + " error=" + error.GetType().Name,
+                    RuntimeDiagnostics.Elapsed(start), essential: true);
+            }
         }
     }
 }

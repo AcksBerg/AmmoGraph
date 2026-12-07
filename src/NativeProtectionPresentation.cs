@@ -62,10 +62,13 @@ namespace AmmoGraph.Client
         ProtectionCharacteristics(string description, float weight, bool hasOwnArmor, Line[] lines)
         { Description = description; Weight = weight; HasOwnArmor = hasOwnArmor; Lines = lines; }
 
-        internal static ProtectionCharacteristics Read(NativeEditorData native, EquipmentSpec piece)
+        internal static ProtectionCharacteristics Read(NativeEditorData native, EquipmentSpec piece, GraphItemArt art = null)
         {
             NativeMenuContext.RequireMainThread();
-            var item = new VirtualEquipmentBuilder(native.Create, false).CreatePresentation(piece);
+            Item item;
+            using (RuntimeDiagnostics.Measure(DiagnosticWork.DetachedEquipment))
+                item = new VirtualEquipmentBuilder(native.Create, false).CreatePresentation(piece);
+            art?.ObserveConfigured(item);
             var lines = new List<Line>();
             foreach (var attribute in item.Attributes.Take(128))
             {
@@ -73,6 +76,7 @@ namespace AmmoGraph.Client
                     Equals(attribute.Id, EItemAttributeId.MaxDurability) || !NativeProvider(attribute.FullStringValue) ||
                     !NativeProvider(attribute.StringValue) || !NativeProvider(attribute.Base) || !NativeProvider(attribute.DisplayNameFunc) ||
                     !NativeProvider(attribute.MultiLineInfo)) continue;
+                using (RuntimeDiagnostics.Measure(DiagnosticWork.Characteristics))
                 try
                 {
                     string value = attribute.FullStringValue?.Invoke();

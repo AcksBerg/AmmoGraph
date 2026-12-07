@@ -273,6 +273,7 @@ namespace AmmoGraph.Client
             GraphUi.Paint(inspection.Window, WindowBackground, true);
             PassiveEftVisuals.Place(protectionSkin.Frame, inspection.Window, "Native Inspect frame");
             FocusInspection(inspection);
+            RuntimeDiagnostics.Current?.Event("Inspect opened owned_windows=" + inspections.Count);
             inspection.Position = PlaceWindow(inspection.Window, inspection.Position, 540, 527);
             RefreshInspections();
         }
@@ -289,6 +290,7 @@ namespace AmmoGraph.Client
         {
             if (!inspections.Remove(inspection)) return;
             DestroyPopup(inspection.Window);
+            RuntimeDiagnostics.Current?.Event("Inspect closed owned_windows=" + inspections.Count);
             selectedPath = inspections.LastOrDefault()?.Path ?? Array.Empty<string>();
         }
 
@@ -352,6 +354,11 @@ namespace AmmoGraph.Client
 
         void RenderInspection(ProtectionInspection inspection, EquipmentSpec piece)
         {
+            using (RuntimeDiagnostics.Measure(DiagnosticWork.ProtectionRebuild)) BuildInspection(inspection, piece);
+        }
+
+        void BuildInspection(ProtectionInspection inspection, EquipmentSpec piece)
+        {
             float scrollOffset = inspection.Scroll?.content.anchoredPosition.y ?? 0;
             // Preserve the passive frame and window transform while rebuilding the content.
             var previous = inspection.Window.Find("Inspect content");
@@ -391,7 +398,7 @@ namespace AmmoGraph.Client
                 ProtectionImage(picture, piece.Template);
                 try
                 {
-                    characteristics = ProtectionCharacteristics.Read(native, piece);
+                    characteristics = ProtectionCharacteristics.Read(native, piece, art);
                     DrawCharacteristics(flow, preview, characteristics);
                 }
                 catch (Exception error) { flow.Text(NativeEditorData.Issue(error).Text(text), 37, 13, GraphUi.Muted); }
