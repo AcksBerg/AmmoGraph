@@ -212,20 +212,34 @@ namespace AmmoGraph.Client
             PassiveEftVisuals.Artwork skin;
             try { skin = PassiveEftVisuals.Load(PassiveEftVisuals.WindowKind.Confirmation); }
             catch (Exception error) { Error(new EditorIssue("Editor.PassiveUnavailable", error.Message)); return; }
-            var panel = PushPopup("AmmoGraph confirmation", .25f, .22f, .75f, .78f);
+            var panel = PushPopup("AmmoGraph confirmation", 0, 0, 1, 1);
             PassiveEftVisuals.Place(skin.Frame, panel, "Native confirmation frame");
-            var flow = new EditorFlow(ui, panel);
-            flow.Text(title, 47, 24, GraphUi.Accent);
-            var message = GraphUi.Scroll(panel, "Confirmation details", false, true);
-            GraphUi.Anchor(EditorFlow.Rect(message), 0, 0, 1, 1, 12, 65, -12, -52);
-            GraphUi.AddVerticalScrollbar(message);
-            var label = ui.Label(message.content, detail, 18, TextAlignmentOptions.TopLeft);
+            var caption = ui.Label(panel, title, 20);
+            caption.color = GraphUi.Accent;
+            GraphUi.Anchor(caption.rectTransform, 0, 1, 1, 1, 12, -36, -12, -5);
+            var label = ui.Label(panel, detail, 16, TextAlignmentOptions.TopLeft);
             label.enableWordWrapping = true;
-            float height = Mathf.Max(140, label.GetPreferredValues(detail, Mathf.Max(260, panel.rect.width - 45), 4096).y + 22);
-            EditorFlow.Place(label.rectTransform, 0, 1, 4, height);
-            message.content.sizeDelta = new Vector2(0, height + 12);
+            label.richText = false;
+            const float header = 38, footer = 43, padding = 12;
+            float width = Mathf.Min(520, root.rect.width - 8);
+            float room = Mathf.Max(20, Mathf.Min(440, root.rect.height - 8) - header - footer);
+            float height = Mathf.Ceil(label.GetPreferredValues(detail, Mathf.Max(1, width - padding * 2), 4096).y) + 5;
+            if (height > room)
+            {
+                var scroll = GraphUi.Scroll(panel, "Confirmation details", false, true);
+                GraphUi.Anchor(EditorFlow.Rect(scroll), 0, 0, 1, 1, padding, footer, -padding, -header);
+                GraphUi.AddVerticalScrollbar(scroll);
+                height = Mathf.Ceil(label.GetPreferredValues(detail, Mathf.Max(1, width - padding * 2 - 18), 4096).y) + 5;
+                label.rectTransform.SetParent(scroll.content, false);
+                EditorFlow.Place(label.rectTransform, 0, 1, 0, height);
+                scroll.content.sizeDelta = new Vector2(0, height);
+                height = room;
+            }
+            else GraphUi.Anchor(label.rectTransform, 0, 0, 1, 1, padding, footer, -padding, -header);
+            float totalHeight = header + height + footer;
+            PlaceWindow(panel, new Vector2((root.rect.width - width) / 2, (root.rect.height - totalHeight) / 2), width, totalHeight);
             var buttons = GraphUi.Rect("Confirm or cancel", panel);
-            GraphUi.Anchor(buttons, 0, 0, 1, 0, 10, 9, -10, 55);
+            GraphUi.Anchor(buttons, 0, 0, 1, 0, padding, 6, -padding, 36);
             Button(buttons, 0, .48f, T("Editor.Cancel"), CloseModal);
             Button(buttons, .52f, 1, T("Editor.Confirm"), () => { CloseModal(); accept(); });
         }

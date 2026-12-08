@@ -33,43 +33,75 @@ namespace AmmoGraph.Client
                 .Select(preset => new NativeMagazinePresetImport(preset)).ToArray() ?? Array.Empty<NativeMagazinePresetImport>();
         }
 
-        internal MagazineImport Import(NativeEditorData native, string template)
+        internal NativeMagazinePattern Pattern() => new NativeMagazinePattern(Cells, Top, Bottom);
+
+        static MagPreset DetachedPreset(NativeMagazinePattern pattern)
+        {
+            var preset = new MagPreset(new MongoID(NativeBallisticsAdapter.FreshId()), "AmmoGraph");
+            preset.TopCount = pattern.TopCount;
+            preset.BottomCount = pattern.BottomCount;
+            if (preset.TopCount != pattern.TopCount || preset.BottomCount != pattern.BottomCount)
+                throw Invalid("Editor.PresetIncompatible");
+            return preset;
+        }
+
+        internal static bool CanMove(NativeMagazinePattern pattern, int index, bool up) => up
+            ? (index < 4 || pattern.TopCount == 0) && (pattern.BottomCount != 0 || index != 0 || pattern.LoopLength > 1)
+            : (index > 0 || pattern.BottomCount == 0) && (pattern.TopCount != 0 || index != 4 || pattern.LoopLength > 1);
+
+        internal static NativeMagazinePattern Move(NativeMagazinePattern pattern, int index, bool up)
+        {
+            if (!CanMove(pattern, index, up)) return pattern;
+            var preset = DetachedPreset(pattern);
+            var cells = pattern.Cells.ToArray();
+            if (up && index == pattern.TopStart - 1) preset.TopCount++;
+            else if (up && index == pattern.BottomCount - 1) preset.BottomCount--;
+            else if (!up && index == pattern.TopStart) preset.TopCount--;
+            else if (!up && index == pattern.BottomCount) preset.BottomCount++;
+            else
+            {
+                int next = index + (up ? 1 : -1);
+                var previous = cells[index];
+                cells[index] = cells[next];
+                cells[next] = previous;
+            }
+            return new NativeMagazinePattern(cells, preset.TopCount, preset.BottomCount);
+        }
+
+        internal MagazineImport Import(NativeEditorData native, string template) => Expand(native, template, Caliber, Pattern());
+
+        internal static MagazineImport Expand(NativeEditorData native, string template, string caliber, NativeMagazinePattern pattern)
         {
             NativeMenuContext.RequireMainThread();
             if (template == null || !(native.Create(template) is Magazine magazine) || magazine.Owner != null || magazine.CurrentAddress != null)
                 throw Invalid("Editor.MustSelectMagazine");
-            if (Cells.Length != 5 || Top < 0 || Bottom < 0 || Top + Bottom > Cells.Length || magazine.MaxCount < 1 ||
-                magazine.MaxCount > EditorDraft.MaximumGeneratedRounds)
+            if (magazine.MaxCount < 1 || magazine.MaxCount > EditorDraft.MaximumGeneratedRounds || magazine.Cartridges.Count != 0 ||
+                string.IsNullOrEmpty(caliber))
                 throw Invalid("Editor.PresetIncompatible");
+            if (!pattern.HasRepeatingAmmo) throw Invalid("Editor.PatternEmptyLoop");
+            int fixedCount = pattern.Cells.Take(pattern.BottomCount).Concat(pattern.Cells.Skip(pattern.TopStart))
+                .Sum(cell => cell?.Count ?? 0);
+            if (fixedCount > magazine.MaxCount) throw Invalid("Editor.PatternFixedCount");
+
             var compatible = native.CompatibleCartridges(template);
-            int fixedCount = 0, loopCount = 0;
-            var preset = new MagPreset(new MongoID(NativeBallisticsAdapter.FreshId()), "AmmoGraph");
-            if (!string.IsNullOrEmpty(caliber)) preset.SetCaliber(caliber);
-            preset.TopCount = Top;
-            preset.BottomCount = Bottom;
-            if (preset.TopCount != Top || preset.BottomCount != Bottom)
-                throw Invalid("Editor.PresetIncompatible");
-            for (int i = 0; i < Cells.Length; i++)
+            var preset = DetachedPreset(pattern);
+            preset.SetCaliber(caliber);
+            for (int i = 0; i < pattern.Cells.Count; i++)
             {
-                var cell = Cells[i];
+                var cell = pattern.Cells[i];
                 if (cell == null) continue;
-                if (cell.Count < 1 || cell.Count > ushort.MaxValue || !compatible.Contains(cell.Template))
-                    throw Invalid("Editor.PresetIncompatible");
-                if (!(native.Create(cell.Template) is Ammo ammo)) throw Invalid("Editor.PresetIncompatible");
-                if (!string.IsNullOrEmpty(preset.Caliber) && preset.Caliber != ammo.AmmoTemplate.Caliber)
+                if (!compatible.Contains(cell.Template) || !(native.Create(cell.Template) is Ammo ammo) ||
+                    ammo.AmmoTemplate.Caliber != caliber)
                     throw Invalid("Editor.PresetIncompatible");
                 preset.SetItem(ammo.AmmoTemplate, (ushort)cell.Count, i);
-                if (preset.Items[i]?.TemplateId.ToString() != cell.Template)
+                if (preset.Items[i]?.TemplateId.ToString() != cell.Template || preset.Items[i]?.Count != cell.Count)
                     throw Invalid("Editor.PresetIncompatible");
-                if (i < Bottom || i >= Cells.Length - Top) fixedCount += cell.Count;
-                else loopCount += cell.Count;
             }
-            if (fixedCount > magazine.MaxCount || fixedCount < magazine.MaxCount && loopCount == 0)
-                throw Invalid("Editor.PresetLoop");
 
-            // The game returns shared scratch storage. Copy all loading entries before any UI or other planner work.
-            var load = preset.GetMagTemplate(magazine).SelectMany(part =>
-                Enumerable.Repeat(part.TemplateId.ToString(), part.Count)).ToArray();
+            // The game returns shared scratch storage. Copy template IDs and counts before doing other UI work.
+            var groups = preset.GetMagTemplate(magazine).Select(part => new CartridgeGroup(part.TemplateId.ToString(), part.Count)).ToArray();
+            if (groups.Sum(group => (long)group.Count) != magazine.MaxCount) throw Invalid("Editor.PresetIncompatible");
+            var load = groups.SelectMany(group => Enumerable.Repeat(group.Template, group.Count)).ToArray();
             if (load.Length != magazine.MaxCount || magazine.Cartridges.Count != 0 || !load.All(compatible.Contains))
                 throw Invalid("Editor.PresetIncompatible");
             Array.Reverse(load);

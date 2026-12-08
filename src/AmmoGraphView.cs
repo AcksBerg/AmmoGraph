@@ -342,7 +342,7 @@ namespace AmmoGraph.Client
             bool available = catalog != null;
             simulatorPanel.gameObject.SetActive(simulator);
             if (simulator && editor == null)
-                editor = new SimulatorEditorView(simulatorPanel, Ui, application, announce, () => OpenSettings(GraphSettings.MagazineExclusions));
+                editor = new SimulatorEditorView(simulatorPanel, Ui, application, announce);
             if (!simulator) editor?.Hide();
             graphBody.gameObject.SetActive(!simulator && available);
             statePanel.gameObject.SetActive(!simulator && !available);

@@ -19,6 +19,7 @@ internal static class InfrastructureChecks
         Reference().GetAwaiter().GetResult();
         StateAndStorage();
         EditorConfiguration();
+        NativeMagazineConfiguration();
         Console.WriteLine(checks + " client infrastructure checks passed");
     }
 
@@ -219,6 +220,42 @@ internal static class InfrastructureChecks
                 "failed write leaves existing file intact");
         }
         finally { Directory.Delete(directory, true); }
+    }
+
+    static void NativeMagazineConfiguration()
+    {
+        const string magazine = "cccccccccccccccccccccccc";
+        var old = new SimulationRequest(new[] { Template, Missing, Template }, Array.Empty<EquipmentSpec>(), "Eyes",
+            ImpactApproach.Above, 42, 4, magazine, null, 30);
+        var cells = new[] { new CartridgeGroup(Template, 1), null, new CartridgeGroup(Missing, 3), null, new CartridgeGroup(Template, 2) };
+        var pattern = new NativeMagazinePattern(cells, 1, 2);
+        cells[1] = cells[0];
+        Require(pattern.Cells.Count == 5 && pattern.Cells[1] == null && pattern.Cells[3] == null && pattern.HasRepeatingAmmo &&
+            pattern.Section(4) == 0 && pattern.Section(3) == 1 && pattern.Section(1) == 2,
+            "native magazine preserves nullable positions and asymmetric section boundaries");
+        var cleared = pattern.WithCell(2, null);
+        Require(!cleared.HasRepeatingAmmo && cleared.Cells[0].Count == 1 && cleared.Cells[4].Count == 2 &&
+            !pattern.Retain(id => id == Template).HasRepeatingAmmo && pattern.Cells[2].Count == 3,
+            "clearing or filtering a cartridge preserves other cell positions, counts and the source pattern");
+        var edited = EditorDraft.WithNativePattern(old, magazine, pattern, old.FiringOrder);
+        var target = EditorDraft.WithTarget(edited, "NeckFront", ImpactApproach.Front, 50);
+        var persisted = ClientJson.Read<SimulationRequest>(ClientJson.Write(target), 64);
+        Require(persisted.NativePattern.TopCount == 1 && persisted.NativePattern.BottomCount == 2 &&
+            persisted.NativePattern.Cells[1] == null && persisted.NativePattern.Cells[2].Count == 3 &&
+            persisted.FiringOrder.SequenceEqual(old.FiringOrder) && old.NativePattern == null && old.ImportedMagazineCapacity == 30,
+            "native pattern and exact firing order round-trip while a historical partial request stays intact");
+        var preferredOrder = new[] { "A", "B", "C" };
+        Require(EditorDraft.InitialCaliber(preferredOrder, new[] { "B" }, new[] { "A", "B" }) == "B" &&
+            EditorDraft.InitialCaliber(preferredOrder, new[] { "B", "A" }, new[] { "B", "A" }) == "A" &&
+            EditorDraft.InitialCaliber(preferredOrder, new[] { "C" }, new[] { "B", "A" }) == "A",
+            "initial caliber prefers eligible graph selections in graph order, then falls back to the effective catalog");
+        var many = EditorDraft.WithMagazine(old, Enumerable.Range(0, 7).Select(i => i % 2 == 0 ? Template : Missing), magazine);
+        Require(EditorDraft.LegacyPatternCandidate(many) == null && many.FiringOrder.Count == 7,
+            "an unrepresentable legacy order is not truncated to five cells");
+        bool rejected = false;
+        try { new NativeMagazinePattern(cells, 3, 2); }
+        catch (ArgumentException) { rejected = true; }
+        Require(rejected, "native partition must allocate at least one repeating cell");
     }
 
     static string Tag(string revision) => "\"" + revision + "\"";

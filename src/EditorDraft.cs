@@ -55,6 +55,42 @@ namespace AmmoGraph.Client
         }
     }
 
+    public sealed class NativeMagazinePattern
+    {
+        internal const int CellCount = 5;
+        public IReadOnlyList<CartridgeGroup> Cells { get; }
+        public int TopCount { get; }
+        public int BottomCount { get; }
+
+        [JsonConstructor]
+        public NativeMagazinePattern(IEnumerable<CartridgeGroup> cells, int topCount, int bottomCount)
+        {
+            Cells = SimulationRequest.Freeze(cells);
+            if (Cells.Count != CellCount || topCount < 0 || topCount >= CellCount || bottomCount < 0 ||
+                bottomCount >= CellCount || topCount + bottomCount >= CellCount || Cells.Any(cell => cell != null &&
+                    (string.IsNullOrWhiteSpace(cell.Template) || cell.Count < 1 || cell.Count > ushort.MaxValue)))
+                throw new ArgumentException("Invalid native magazine cells or section boundaries");
+            TopCount = topCount;
+            BottomCount = bottomCount;
+        }
+
+        internal static NativeMagazinePattern Empty { get; } = new NativeMagazinePattern(new CartridgeGroup[CellCount], 1, 1);
+        internal int TopStart => CellCount - TopCount;
+        internal int LoopLength => TopStart - BottomCount;
+        internal bool HasRepeatingAmmo => Cells.Skip(BottomCount).Take(LoopLength).Any(cell => cell != null);
+        internal int Section(int index) => index >= TopStart ? 0 : index < BottomCount ? 2 : 1;
+
+        internal NativeMagazinePattern WithCell(int index, CartridgeGroup cell)
+        {
+            var cells = Cells.ToArray();
+            cells[index] = cell;
+            return new NativeMagazinePattern(cells, TopCount, BottomCount);
+        }
+
+        internal NativeMagazinePattern Retain(Func<string, bool> accepts) => new NativeMagazinePattern(
+            Cells.Select(cell => cell == null || accepts(cell.Template) ? cell : null), TopCount, BottomCount);
+    }
+
     internal static class EditorDraft
     {
         // Bounds the number of characters/data allocated by a single editing gesture.
@@ -64,11 +100,15 @@ namespace AmmoGraph.Client
 
         internal static SimulationRequest WithEquipment(SimulationRequest draft, IReadOnlyList<EquipmentSpec> equipment) =>
             new SimulationRequest(draft.FiringOrder, equipment, draft.HitZone, draft.Approach, draft.PelletHitPercent,
-                draft.Seed, draft.MagazineTemplate, draft.EditorPattern, draft.ImportedMagazineCapacity);
+                draft.Seed, draft.MagazineTemplate, draft.EditorPattern, draft.ImportedMagazineCapacity, draft.NativePattern);
 
         internal static SimulationRequest WithTarget(SimulationRequest draft, string zone, ImpactApproach approach, double percent) =>
             new SimulationRequest(draft.FiringOrder, draft.Equipment, zone, approach, percent,
-                draft.Seed, draft.MagazineTemplate, draft.EditorPattern, draft.ImportedMagazineCapacity);
+                draft.Seed, draft.MagazineTemplate, draft.EditorPattern, draft.ImportedMagazineCapacity, draft.NativePattern);
+
+        internal static SimulationRequest WithNativePattern(SimulationRequest draft, string template, NativeMagazinePattern pattern,
+            IEnumerable<string> firingOrder) => new SimulationRequest(firingOrder, draft.Equipment, draft.HitZone, draft.Approach,
+                draft.PelletHitPercent, draft.Seed, template, null, null, pattern);
 
         internal static SimulationRequest WithMagazine(SimulationRequest draft, IEnumerable<string> order, string template,
             MagazinePattern pattern = null, int? capacity = null) =>
@@ -85,8 +125,36 @@ namespace AmmoGraph.Client
             return WithMagazine(draft, order, draft.MagazineTemplate, pattern, draft.ImportedMagazineCapacity);
         }
 
+        internal static string InitialCaliber(IEnumerable<string> graphOrder, IEnumerable<string> selected,
+            IEnumerable<string> eligible)
+        {
+            var available = new HashSet<string>(eligible, StringComparer.Ordinal);
+            var preferred = new HashSet<string>(selected, StringComparer.Ordinal);
+            var ordered = graphOrder.Concat(available.OrderBy(id => id, StringComparer.Ordinal))
+                .Where(available.Contains).Distinct().ToArray();
+            return ordered.FirstOrDefault(preferred.Contains) ?? ordered.FirstOrDefault();
+        }
+
+        internal static NativeMagazinePattern LegacyPatternCandidate(SimulationRequest draft)
+        {
+            var legacy = draft.EditorPattern;
+            var start = legacy?.Start ?? Array.Empty<CartridgeGroup>();
+            var middle = legacy?.Middle ?? Groups(draft.FiringOrder);
+            var end = legacy?.End ?? Array.Empty<CartridgeGroup>();
+            if (middle.Count == 0 || start.Count + middle.Count + end.Count > NativeMagazinePattern.CellCount ||
+                start.Concat(middle).Concat(end).Any(cell => cell == null || string.IsNullOrWhiteSpace(cell.Template) ||
+                    cell.Count < 1 || cell.Count > ushort.MaxValue)) return null;
+            var cells = new CartridgeGroup[NativeMagazinePattern.CellCount];
+            end.Reverse().ToArray().CopyTo(cells, 0);
+            middle.Reverse().ToArray().CopyTo(cells, end.Count);
+            start.Reverse().ToArray().CopyTo(cells, cells.Length - start.Count);
+            return new NativeMagazinePattern(cells, start.Count, end.Count);
+        }
+
         internal static IEnumerable<string> ConfiguredCartridges(SimulationRequest draft)
         {
+            if (draft.NativePattern != null)
+                return draft.NativePattern.Cells.Where(cell => cell != null).Select(cell => cell.Template);
             var pattern = draft.EditorPattern;
             return pattern == null ? draft.FiringOrder : draft.FiringOrder.Concat(
                 pattern.Start.Concat(pattern.Middle).Concat(pattern.End).Select(group => group.Template));

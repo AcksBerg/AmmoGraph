@@ -16,7 +16,7 @@ namespace AmmoGraph.Client
         internal sealed class Artwork
         {
             internal Image Frame, Caption, Row, Selector, ConditionTrack, ConditionFill, EmptyMagazine, PresetFrame,
-                PresetOpen, PresetClosed, Increment, Decrement;
+                PresetOpen, PresetClosed, Increment, Decrement, MoveUp, MoveDown, InvalidLoop;
             internal Sprite[] Pattern;
             internal Sprite Weight;
         }
@@ -60,8 +60,11 @@ namespace AmmoGraph.Client
                 Pattern = new[] { (Sprite)Get(cell, "_topIcon"), (Sprite)Get(cell, "_loopIcon"), (Sprite)Get(cell, "_bottomIcon") },
                 EmptyMagazine = FirstArtwork(((GameObject)Get(window, "_emptyIcon")).transform),
                 PresetFrame = FirstArtwork(((GameObject)Get(window, "_presetsContainer")).transform),
-                PresetOpen = FirstArtwork(((Component)Get(window, "_hideListButton")).transform),
-                PresetClosed = FirstArtwork(((Component)Get(window, "_showListButton")).transform),
+                PresetOpen = PresetIcon((Component)Get(window, "_hideListButton")),
+                PresetClosed = PresetIcon((Component)Get(window, "_showListButton")),
+                InvalidLoop = FirstArtwork(((GameObject)Get(Get(editor, "_loopGroup"), "Blocker")).transform),
+                MoveUp = ((Button)Get(cell, "_moveUpButton")).image,
+                MoveDown = ((Button)Get(cell, "_moveDownButton")).image,
                 Increment = ((Button)Get(cell, "_incrementButton")).image,
                 Decrement = ((Button)Get(cell, "_decrementButton")).image
             };
@@ -69,6 +72,9 @@ namespace AmmoGraph.Client
 
         static Image FirstArtwork(Transform root) =>
             root.GetComponentsInChildren<Image>(true).FirstOrDefault(image => image.sprite != null);
+
+        static Image PresetIcon(Component button) => button.GetComponentsInChildren<Image>(true)
+            .FirstOrDefault(image => image.name == "NormalIcon" && image.sprite != null);
 
         static Image FindFrame(Transform root)
         {

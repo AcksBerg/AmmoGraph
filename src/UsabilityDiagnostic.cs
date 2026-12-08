@@ -243,16 +243,13 @@ namespace AmmoGraph.Client
                         ProbePassiveItem(magazine, "Magazine");
                         Capture("partial-firing-order");
                         untouched = editor.Draft;
-                        afterCapture = () =>
-                        {
-                            Click(FindButton(magazine, "Pattern"));
-                            Check(editor.Draft.FiringOrder.SequenceEqual(untouched.FiringOrder), "entering pattern mode retains exact partial order");
-                        };
+                        Check(editor.Draft.NativePattern == null && editor.Draft.FiringOrder.Count == 3,
+                            "five-cell editor preserves an unrepresentable imported partial order");
                         break;
                     case 16:
                         var presetWindow = Area(editor, "Native Magazine Presets");
                         Capture("native-magazine");
-                        afterCapture = () => Click(FindButton(presetWindow, "Game presets"));
+                        afterCapture = () => Click(FindButton(presetWindow, "Presets"));
                         break;
                     case 17:
                         var source = ItemUiContext.Instance.Session.MagBuildsStorage.Presets.Single(value => value.Name == ResearchPreset);
@@ -260,7 +257,8 @@ namespace AmmoGraph.Client
                         var oracle = source.GetMagTemplate(virtualMag).SelectMany(part => Enumerable.Repeat(part.TemplateId.ToString(), part.Count)).Reverse().ToArray();
                         Click(FindButton(Area(editor, "Simulator preset selection"), "Magazine choice " + ResearchPreset));
                         Click(FindButton(Area(editor, "AmmoGraph confirmation"), "Confirm"));
-                        Check(editor.Draft.FiringOrder.SequenceEqual(oracle) && editor.Draft.EditorPattern == null &&
+                        Check(editor.Draft.FiringOrder.SequenceEqual(oracle) && editor.Draft.NativePattern?.TopCount == source.TopCount &&
+                            editor.Draft.NativePattern.BottomCount == source.BottomCount &&
                             virtualMag.Cartridges.Count == 0, "populated session import matches every native firing position");
                         var snapshots = application.ReadGameMagazinePresets();
                         var second = ItemUiContext.Instance.Session.MagBuildsStorage.Presets.Single(value => value.Name == "Two bottom fixture");

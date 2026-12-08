@@ -12,50 +12,131 @@ namespace AmmoGraph.Client
 {
     internal sealed partial class SimulatorEditorView
     {
-        static readonly string[] PatternNames = { "Editor.Start", "Editor.Middle", "Editor.End" };
-        static readonly int[] PatternCells = { 1, 3, 1 };
+        static readonly string[] PatternNames = { "Editor.Top", "Editor.Repeating", "Editor.Bottom" };
         RectTransform presetModal;
-        bool fullOrder;
-        int loadPage;
+        Dictionary<string, EditorItem[]> magazineCatalog;
+        ReferenceAmmo[] allowedRounds;
+        SimulationRequest reconciledMagazine;
+        EditorIssue patternIssue, catalogIssue;
 
         string ActiveCaliber => application.State.SimulatorCaliber;
+        NativeMagazinePattern DisplayPattern => Draft.NativePattern ?? NativeMagazinePattern.Empty;
+        static bool LegacyLoad(SimulationRequest draft) => draft.NativePattern == null &&
+            (draft.EditorPattern != null || draft.ImportedMagazineCapacity.HasValue || draft.FiringOrder.Count != 0);
 
-        IEnumerable<ReferenceAmmo> AllowedRounds()
+        void InvalidateMagazineCatalog()
         {
-            if (reference == null) return Enumerable.Empty<ReferenceAmmo>();
+            magazineCatalog = null;
+            allowedRounds = null;
+            reconciledMagazine = null;
+            catalogIssue = null;
+        }
+
+        ReferenceAmmo[] AllowedRounds()
+        {
+            if (reference == null) return Array.Empty<ReferenceAmmo>();
+            if (allowedRounds != null) return allowedRounds;
             var filter = reference.Selector(application.State.Graph);
-            return reference.Reference.Data.Ammunition.Where(entry => entry.Variant != "pellet" &&
-                filter.Allowed(entry) && native.SupportsCartridge(entry.TemplateId));
+            return allowedRounds = reference.Reference.Data.Ammunition.Where(entry => entry.Variant != "pellet" &&
+                filter.Allowed(entry) && native.SupportsCartridge(entry.TemplateId)).ToArray();
         }
 
         string EffectiveCaliber(string template) => native.Describe(template)?.Caliber;
 
-        EditorItem[] EligibleRounds(string caliber, string magazine)
+        Dictionary<string, EditorItem[]> MagazineCatalog()
         {
-            if (caliber == null || magazine != null && native.Describe(magazine)?.Supported != true) return Array.Empty<EditorItem>();
-            var compatible = magazine == null ? null : native.CompatibleCartridges(magazine);
-            return AllowedRounds().Select(entry => native.Describe(entry.TemplateId)).Where(item =>
-                item.Caliber == caliber && (compatible == null || compatible.Contains(item.Id))).Distinct()
-                .OrderBy(item => item.ShortName, StringComparer.CurrentCultureIgnoreCase).ToArray();
+            if (magazineCatalog != null) return magazineCatalog;
+            try { return magazineCatalog = ReadMagazineCatalog(); }
+            catch (Exception error) when (!(error is OutOfMemoryException))
+            {
+                catalogIssue = NativeEditorData.Issue(error);
+                return magazineCatalog = new Dictionary<string, EditorItem[]>(StringComparer.Ordinal);
+            }
         }
 
-        bool MagazineAccepts(string template, string caliber)
+        Dictionary<string, EditorItem[]> ReadMagazineCatalog()
         {
-            if (template == null) return true;
-            return native.Describe(template)?.Supported == true &&
-                native.CompatibleCartridges(template).Any(round => EffectiveCaliber(round) == caliber);
+            var byRound = AllowedRounds().GroupBy(entry => entry.TemplateId).ToDictionary(group => group.Key,
+                group => EffectiveCaliber(group.Key), StringComparer.Ordinal);
+            var lists = new Dictionary<string, List<EditorItem>>(StringComparer.Ordinal);
+            var excluded = new HashSet<string>(application.State.Graph.ExcludedMagazines, StringComparer.Ordinal);
+            foreach (var item in native.Magazines())
+            {
+                if (!item.Supported || excluded.Contains(item.Id)) continue;
+                var calibers = native.CompatibleCartridges(item.Id).Where(byRound.ContainsKey)
+                    .Select(round => byRound[round]).Where(caliber => caliber != null).Distinct();
+                foreach (var caliber in calibers)
+                {
+                    if (native.Capacity(item.Id) < 1 || native.Capacity(item.Id) > EditorDraft.MaximumGeneratedRounds) break;
+                    if (!lists.TryGetValue(caliber, out var list)) lists.Add(caliber, list = new List<EditorItem>());
+                    list.Add(item);
+                }
+            }
+            return lists.ToDictionary(entry => entry.Key, entry => entry.Value.ToArray(), StringComparer.Ordinal);
+        }
+
+        EditorItem[] EligibleMagazines(string caliber) => caliber != null && MagazineCatalog().TryGetValue(caliber, out var choices)
+            ? choices : Array.Empty<EditorItem>();
+
+        EditorItem[] EligibleRounds(string caliber, string magazine)
+        {
+            if (magazine == null) return Array.Empty<EditorItem>();
+            var compatible = native.CompatibleCartridges(magazine);
+            return AllowedRounds().Select(entry => native.Describe(entry.TemplateId)).Where(item =>
+                item.Caliber == caliber && compatible.Contains(item.Id)).Distinct()
+                .OrderBy(item => item.ShortName, StringComparer.CurrentCultureIgnoreCase).ThenBy(item => item.Id, StringComparer.Ordinal).ToArray();
         }
 
         void ResolveSimulatorCaliber()
         {
-            if (native == null || ActiveCaliber != null) return;
+            if (native == null || reference == null) return;
             var draft = Draft;
-            var actual = EditorDraft.ConfiguredCartridges(draft).Select(EffectiveCaliber).Distinct().Take(2).ToArray();
-            if (actual.Length == 0 && draft.MagazineTemplate != null && native.Describe(draft.MagazineTemplate)?.Supported == true)
-                actual = native.CompatibleCartridges(draft.MagazineTemplate).Select(EffectiveCaliber).Distinct().Take(2).ToArray();
-            if (actual.Length != 1 || actual[0] == null) return;
-            application.State.SimulatorCaliber = actual[0];
-            application.QueueGraphSave();
+            if (reconciledMagazine != null && SameLoading(reconciledMagazine, draft)) return;
+            var catalog = MagazineCatalog();
+            string previous = ActiveCaliber;
+            string caliber = previous ?? EditorDraft.InitialCaliber(reference.Calibers.Select(entry => GraphCatalog.RawCaliber(entry.Id)),
+                application.State.Graph.Calibers.Select(GraphCatalog.RawCaliber), catalog.Keys);
+            var eligible = EligibleMagazines(caliber);
+            if (caliber != previous)
+            {
+                application.State.SimulatorCaliber = caliber;
+                application.QueueGraphSave();
+            }
+            patternIssue = null;
+            if (LegacyLoad(draft))
+            {
+                if (eligible.Any(item => item.Id == draft.MagazineTemplate) && TryMigrateMagazine(draft, caliber, out var migrated))
+                    Commit(migrated);
+            }
+            else if (draft.MagazineTemplate == null && eligible.Length != 0)
+                ApplyNativePattern(eligible[0].Id, DisplayPattern);
+            else if (draft.NativePattern != null && draft.MagazineTemplate != null && caliber != null)
+            {
+                var result = Plan(draft.MagazineTemplate, caliber, draft.NativePattern, out patternIssue);
+                if (!draft.FiringOrder.SequenceEqual(result))
+                    Commit(EditorDraft.WithNativePattern(draft, draft.MagazineTemplate, draft.NativePattern, result));
+            }
+            reconciledMagazine = Draft;
+            magazineDirty = true;
+        }
+
+        static bool SameLoading(SimulationRequest first, SimulationRequest second) => ReferenceEquals(first, second) ||
+            first.MagazineTemplate == second.MagazineTemplate && ReferenceEquals(first.NativePattern, second.NativePattern) &&
+            ReferenceEquals(first.EditorPattern, second.EditorPattern) && first.ImportedMagazineCapacity == second.ImportedMagazineCapacity &&
+            first.FiringOrder.SequenceEqual(second.FiringOrder);
+
+        bool TryMigrateMagazine(SimulationRequest draft, string caliber, out SimulationRequest migrated)
+        {
+            migrated = null;
+            int capacity = native.Capacity(draft.MagazineTemplate);
+            if (capacity < 1 || draft.FiringOrder.Count != capacity ||
+                draft.ImportedMagazineCapacity.HasValue && draft.ImportedMagazineCapacity != capacity) return false;
+            var pattern = EditorDraft.LegacyPatternCandidate(draft);
+            if (pattern == null) return false;
+            var order = Plan(draft.MagazineTemplate, caliber, pattern, out var issue);
+            if (issue != null || !draft.FiringOrder.SequenceEqual(order)) return false;
+            migrated = EditorDraft.WithNativePattern(draft, draft.MagazineTemplate, pattern, order);
+            return true;
         }
 
         string CaliberCaption(string caliber)
@@ -69,53 +150,54 @@ namespace AmmoGraph.Client
 
         void SelectCaliber(string caliber)
         {
+            if (caliber == ActiveCaliber) return;
+            var magazine = EligibleMagazines(caliber).FirstOrDefault();
+            if (magazine == null) { MagazineError(new EditorIssue("Editor.NoEligibleMagazines")); return; }
+            var compatible = native.CompatibleCartridges(magazine.Id);
             var before = Draft;
-            bool keepMagazine = MagazineAccepts(before.MagazineTemplate, caliber);
-            var proposed = EditorDraft.ForCaliber(before, keepMagazine, id => EffectiveCaliber(id) == caliber);
-            Action apply = () =>
+            application.State.SimulatorCaliber = caliber;
+            if (LegacyLoad(before) && EditorDraft.ConfiguredCartridges(before).All(id =>
+                compatible.Contains(id) && EffectiveCaliber(id) == caliber) && before.FiringOrder.Count <= native.Capacity(magazine.Id))
             {
-                if (!ReferenceEquals(Draft, before)) { MagazineError(new EditorIssue("Editor.ConflictChanged")); return; }
-                application.State.SimulatorCaliber = caliber;
-                magazineDirty = true;
-                Commit(proposed);
-            };
-            if (ReferenceEquals(proposed, before)) { apply(); return; }
-            var detail = new List<string>();
-            if (before.MagazineTemplate != proposed.MagazineTemplate) detail.Add(T("Editor.CaliberClearsMagazine"));
-            if (before.EditorPattern != proposed.EditorPattern || before.FiringOrder.Count != proposed.FiringOrder.Count)
-                detail.Add(T("Editor.CaliberClearsLoad"));
-            Confirm(T("Editor.SelectCaliber"), CaliberCaption(caliber) + "\n\n" + string.Join("\n", detail), apply);
+                Commit(EditorDraft.WithMagazine(before, before.FiringOrder, magazine.Id, before.EditorPattern, native.Capacity(magazine.Id)));
+                return;
+            }
+            var pattern = before.NativePattern ?? EditorDraft.LegacyPatternCandidate(before) ?? NativeMagazinePattern.Empty;
+            ApplyNativePattern(magazine.Id, pattern.Retain(id => compatible.Contains(id) && EffectiveCaliber(id) == caliber));
         }
 
         void OpenCalibers(RectTransform anchor)
         {
             if (ToggleSelector(anchor) || modal != null || reference == null) return;
-            var entries = AllowedRounds().GroupBy(entry => EffectiveCaliber(entry.TemplateId)).Where(group => group.Key != null)
-                .Select(group => (Id: group.Key, Palette: reference.Caliber(group.First().CaliberId).ColorIndex))
-                .OrderBy(entry => CaliberCaption(entry.Id), StringComparer.CurrentCultureIgnoreCase).ToArray();
-            OpenMagazineChoices(T("Editor.SelectCaliber"), anchor, entries.Select(entry => new EditorChoice(
-                NativeScatterPlot.CaliberSymbol(entry.Palette) + " " + CaliberCaption(entry.Id), entry.Id,
-                () => SelectCaliber(entry.Id), selected: entry.Id == ActiveCaliber,
-                color: NativeScatterPlot.CaliberColor(entry.Palette))).ToArray());
+            var catalog = MagazineCatalog();
+            var known = reference.Calibers.GroupBy(entry => GraphCatalog.RawCaliber(entry.Id), StringComparer.Ordinal)
+                .ToDictionary(group => group.Key, group => group.First().ColorIndex, StringComparer.Ordinal);
+            var calibers = reference.Calibers.Select(entry => GraphCatalog.RawCaliber(entry.Id))
+                .Concat(catalog.Keys.OrderBy(id => id, StringComparer.Ordinal))
+                .Where(catalog.ContainsKey).Distinct(StringComparer.Ordinal);
+            OpenMagazineChoices(T("Editor.SelectCaliber"), anchor, calibers.Select((caliber, index) =>
+            {
+                int palette = known.TryGetValue(caliber, out int color) ? color : reference.Calibers.Length + index;
+                return new EditorChoice(NativeScatterPlot.CaliberSymbol(palette) + " " + CaliberCaption(caliber), caliber,
+                    () => SelectCaliber(caliber), selected: caliber == ActiveCaliber, color: NativeScatterPlot.CaliberColor(palette));
+            }).ToArray());
         }
 
         void DrawMagazine(EditorFlow flow)
         {
-            if (magazineArt == null)
-                magazineArt = PassiveEftVisuals.Load(PassiveEftVisuals.WindowKind.Magazine);
+            if (magazineArt == null) magazineArt = PassiveEftVisuals.Load(PassiveEftVisuals.WindowKind.Magazine);
             flow.Text(T("Editor.Magazine"), 30, 20, GraphUi.Accent);
             var heading = flow.Row(103, GraphUi.Background);
             var card = GraphUi.Rect("Magazine card", heading);
             GraphUi.Anchor(card, .73f, 0, 1, 1, 2, 0, -4, 0);
             var tile = GraphUi.Rect("Magazine artwork", card);
             GraphUi.Anchor(tile, 0, 0, 1, 1, 0, 0, 0, -24);
-            GraphUi.Paint(tile, GearBackground, true);
+            var artwork = CommonSlotArt();
+            CopySprite(tile, artwork.Background, artwork.Background == null ? (Color)GearBackground : Color.white, true);
             var input = tile.gameObject.AddComponent<ProtectionCardInput>();
             input.OwnsInput = () => Active && modal == null && tile.gameObject.activeInHierarchy;
             input.Select = () => ChooseMagazine(card);
-            SlotHeader(card, "Magazine", T("Editor.Magazine"),
-                protectionArtwork != null && protectionArtwork.TryGetValue("Headwear", out var style) ? style : null,
-                input, false, 24);
+            SlotHeader(card, "Magazine", T("Editor.Magazine"), artwork, input, false, 24);
             var current = native.Describe(Draft.MagazineTemplate);
             if (current?.Supported == true)
             {
@@ -132,110 +214,208 @@ namespace AmmoGraph.Client
             }
             else PassiveEftVisuals.Place(magazineArt.EmptyMagazine, tile, "Native empty magazine");
 
-            var caliber = ui.Button(heading, CaliberCaption(ActiveCaliber), () => OpenCalibers((RectTransform)heading), 16);
+            RectTransform caliberAnchor = null;
+            var caliber = ui.Button(heading, CaliberCaption(ActiveCaliber), () => OpenCalibers(caliberAnchor), 16);
+            caliber.gameObject.name = "Simulator caliber";
             caliber.interactable = reference != null;
-            GraphUi.Anchor(EditorFlow.Rect(caliber), 0, .56f, .71f, 1, 4, 0, -2, -4);
+            caliberAnchor = SelectorControl(caliber);
+            GraphUi.Anchor(caliberAnchor, 0, .54f, .71f, 1, 4, 0, -2, -4);
             var count = RowLabel(heading, 0, .71f, MagazineCount(), 15, GraphUi.Ink);
-            GraphUi.Anchor(count.rectTransform, 0, .27f, .71f, .57f, 5, 0, -2, 0);
-            var loose = Button(heading, 0, .32f, T("Editor.Loose"), () => SetMagazine(null));
-            GraphUi.Anchor(EditorFlow.Rect(loose), 0, 0, .32f, .25f, 4, 1, -3, 0);
-            loose.interactable = Draft.MagazineTemplate != null;
-            var exclusions = Button(heading, .33f, .71f, T("Graph.ExcludedMagazines"), openMagazineSettings);
-            GraphUi.Anchor(EditorFlow.Rect(exclusions), .33f, 0, .71f, .25f, 1, 1, -2, 0);
+            GraphUi.Anchor(count.rectTransform, 0, .05f, .71f, .52f, 5, 0, -2, 0);
 
-            var controls = flow.Row(34, GraphUi.Background);
-            var presets = ui.Button(controls, T("Editor.GamePresets"), () => OpenGamePresets(controls), 14);
-            presets.gameObject.name = "Preset button";
-            GraphUi.Anchor(EditorFlow.Rect(presets), 0, 0, .32f, 1, 2, 1, -3, -1);
-            var closedArt = PassiveEftVisuals.Place(magazineArt.PresetClosed, EditorFlow.Rect(presets), "Native preset closed artwork");
-            var openArt = PassiveEftVisuals.Place(magazineArt.PresetOpen, EditorFlow.Rect(presets), "Native preset open artwork");
-            var state = controls.gameObject.AddComponent<SimulatorPresetButton>();
-            state.Open = () => presetModal != null && modal == presetModal;
-            state.Button = presets;
-            state.OpenArt = openArt;
-            state.ClosedArt = closedArt;
-            state.Refresh();
-            Button(controls, .32f, .66f, T(Draft.EditorPattern == null ? "Editor.PatternMode" : "Editor.ExactMode"), ChangeMode);
-            Button(controls, .66f, 1, T("Editor.Order"), () => ShowFiringOrder(controls));
+            DrawMagazineControls(flow);
+            bool legacy = LegacyLoad(Draft);
+            if (legacy) flow.Text(T("Editor.LegacyMagazine"), 35, 14, GraphUi.Muted);
             DrawLoadingCells(flow);
-            if (MagazineExcluded()) flow.Text(T("Editor.MagazineExcluded"), 38, 15, GraphUi.Negative);
-            if (reference == null) flow.Text(T("Editor.MagazineReferenceMissing"), 38, 15, GraphUi.Muted);
-            var issue = magazineIssue ?? CaliberIssue();
-            if (issue != null) flow.Text(issue.Text(text), 43, 15, GraphUi.Negative);
-            else if (Draft.FiringOrder.Count == 0)
-                flow.Text(T(Draft.EditorPattern != null && Draft.EditorPattern.Loaded > 0 ? "Editor.PatternInvalid" : "Editor.EmptyMagazine"),
-                    34, 15, GraphUi.Muted);
+            if (reference == null) flow.Text(T("Editor.MagazineReferenceMissing"), 36, 14, GraphUi.Muted);
+            else if (catalogIssue != null) flow.Text(catalogIssue.Text(text), 36, 14, GraphUi.Negative);
+            else if (EligibleMagazines(ActiveCaliber).Length == 0)
+                flow.Text(T("Editor.NoEligibleMagazines"), 36, 14, GraphUi.Negative);
+            else if (application.State.Graph.ExcludedMagazines.Contains(Draft.MagazineTemplate))
+                flow.Text(T("Editor.MagazineExcluded"), 34, 14, GraphUi.Negative);
+            var issue = patternIssue ?? magazineIssue;
+            if (issue != null) flow.Text(issue.Text(text), 29, 14, GraphUi.Negative);
+            else if (!legacy && !DisplayPattern.HasRepeatingAmmo)
+                flow.Text(T("Editor.PatternEmptyLoop"), 29, 14, GraphUi.Muted);
         }
 
-        EditorIssue CaliberIssue()
+        void DrawMagazineControls(EditorFlow flow)
         {
-            if (!EditorDraft.ConfiguredCartridges(Draft).All(id => ActiveCaliber != null && EffectiveCaliber(id) == ActiveCaliber))
-                return new EditorIssue("Editor.CaliberConflict");
-            if (ActiveCaliber != null && !MagazineAccepts(Draft.MagazineTemplate, ActiveCaliber))
-                return new EditorIssue("Editor.CaliberConflict");
-            return null;
+            var controls = flow.Row(34, GraphUi.Background);
+            RectTransform presetOwner = null;
+            var presets = ui.Button(controls, T("Editor.GamePresets"), () => OpenGamePresets(presetOwner), 14);
+            presets.gameObject.name = "Preset button";
+            presetOwner = SelectorControl(presets);
+            presets.interactable = CanEditMagazine();
+            GraphUi.Anchor(presetOwner, 0, 0, .48f, 1, 2, 1, -3, -1);
+            GraphUi.Anchor(presets.GetComponentInChildren<TMP_Text>().rectTransform, 0, 0, 1, 1, 48, 0, -3, 0);
+            var icon = GraphUi.Rect("Preset icon and arrow", presetOwner);
+            GraphUi.Anchor(icon, 0, 0, 0, 1, 2, 2, 47, -2);
+            var state = controls.gameObject.AddComponent<SimulatorPresetButton>();
+            state.Open = () => presetModal != null && selectorCard == presetOwner && modal == presetModal;
+            state.Button = presets;
+            state.OpenArt = PassiveEftVisuals.Place(magazineArt.PresetOpen, icon, "Native close preset icon");
+            state.ClosedArt = PassiveEftVisuals.Place(magazineArt.PresetClosed, icon, "Native open preset icon");
+            if (state.OpenArt != null) state.OpenArt.preserveAspect = true;
+            if (state.ClosedArt != null) state.ClosedArt.preserveAspect = true;
+            state.Refresh();
+            RectTransform orderOwner = null;
+            var order = Button(controls, .48f, 1, T("Editor.Order"), () => ShowFiringOrder(orderOwner));
+            orderOwner = EditorFlow.Rect(order);
+            order.interactable = Draft.FiringOrder.Count != 0;
         }
 
         string MagazineCount()
         {
             int capacity = Draft.ImportedMagazineCapacity ?? (native.Describe(Draft.MagazineTemplate)?.Supported == true
                 ? native.Capacity(Draft.MagazineTemplate) : 0);
-            return T("Editor.Loaded") + " " + Draft.FiringOrder.Count +
-                (capacity > 0 ? " / " + capacity : "  ·  " + T("Editor.Loose"));
+            return T("Editor.Loaded") + " " + Draft.FiringOrder.Count + (capacity > 0 ? " / " + capacity : "");
         }
 
-        bool MagazineExcluded() => application.State.Graph.ExcludedMagazines.Contains(Draft.MagazineTemplate);
-
+#if AMMOGRAPH_DIAGNOSTICS
         internal void OpenMagazinePopup()
         {
             Canvas.ForceUpdateCanvases();
             var scroll = content.content.rect.height - content.viewport.rect.height;
             if (scroll > 0) content.verticalNormalizedPosition = 1 - Mathf.Clamp01(gearHeight / scroll);
         }
+#endif
 
         void DrawLoadingCells(EditorFlow flow)
         {
-            var pattern = Draft.EditorPattern;
-            var cells = new List<(CartridgeGroup Group, int Index, int Part, int Total)>();
-            bool more = false;
-            if (pattern == null)
-                AddCells(EditorDraft.Groups(Draft.FiringOrder), -1, 5, cells, ref more);
-            else
+            var pattern = DisplayPattern;
+            var magazine = Draft.MagazineTemplate;
+            var compatible = magazine == null || !pattern.HasRepeatingAmmo ? null : native.CompatibleCartridges(magazine);
+            bool validLoop = compatible != null && pattern.Cells.Skip(pattern.BottomCount).Take(pattern.LoopLength)
+                .Any(cell => cell != null && compatible.Contains(cell.Template) && EffectiveCaliber(cell.Template) == ActiveCaliber);
+            for (int index = NativeMagazinePattern.CellCount - 1; index >= 0; index--)
             {
-                var amount = flow.Row(32);
-                RowLabel(amount, 0, .70f, T("Editor.Loaded"), 15, GraphUi.Ink);
-                Number(amount, .72f, 1, pattern.Loaded, SetPatternCount, "Editor.CountInvalid");
-                var parts = new[] { pattern.Start, pattern.Middle, pattern.End };
-                for (int part = 0; part < parts.Length; part++)
-                    AddCells(parts[part], part, PatternCells[part], cells, ref more);
-            }
-            const int pageSize = 12;
-            int pages = Math.Max(1, (cells.Count + pageSize - 1) / pageSize);
-            loadPage = Mathf.Clamp(loadPage, 0, pages - 1);
-            foreach (var cell in cells.Skip(loadPage * pageSize).Take(pageSize))
-                DrawLoadingCell(flow, cell.Group, cell.Index, cell.Part, cell.Total);
-            if (pages > 1)
-            {
-                var row = flow.Row(27);
-                Button(row, 0, .20f, "‹", () => { loadPage--; magazineDirty = true; }).interactable = loadPage > 0;
-                RowLabel(row, .23f, .78f, (loadPage + 1) + " / " + pages, 13, GraphUi.Ink);
-                Button(row, .81f, 1, "›", () => { loadPage++; magazineDirty = true; }).interactable = loadPage + 1 < pages;
-            }
-            if (more || fullOrder)
-            {
-                var expansion = flow.Row(28);
-                Button(expansion, 0, 1, T(fullOrder ? "Editor.CompactGroups" : "Editor.ExpandGroups"),
-                    () => { fullOrder = !fullOrder; loadPage = 0; magazineDirty = true; });
+                if (index == pattern.TopStart - 1 && pattern.TopCount > 0 || index == pattern.BottomCount - 1 && pattern.BottomCount > 0)
+                    flow.Row(2, new Color32(76, 80, 72, 255)).gameObject.name = "Native composition boundary";
+                DrawLoadingCell(flow, pattern, index, validLoop);
             }
         }
 
-        void AddCells(IReadOnlyList<CartridgeGroup> groups, int part, int compact,
-            List<(CartridgeGroup Group, int Index, int Part, int Total)> cells, ref bool more)
+        void DrawLoadingCell(EditorFlow flow, NativeMagazinePattern pattern, int index, bool validLoop)
         {
-            int count = fullOrder ? Math.Max(compact, groups.Count + 1) : compact;
-            more |= groups.Count >= compact;
-            for (int i = 0; i < count; i++)
-                cells.Add((i < groups.Count ? groups[i] : null, i, part, groups.Count));
+            var group = pattern.Cells[index];
+            int section = pattern.Section(index);
+            bool invalid = section == 1 && !validLoop;
+            var row = flow.Row(43, invalid ? new Color32(56, 32, 29, 255) : GearBackground);
+            row.gameObject.name = "Magazine cell " + index;
+            if (invalid) PassiveEftVisuals.Place(magazineArt.InvalidLoop, row, "Invalid repeating background");
+            if (group != null)
+            {
+                var silhouette = GraphUi.Rect("Native cartridge silhouette", row);
+                GraphUi.Anchor(silhouette, .10f, 0, 1, 1, 0, 1, -4, -1);
+                PassiveEftVisuals.Place(magazineArt.Row, silhouette, "Native selected cartridge");
+            }
+            var icon = GraphUi.Rect("Native composition icon", row);
+            GraphUi.Anchor(icon, 0, .2f, .085f, .8f, 4, 0, -2, 0);
+            CopySprite(icon, magazineArt.Pattern[section], group == null ? new Color(1, 1, 1, .40f) : Color.white, true).preserveAspect = true;
+            icon.gameObject.AddComponent<GraphHover>().Changed = over =>
+            {
+                if (over) ShowTip(T(PatternNames[section]));
+                else ClearTip();
+            };
+            RectTransform cell = null;
+            var pick = ui.Button(row, "", () => ChooseCartridge(cell, id => SetPatternCell(index, id), group?.Template), 15, false);
+            pick.gameObject.name = "Native selector cell";
+            cell = SelectorControl(pick);
+            GraphUi.Anchor(cell, .09f, 0, .61f, 1, 1, 3, 0, -3);
+            pick.image.color = Color.clear;
+            pick.interactable = CanEditMagazine();
+            var face = GraphUi.Rect("Native cartridge selector artwork", cell);
+            GraphUi.Anchor(face, 0, 0, 0, 1, 0, 0, 41, 0);
+            PassiveEftVisuals.Place(magazineArt.Selector, face, "Native selector artwork");
+            if (group != null)
+            {
+                var thumbnail = GraphUi.Rect("Cartridge image", face);
+                GraphUi.Anchor(thumbnail, 0, 0, 1, 1, 5, 3, -8, -3);
+                DrawCatalogImage(thumbnail, group.Template);
+                var label = RowLabel(cell, 0, 1, native.Describe(group.Template)?.ShortName ?? group.Template, 14, GraphUi.Ink);
+                GraphUi.Anchor(label.rectTransform, 0, 0, 1, 1, 44, 0, -3, 0);
+                label.overflowMode = TextOverflowModes.Ellipsis;
+                var minus = Button(row, .61f, .68f, "−", () => SetPatternCount(index, group.Count - 1));
+                PutControlIcon(minus, magazineArt.Decrement, "Native count decrement");
+                minus.interactable = group.Count > 1;
+                Number(row, .68f, .78f, group.Count, value => SetPatternCount(index, value), "Editor.CountInvalid");
+                var plus = Button(row, .78f, .85f, "+", () => SetPatternCount(index, group.Count + 1));
+                PutControlIcon(plus, magazineArt.Increment, "Native count increment");
+                plus.interactable = group.Count < ushort.MaxValue;
+            }
+            var up = Button(row, .85f, .925f, "↑", () => MovePatternCell(index, true), T("Editor.Up"));
+            var down = Button(row, .925f, 1, "↓", () => MovePatternCell(index, false), T("Editor.Down"));
+            up.gameObject.name = "Native move up";
+            down.gameObject.name = "Native move down";
+            bool editable = CanEditMagazine() && !LegacyLoad(Draft);
+            up.interactable = editable && NativeMagazinePresetImport.CanMove(pattern, index, true);
+            down.interactable = editable && NativeMagazinePresetImport.CanMove(pattern, index, false);
+            PutControlIcon(up, magazineArt.MoveUp, "Native up artwork", true);
+            PutControlIcon(down, magazineArt.MoveDown, "Native down artwork", true);
+        }
+
+        static void PutControlIcon(Button button, Image source, string name, bool readableArrow = false)
+        {
+            var label = button.GetComponentInChildren<TMP_Text>();
+            if (readableArrow) label.color = button.interactable ? GraphUi.Ink : GraphUi.Muted;
+            if (source == null) return;
+            label.gameObject.SetActive(readableArrow);
+            var icon = PassiveEftVisuals.Place(source, EditorFlow.Rect(button), name);
+            if (readableArrow) icon.color *= new Color(1f, 1f, 1f, .22f);
+            icon.preserveAspect = true;
+            icon.rectTransform.localRotation = source.rectTransform.localRotation;
+            icon.rectTransform.localScale = source.rectTransform.localScale;
+            GraphUi.Anchor(icon.rectTransform, 0, .20f, 1, .80f, 2, 0, -2, 0);
+        }
+
+        bool CanEditMagazine() => reference != null && ActiveCaliber != null && EligibleMagazines(ActiveCaliber).Length != 0;
+
+        void SetPatternCell(int index, string template)
+        {
+            if (template == null && DisplayPattern.Cells[index] == null) return;
+            ApplyNativePattern(MagazineForEdit(), DisplayPattern.WithCell(index, template == null ? null : new CartridgeGroup(template, 1)));
+        }
+
+        void SetPatternCount(int index, double count)
+        {
+            var cell = DisplayPattern.Cells[index];
+            if (cell == null || count == cell.Count) return;
+            if (!(count >= 1 && count <= ushort.MaxValue) || Math.Floor(count) != count)
+            { MagazineError(new EditorIssue("Editor.CountInvalid")); return; }
+            ApplyNativePattern(Draft.MagazineTemplate, DisplayPattern.WithCell(index, new CartridgeGroup(cell.Template, (int)count)));
+        }
+
+        void MovePatternCell(int index, bool up)
+        {
+            var before = DisplayPattern;
+            var next = NativeMagazinePresetImport.Move(before, index, up);
+            if (!ReferenceEquals(next, before)) ApplyNativePattern(Draft.MagazineTemplate, next);
+        }
+
+        string MagazineForEdit() => EligibleMagazines(ActiveCaliber).FirstOrDefault(item => item.Id == Draft.MagazineTemplate)?.Id ??
+            EligibleMagazines(ActiveCaliber).FirstOrDefault()?.Id;
+
+        string[] Plan(string template, string caliber, NativeMagazinePattern pattern, out EditorIssue issue)
+        {
+            try
+            {
+                var result = NativeMagazinePresetImport.Expand(native, template, caliber, pattern);
+                issue = null;
+                return result.FiringOrder.ToArray();
+            }
+            catch (Exception error) when (!(error is OutOfMemoryException))
+            {
+                issue = NativeEditorData.Issue(error);
+                return Array.Empty<string>();
+            }
+        }
+
+        void ApplyNativePattern(string template, NativeMagazinePattern pattern)
+        {
+            var order = Plan(template, ActiveCaliber, pattern, out patternIssue);
+            Commit(EditorDraft.WithNativePattern(Draft, template, pattern, order));
+            reconciledMagazine = Draft;
         }
 
         void ShowFiringOrder(RectTransform anchor)
@@ -256,60 +436,6 @@ namespace AmmoGraph.Client
             rows.Set(entries, false);
         }
 
-        void DrawLoadingCell(EditorFlow flow, CartridgeGroup group, int index, int part, int total)
-        {
-            var row = flow.Row(43, part == 1 ? new Color32(54, 35, 29, 255) : GearBackground);
-            var silhouette = GraphUi.Rect("Native cartridge silhouette", row);
-            GraphUi.Anchor(silhouette, .10f, 0, 1, 1, 0, 1, -4, -1);
-            PassiveEftVisuals.Place(magazineArt.Row, silhouette, "Native cartridge cell");
-            if (part >= 0)
-            {
-                var icon = GraphUi.Rect("Native composition icon", row);
-                GraphUi.Anchor(icon, 0, .2f, .078f, .8f, 5, 0, -2, 0);
-                CopySprite(icon, magazineArt.Pattern[part], group == null ? GraphUi.Muted : Color.white).preserveAspect = true;
-                icon.gameObject.AddComponent<GraphHover>().Changed = over =>
-                {
-                    if (over) ShowTip(T(PatternNames[part]));
-                    else ClearTip();
-                };
-                icon.GetComponent<Image>().raycastTarget = true;
-            }
-            var cell = GraphUi.Rect("Native selector cell", row);
-            GraphUi.Anchor(cell, .09f, 0, .61f, 1, 1, 3, 0, -3);
-            var pick = ui.Button(cell, "", () => ChooseCartridge(cell, id =>
-            {
-                patternPart = Math.Max(0, part);
-                if (group == null)
-                {
-                    if (id != null) AddCartridge(id);
-                }
-                else ChangeGroup(index, id == null ? 0 : group.Count, id);
-            }, group?.Template), 15, false);
-            GraphUi.Anchor(EditorFlow.Rect(pick), 0, 0, 1, 1);
-            pick.image.color = Color.clear;
-            pick.interactable = ActiveCaliber != null && reference != null && (group != null || (index == total || index < (part < 0 ? 5 : PatternCells[part]) && index > total));
-            var face = GraphUi.Rect("Native cartridge selector artwork", cell);
-            GraphUi.Anchor(face, 0, 0, 0, 1, 0, 0, 42, 0);
-            PassiveEftVisuals.Place(magazineArt.Selector, face, "Native selector artwork");
-            if (group == null) return;
-            var thumbnail = GraphUi.Rect("Cartridge image", face);
-            GraphUi.Anchor(thumbnail, 0, 0, 1, 1, 5, 3, -8, -3);
-            DrawCatalogImage(thumbnail, group.Template);
-            var label = RowLabel(cell, 0, 1, native.Describe(group.Template)?.ShortName ?? group.Template, 14, GraphUi.Ink);
-            GraphUi.Anchor(label.rectTransform, 0, 0, 1, 1, 45, 0, -3, 0);
-            label.overflowMode = TextOverflowModes.Ellipsis;
-
-            Action<double> change = value => { patternPart = Math.Max(0, part); ChangeGroup(index, value); };
-            Action<int> move = offset => { patternPart = Math.Max(0, part); Reorder(index, offset); };
-            var minus = Button(row, .61f, .68f, "−", () => change(group.Count - 1));
-            PassiveEftVisuals.Place(magazineArt.Decrement, EditorFlow.Rect(minus), "Native count decrement");
-            Number(row, .68f, .78f, group.Count, change, "Editor.CountInvalid");
-            var plus = Button(row, .78f, .85f, "+", () => change(group.Count + 1));
-            PassiveEftVisuals.Place(magazineArt.Increment, EditorFlow.Rect(plus), "Native count increment");
-            Button(row, .85f, .925f, "↑", () => move(-1), T("Editor.Up")).interactable = index > 0;
-            Button(row, .925f, 1, "↓", () => move(1), T("Editor.Down")).interactable = index + 1 < total;
-        }
-
         IEnumerable<ContinuousRows.Entry> FiringRows()
         {
             int shot = 1;
@@ -325,9 +451,8 @@ namespace AmmoGraph.Client
 
         void OpenGamePresets(RectTransform anchor)
         {
-            if (presetModal != null && modal == presetModal) { CloseModal(); return; }
-            if (ActiveCaliber == null) { MagazineError(new EditorIssue("Editor.SelectCaliber")); return; }
-            if (Draft.MagazineTemplate == null) { MagazineError(new EditorIssue("Editor.MustSelectMagazine")); return; }
+            if (ToggleSelector(anchor) || modal != null) return;
+            if (!CanEditMagazine()) { MagazineError(new EditorIssue("Editor.MustSelectMagazine")); return; }
             var source = application.ReadGameMagazinePresets();
             OpenMagazineChoices(T("Editor.GamePresets"), anchor, source.Where(preset => preset.Caliber == ActiveCaliber)
                 .Select(preset => new EditorChoice(preset.Name, preset.Id, () => PreviewPreset(preset))).ToArray(), preset: true);
@@ -338,16 +463,17 @@ namespace AmmoGraph.Client
             try
             {
                 var before = Draft;
-                var imported = preset.Import(native, before.MagazineTemplate);
-                var replacement = EditorDraft.Import(before, imported);
-                var issue = native.MagazineIssue(replacement);
-                if (issue != null) { MagazineError(issue); return; }
-                string order = string.Join("  →  ", EditorDraft.Groups(imported.FiringOrder)
-                    .Select(group => (native.Describe(group.Template)?.ShortName ?? group.Template) + " ×" + group.Count));
-                Confirm(T("Editor.GamePresets"), string.Format(textCulture(), T("Editor.ImportPresetConfirm"), preset.Name,
-                    imported.FiringOrder.Count) + "\n\n" + order, () =>
+                var caliber = ActiveCaliber;
+                var magazine = MagazineForEdit();
+                var pattern = preset.Pattern();
+                var order = Plan(magazine, caliber, pattern, out var issue);
+                var detail = issue == null
+                    ? string.Format(textCulture(), T("Editor.ImportPresetConfirm"), preset.Name, order.Length)
+                    : string.Format(textCulture(), T("Editor.ImportInvalidPreset"), preset.Name) + "\n" + issue.Text(text);
+                Confirm(T("Editor.GamePresets"), detail, () =>
                 {
-                    if (ReferenceEquals(Draft, before)) Commit(replacement);
+                    if (ReferenceEquals(Draft, before) && caliber == ActiveCaliber && magazine == MagazineForEdit())
+                        ApplyNativePattern(magazine, pattern);
                     else MagazineError(new EditorIssue("Editor.ConflictChanged"));
                 });
             }
@@ -357,12 +483,9 @@ namespace AmmoGraph.Client
         void ChooseMagazine(RectTransform card)
         {
             if (ToggleSelector(card) || modal != null) return;
-            if (ActiveCaliber == null) { MagazineError(new EditorIssue("Editor.SelectCaliber")); return; }
             if (reference == null) { MagazineError(new EditorIssue("Editor.MagazineReferenceMissing")); return; }
-            var allowed = new HashSet<string>(EligibleRounds(ActiveCaliber, null).Select(item => item.Id), StringComparer.Ordinal);
-            var excluded = new HashSet<string>(application.State.Graph.ExcludedMagazines, StringComparer.Ordinal);
-            var choices = native.Magazines().Where(item => item.Supported && !excluded.Contains(item.Id) &&
-                native.CompatibleCartridges(item.Id).Overlaps(allowed));
+            var choices = EligibleMagazines(ActiveCaliber);
+            if (choices.Length == 0) { MagazineError(new EditorIssue("Editor.NoEligibleMagazines")); return; }
             OpenMagazineChoices(T("Editor.MagazineCatalog"), card, choices.Select(item => new EditorChoice(
                 item.ShortName, item.Name + " " + item.Id, () => SetMagazine(item.Id), true, item.Id, item.Id == Draft.MagazineTemplate,
                 detail: native.Capacity(item.Id).ToString(textCulture()))).ToArray(), artwork: true);
@@ -374,135 +497,42 @@ namespace AmmoGraph.Client
         internal void SetMagazine(string template)
         {
             var draft = Draft;
-            if (template == draft.MagazineTemplate) return;
-            if (template != null && ActiveCaliber != null && !MagazineAccepts(template, ActiveCaliber))
-            { MagazineError(new EditorIssue("Editor.CaliberConflict")); return; }
-            var replacement = EditorDraft.WithMagazine(draft, draft.FiringOrder, template, draft.EditorPattern);
-            var issue = native.MagazineIssue(replacement);
-            if (issue != null) { MagazineError(issue); return; }
-            Commit(replacement);
-        }
-
-        void ChangeMode()
-        {
-            var draft = Draft;
-            fullOrder = false;
-            loadPage = 0;
-            if (draft.EditorPattern == null)
+            if (template == draft.MagazineTemplate || !EligibleMagazines(ActiveCaliber).Any(item => item.Id == template)) return;
+            if (LegacyLoad(draft))
             {
-                if (draft.FiringOrder.Count > EditorDraft.MaximumGeneratedRounds)
-                {
-                    MagazineError(new EditorIssue("Editor.CapacityInvalid", EditorDraft.MaximumGeneratedRounds.ToString()));
-                    return;
-                }
-                patternPart = 1;
-                Commit(EditorDraft.ApplyPattern(draft, new MagazinePattern(null, EditorDraft.Groups(draft.FiringOrder),
-                    null, draft.FiringOrder.Count)));
-            }
-            else
-            {
-                var explicitOrder = EditorDraft.WithMagazine(draft, draft.FiringOrder, draft.MagazineTemplate,
-                    capacity: draft.ImportedMagazineCapacity);
-                if (draft.FiringOrder.Count == 0 && EditorDraft.ConfiguredCartridges(draft).Any())
-                    Confirm(T("Editor.Explicit"), T("Editor.DiscardPattern"), () => Commit(explicitOrder));
-                else Commit(explicitOrder);
-            }
-        }
-
-        List<CartridgeGroup> EditableGroups()
-        {
-            var pattern = Draft.EditorPattern;
-            return pattern == null ? EditorDraft.Groups(Draft.FiringOrder) :
-                (patternPart == 0 ? pattern.Start : patternPart == 1 ? pattern.Middle : pattern.End).ToList();
-        }
-
-        void SetPatternCount(double number)
-        {
-            int capacity = Draft.MagazineTemplate == null ? EditorDraft.MaximumGeneratedRounds :
-                Math.Min(native.Capacity(Draft.MagazineTemplate), EditorDraft.MaximumGeneratedRounds);
-            if (!(number >= 0 && number <= capacity) || number != Math.Floor(number))
-            {
-                MagazineError(new EditorIssue("Editor.CountInvalid"));
+                var compatible = native.CompatibleCartridges(template);
+                int capacity = native.Capacity(template);
+                if (draft.FiringOrder.Count > capacity || !EditorDraft.ConfiguredCartridges(draft).All(compatible.Contains))
+                { MagazineError(new EditorIssue("Editor.LegacyMagazineIncompatible")); return; }
+                Commit(EditorDraft.WithMagazine(draft, draft.FiringOrder, template, draft.EditorPattern, capacity));
                 return;
             }
-            var pattern = Draft.EditorPattern;
-            if (pattern != null)
-                Commit(EditorDraft.ApplyPattern(Draft, new MagazinePattern(pattern.Start, pattern.Middle, pattern.End, (int)number)));
+            ApplyNativePattern(template, DisplayPattern);
         }
-
-        internal void ApplyPattern(MagazinePattern pattern) => Commit(EditorDraft.ApplyPattern(Draft, pattern));
 
         void ChooseCartridge(RectTransform anchor, Action<string> choose, string current = null)
         {
-            if (ToggleSelector(anchor) || modal != null || ActiveCaliber == null || reference == null) return;
+            if (ToggleSelector(anchor) || modal != null || !CanEditMagazine()) return;
             var options = new List<EditorChoice>
             {
                 new EditorChoice(T("Editor.Empty"), "", () => choose(null), selected: current == null)
             };
             var definitions = AllowedRounds().GroupBy(entry => entry.TemplateId)
                 .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
-            foreach (var item in EligibleRounds(ActiveCaliber, Draft.MagazineTemplate))
-            {
-                var ammo = definitions[item.Id];
+            foreach (var item in EligibleRounds(ActiveCaliber, MagazineForEdit()))
                 options.Add(new EditorChoice(item.ShortName, item.Name + " " + item.Id, () => choose(item.Id),
-                    true, item.Id, item.Id == current, ammo: ammo));
-            }
+                    true, item.Id, item.Id == current, ammo: definitions[item.Id]));
             OpenMagazineChoices(T("Editor.AmmoCatalog"), anchor, options.ToArray(), artwork: true);
         }
 
 #if AMMOGRAPH_DIAGNOSTICS
         internal void OpenCartridgePickerForProbe() => ChooseCartridge(magazinePanel, _ => { });
+        internal void ProbePattern(string magazine, string caliber, NativeMagazinePattern pattern)
+        {
+            SelectCaliber(caliber);
+            ApplyNativePattern(magazine, pattern);
+        }
 #endif
-
-        internal void AddCartridge(string variant, int count = 1)
-        {
-            var groups = EditableGroups();
-            groups.Add(new CartridgeGroup(EditorDraft.CartridgeId(variant), count));
-            StoreGroups(groups);
-        }
-
-        internal void Reorder(int index, int offset)
-        {
-            var groups = EditableGroups();
-            if (index < 0 || index >= groups.Count || index + offset < 0 || index + offset >= groups.Count) return;
-            var item = groups[index];
-            groups.RemoveAt(index);
-            groups.Insert(index + offset, item);
-            StoreGroups(groups);
-        }
-
-        void ChangeGroup(int index, double count, string replacement = null)
-        {
-            var groups = EditableGroups();
-            if (index < 0 || index >= groups.Count) return;
-            if (!(count >= 0 && count <= EditorDraft.MaximumGeneratedRounds) || Math.Floor(count) != count)
-            {
-                MagazineError(new EditorIssue("Editor.CountInvalid"));
-                return;
-            }
-            if (count == 0) groups.RemoveAt(index);
-            else groups[index] = new CartridgeGroup(EditorDraft.CartridgeId(replacement ?? groups[index].Template), (int)count);
-            StoreGroups(groups);
-        }
-
-        void StoreGroups(List<CartridgeGroup> groups)
-        {
-            var draft = Draft;
-            if (groups.Any(group => group.Template == null || group.Count <= 0) ||
-                groups.Sum(group => (long)group.Count) > EditorDraft.MaximumGeneratedRounds)
-            {
-                MagazineError(new EditorIssue("Editor.CapacityInvalid", EditorDraft.MaximumGeneratedRounds.ToString()));
-                return;
-            }
-            if (draft.EditorPattern == null && draft.MagazineTemplate != null &&
-                groups.Sum(group => (long)group.Count) > native.Capacity(draft.MagazineTemplate))
-            { MagazineError(new EditorIssue("Editor.CapacityInvalid", native.Capacity(draft.MagazineTemplate).ToString(textCulture()))); return; }
-            if (draft.EditorPattern is MagazinePattern pattern)
-                Commit(EditorDraft.ApplyPattern(draft, new MagazinePattern(patternPart == 0 ? groups : pattern.Start,
-                    patternPart == 1 ? groups : pattern.Middle, patternPart == 2 ? groups : pattern.End, pattern.Loaded)));
-            else Commit(EditorDraft.WithMagazine(draft, groups.SelectMany(group => Enumerable.Repeat(group.Template, group.Count)),
-                draft.MagazineTemplate, capacity: draft.ImportedMagazineCapacity));
-        }
 
         void MagazineError(EditorIssue issue) => Error(issue, 1);
 

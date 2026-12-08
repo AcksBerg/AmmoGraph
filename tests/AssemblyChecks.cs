@@ -162,7 +162,10 @@ internal static class AssemblyChecks
         Calls(editorData.Methods.Single(method => method.Name == "CheckMagazineCompatibility"), "CheckCompatibility");
         Calls(preview.Methods.Single(method => method.Name == "Inspect"), "CreateScene", "GetPhysicsScene",
             "SetArmorPlateCollidersState", "Resolve", "Raycast", "UnloadSceneAsync");
-        Calls(preset.Methods.Single(method => method.Name == "Import"), "RequireMainThread", "GetMagTemplate", "ToArray", "Reverse");
+        Calls(preset.Methods.Single(method => method.Name == "Import"), "Expand");
+        Calls(preset.Methods.Single(method => method.Name == "Expand"), "RequireMainThread", "get_HasRepeatingAmmo", "SetItem", "GetMagTemplate", "ToArray", "Reverse");
+        Calls(preset.Methods.Single(method => method.Name == "Move"), "CanMove", "set_TopCount", "set_BottomCount");
+        Calls(editor.Methods.Single(method => method.Name == "PopupBounds"), "GetWorldCorners", "FromRoot");
         var place = passive.Methods.Single(method => method.Name == "Place");
         Calls(place, "Rect", "AddComponent", "set_sprite", "set_material", "set_type", "set_raycastTarget");
         Require(!References(place).Any(call => call.Name == "Instantiate" || call.Name == "Destroy"),

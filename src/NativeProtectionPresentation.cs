@@ -14,9 +14,18 @@ namespace AmmoGraph.Client
 {
     internal sealed class ProtectionSlotArt
     {
-        internal Sprite Background, Empty, Chevron, SelectedChevron;
-        internal Image Header, SelectedHeader, Arrow;
-        internal Color IdleText = GraphUi.Ink, SelectedText = GraphUi.Background;
+        internal Sprite Background, Chevron;
+        internal Image Header;
+        readonly Dictionary<EquipmentSlot, Sprite> silhouettes = new Dictionary<EquipmentSlot, Sprite>();
+
+        internal Sprite Empty(EditorSlot slot)
+        {
+            if (!Enum.TryParse(slot.Id, out EquipmentSlot id)) return null;
+            if (silhouettes.TryGetValue(id, out var sprite)) return sprite;
+            if (id == EquipmentSlot.TacticalVest && !string.IsNullOrEmpty(slot.ArtName))
+                silhouettes[id] = sprite = Resources.Load<Sprite>("Slots/Equipment/" + slot.ArtName);
+            return sprite;
+        }
 
         internal sealed class Assets
         {
@@ -47,11 +56,10 @@ namespace AmmoGraph.Client
             }
         }
 
-        internal static Dictionary<string, ProtectionSlotArt> Read(IEnumerable<EditorSlot> slots)
+        internal static ProtectionSlotArt Read()
         {
             NativeMenuContext.RequireMainThread();
-            var descriptors = slots.ToArray();
-            var result = new Dictionary<string, ProtectionSlotArt>(StringComparer.OrdinalIgnoreCase);
+            var result = new ProtectionSlotArt();
             if (EftScreenManager.Instance == null || !EftScreenManager.Instance.TryGetScreen(EEftScreenType.Inventory, out var screen) ||
                 !(screen is InventoryScreen inventory)) return result;
             var panel = PassiveEftVisuals.Get(inventory, "_itemsPanel");
@@ -59,29 +67,22 @@ namespace AmmoGraph.Client
             var containers = PassiveEftVisuals.Get(panel, "_containers");
             var gearSlots = PassiveEftVisuals.Get(equipment, "_slotViews") as IReadOnlyDictionary<EquipmentSlot, SlotView>;
             var containerSlots = PassiveEftVisuals.Get(containers, "_slotViews") as IReadOnlyDictionary<EquipmentSlot, SlotView>;
-            foreach (var slot in descriptors)
+            foreach (var slots in new[] { gearSlots, containerSlots })
             {
-                if (!Enum.TryParse(slot.Id, out EquipmentSlot key)) continue;
-                SlotView view = null;
-                if (gearSlots?.TryGetValue(key, out view) != true) containerSlots?.TryGetValue(key, out view);
-                var header = view == null ? null : PassiveEftVisuals.Get(view, "_slotHeader") as Component;
-                var idle = header == null ? null : PassiveEftVisuals.Get(header, "_backgroundIdle") as GameObject;
-                var selected = header == null ? null : PassiveEftVisuals.Get(header, "_backgroundSelected") as GameObject;
-                var silhouette = view == null ? null : (PassiveEftVisuals.Get(view, "SlotBackImage") as Image)?.sprite;
-                if (silhouette == null && key == EquipmentSlot.TacticalVest && !string.IsNullOrEmpty(slot.ArtName))
-                    silhouette = Resources.Load<Sprite>("Slots/Equipment/" + slot.ArtName);
-                result[slot.Id] = new ProtectionSlotArt
+                if (slots == null) continue;
+                foreach (var pair in slots)
                 {
-                    Background = view == null ? null : (PassiveEftVisuals.Get(view, "_slotBackground") as Image)?.sprite,
-                    Empty = silhouette,
-                    Header = idle?.GetComponentsInChildren<Image>(true).FirstOrDefault(image => image.sprite != null),
-                    SelectedHeader = selected?.GetComponentsInChildren<Image>(true).FirstOrDefault(image => image.sprite != null),
-                    Arrow = header == null ? null : PassiveEftVisuals.Get(header, "_arrow") as Image,
-                    Chevron = header == null ? null : PassiveEftVisuals.Get(header, "_arrowIdle") as Sprite,
-                    SelectedChevron = header == null ? null : PassiveEftVisuals.Get(header, "_arrowSelected") as Sprite,
-                    IdleText = header == null ? GraphUi.Ink : (Color)PassiveEftVisuals.Get(header, "_idleColor"),
-                    SelectedText = header == null ? GraphUi.Background : (Color)PassiveEftVisuals.Get(header, "_selectedColor")
-                };
+                    if (pair.Value == null) continue;
+                    var silhouette = (PassiveEftVisuals.Get(pair.Value, "SlotBackImage") as Image)?.sprite;
+                    if (silhouette != null) result.silhouettes[pair.Key] = silhouette;
+                    if (pair.Key != EquipmentSlot.Headwear || result.Background != null) continue;
+                    var header = (Component)PassiveEftVisuals.Get(pair.Value, "_slotHeader");
+                    if (header == null) continue;
+                    var idle = PassiveEftVisuals.Get(header, "_backgroundIdle") as GameObject;
+                    result.Background = (PassiveEftVisuals.Get(pair.Value, "_slotBackground") as Image)?.sprite;
+                    result.Header = idle?.GetComponentsInChildren<Image>(true).FirstOrDefault(image => image.sprite != null);
+                    result.Chevron = PassiveEftVisuals.Get(header, "_arrowIdle") as Sprite;
+                }
             }
             return result;
         }

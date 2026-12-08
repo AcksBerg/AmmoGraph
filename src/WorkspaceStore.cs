@@ -202,7 +202,9 @@ namespace AmmoGraph.Client
                 Enum.IsDefined(typeof(ImpactApproach), request.Approach) &&
                 (request.MagazineTemplate == null || ValidLabel(request.MagazineTemplate)) &&
                 (!request.ImportedMagazineCapacity.HasValue || request.ImportedMagazineCapacity > 0) &&
-                ValidPattern(request.EditorPattern) && request.Equipment.All(ValidEquipment));
+                ValidPattern(request.EditorPattern) && (request.NativePattern == null || request.EditorPattern == null &&
+                    (request.NativePattern.HasRepeatingAmmo || request.FiringOrder.Count == 0) &&
+                    request.NativePattern.Cells.All(cell => cell == null || ValidLabel(cell.Template))) && request.Equipment.All(ValidEquipment));
 
         static bool ValidPattern(MagazinePattern pattern) => pattern == null ||
             pattern.Loaded >= 0 && pattern.Loaded <= EditorDraft.MaximumGeneratedRounds &&

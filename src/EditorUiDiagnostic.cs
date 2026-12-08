@@ -231,28 +231,27 @@ namespace AmmoGraph.Client
                         CaptureThen("body-zones", () =>
                         {
                             editor.FocusPanel(1);
-                            editor.SetMagazine(Magazine);
-                            editor.AddCartridge(Ap);
+                            editor.ProbePattern(Magazine, "Caliber9x19PARA", new NativeMagazinePattern(
+                                new[] { null, null, new CartridgeGroup(Ap, 1), null, null }, 1, 1));
                         });
                         break;
                     case 15:
-                        Check(editor.MagazineIssue?.Key == "Editor.MagazineRejects", "physical magazine rejected incompatible ammo");
+                        Check(editor.MagazineIssue?.Key == "Editor.PresetIncompatible" && editor.Draft.FiringOrder.Count == 0,
+                            "physical magazine rejected incompatible ammo without publishing a firing order");
                         CaptureThen("invalid", () => app.Navigate(new NavigationRequest(
                             new MagazineImport(Magazine, editor.Native.Capacity(Magazine), Array.Empty<string>()))));
                         break;
                     case 16:
                         Check(editor.Draft.FiringOrder.Count == 0 && app.Simulation.ValidateDraft() == "Native.InvalidDraft", "empty detached import remains empty and invalid");
-                        editor.AddCartridge(Pso, 2);
-                        editor.AddCartridge(Luger);
-                        editor.Reorder(1, -1);
-                        Check(editor.Draft.FiringOrder.SequenceEqual(new[] { Luger, Pso, Pso }), "explicit mixed editor group reorder");
-                        editor.ApplyPattern(new MagazinePattern(new[] { new CartridgeGroup(Pso, 1) },
-                            new[] { new CartridgeGroup(Luger, 1), new CartridgeGroup(Pso, 1) },
-                            new[] { new CartridgeGroup(Luger, 1) }, 6));
+                        editor.ProbePattern(Magazine, "Caliber9x19PARA", new NativeMagazinePattern(
+                            new[] { new CartridgeGroup(Luger, 1), new CartridgeGroup(Pso, 1), null,
+                                new CartridgeGroup(Luger, 2), new CartridgeGroup(Pso, 1) }, 1, 1));
                         break;
                     case 17:
-                        Check(editor.Draft.FiringOrder.SequenceEqual(new[] { Pso, Luger, Pso, Luger, Pso, Luger }),
-                            "start / repeated middle / end expanded correctly");
+                        Check(editor.Draft.FiringOrder.Count == editor.Native.Capacity(Magazine) &&
+                            editor.Draft.FiringOrder[0] == Pso && editor.Draft.FiringOrder.Last() == Luger &&
+                            editor.Draft.NativePattern.Cells[2] == null,
+                            "native repeating magazine fills capacity and retains an empty cell");
                         CaptureThen("pattern", () => app.Navigate(new NavigationRequest(
                             new MagazineImport(Magazine, editor.Native.Capacity(Magazine), new[] { Pso, Luger, Pso }))));
                         break;

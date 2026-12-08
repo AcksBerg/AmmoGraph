@@ -2,6 +2,8 @@
 
 [Phase 4.4 unified simulator](phase-4-4/0.4.8/README.md)
 
+[Phase 4.4 follow-up equipment and native magazine](phase-4-4/0.4.9/README.md)
+
 [Phase 4.2 graph and Protection workflows](phase-4-2/README.md)
 
 [Phase 4.1 graph and simulator workflows](phase-4-1/README.md)

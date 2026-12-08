@@ -20,7 +20,20 @@ namespace AmmoGraph.Client
         static readonly Color32 WindowBackground = new Color32(12, 14, 14, 255);
         static readonly Color32 IntegratedBackground = new Color32(42, 42, 42, 255);
         readonly List<ProtectionInspection> inspections = new List<ProtectionInspection>();
-        Dictionary<string, ProtectionSlotArt> protectionArtwork;
+        ProtectionSlotArt protectionArtwork;
+        ProtectionSlotArt CommonSlotArt()
+        {
+            if (protectionArtwork == null)
+            {
+                try
+                {
+                    using (RuntimeDiagnostics.Measure(DiagnosticWork.ProtectionArtwork))
+                        protectionArtwork = ProtectionSlotArt.Read();
+                }
+                catch (Exception issue) { log?.Invoke(issue.Message); protectionArtwork = new ProtectionSlotArt(); }
+            }
+            return protectionArtwork;
+        }
         RectTransform inspectionLayer, protectionTip, protectionTipOwner;
         ConditionalWeakTable<EquipmentSpec, ProtectionCharacteristics> characteristicsCache =
             new ConditionalWeakTable<EquipmentSpec, ProtectionCharacteristics>();
@@ -76,15 +89,6 @@ namespace AmmoGraph.Client
         void DrawEquipment(EditorFlow flow)
         {
             var slots = native.Roots();
-            if (protectionArtwork == null)
-            {
-                try
-                {
-                    using (RuntimeDiagnostics.Measure(DiagnosticWork.ProtectionArtwork))
-                        protectionArtwork = ProtectionSlotArt.Read(slots);
-                }
-                catch (Exception issue) { log?.Invoke(issue.Message); protectionArtwork = new Dictionary<string, ProtectionSlotArt>(); }
-            }
             flow.Text(T("Editor.Roots"), 34, 20, GraphUi.Accent);
             using (RuntimeDiagnostics.Measure(DiagnosticWork.ProtectionCards))
             {
@@ -116,9 +120,7 @@ namespace AmmoGraph.Client
         {
             var piece = EditorDraft.At(Draft.Equipment, path);
             var item = piece == null ? null : native.Describe(piece.Template);
-            ProtectionSlotArt artwork = null;
-            if (protectionArtwork != null)
-                protectionArtwork.TryGetValue(attachment ? "Headwear" : path[0], out artwork);
+            var artwork = CommonSlotArt();
             float headerHeight = attachment ? 23 : 26;
             var tile = GraphUi.Rect("Item " + slot.Id, card);
             GraphUi.Anchor(tile, 0, 0, 1, 1, 0, 0, 0, -headerHeight);
@@ -135,7 +137,7 @@ namespace AmmoGraph.Client
             GraphUi.Anchor(illustration, 0, 0, 1, 1, 3, 5, -3, slot.Locked ? -3 : -15);
             Color tint = slot.Locked ? new Color(.58f, .58f, .58f, 1) : Color.white;
             if (item?.Supported == true) ProtectionImage(illustration, item.Id, piece, tint);
-            else if (piece == null && (attachment ? slotAssets.Empty(slot) : artwork?.Empty) is Sprite empty)
+            else if (piece == null && (attachment ? slotAssets.Empty(slot) : artwork.Empty(slot) ?? slotAssets.Empty(slot)) is Sprite empty)
                 CopySprite(illustration, empty, new Color32(171, 183, 184, 142)).preserveAspect = true;
             else if (piece == null)
                 RowLabel(illustration, 0, 1, T(slot.Required ? "Editor.RequiredChip" : "Editor.Empty"), 12,
@@ -173,10 +175,9 @@ namespace AmmoGraph.Client
             var idle = PassiveEftVisuals.Place(artwork?.Header, header, "Native idle slot header") ??
                 GraphUi.Paint(GraphUi.Rect("Idle slot header", header), GearBackground);
             if (artwork?.Header == null) GraphUi.Anchor(idle.rectTransform, 0, 0, 1, 1);
-            var selected = PassiveEftVisuals.Place(artwork?.SelectedHeader, header, "Native selected slot header") ??
-                GraphUi.Paint(GraphUi.Rect("Selected slot header", header), GraphUi.Muted);
-            if (artwork?.SelectedHeader == null) GraphUi.Anchor(selected.rectTransform, 0, 0, 1, 1);
-            var label = RowLabel(header, 0, 1, caption.ToUpper(textCulture()), height > 24 ? 15 : 12, GraphUi.Ink);
+            var selected = GraphUi.Paint(GraphUi.Rect("Selected slot header", header), new Color32(66, 75, 76, 255));
+            GraphUi.Anchor(selected.rectTransform, 0, 0, 1, 1);
+            var label = RowLabel(header, 0, 1, caption.ToUpper(textCulture()), 14, GraphUi.Ink);
             GraphUi.Anchor(label.rectTransform, 0, 0, 1, 1, 4, 0, -22, 0);
             var chevron = GraphUi.Rect(locked ? "Integrated slot" : "Slot chevron", header);
             GraphUi.Anchor(chevron, 1, 0, 1, 1, -22, 1, -2, -1);
@@ -186,7 +187,6 @@ namespace AmmoGraph.Client
             state.Label = label;
             state.Idle = idle;
             state.Selected = selected;
-            state.Artwork = artwork;
             state.Locked = locked;
             if (locked) EditorSymbol.Put(chevron, EditorSymbol.Kind.Lock);
             else
@@ -199,7 +199,7 @@ namespace AmmoGraph.Client
                 GraphUi.Anchor(icon, 0, .12f, 1, .88f, 3, 0, -3, 0);
                 if (artwork?.Chevron != null)
                 {
-                    var image = CopySprite(icon, artwork.Chevron, artwork.Arrow?.color ?? Color.white);
+                    var image = CopySprite(icon, artwork.Chevron, GraphUi.Ink);
                     image.preserveAspect = true;
                     state.Arrow = image;
                 }
@@ -234,9 +234,15 @@ namespace AmmoGraph.Client
             var hit = windowHits.FirstOrDefault().gameObject;
             windowHits.Clear();
             if (hit == null || !hit.transform.IsChildOf(root) || original != null && hit.transform.IsChildOf(original)) return;
+            var control = hit.GetComponentInParent<SimulatorSelectorControl>();
+            if (control != null && control.Button.isActiveAndEnabled && control.Button.IsInteractable())
+            {
+                control.Button.onClick.Invoke();
+                return;
+            }
             var header = hit.GetComponentInParent<SimulatorSlotHeader>();
             var input = header?.Card ?? hit.GetComponentInParent<ProtectionCardInput>();
-            if (input?.OwnsInput?.Invoke() == true) input.Select?.Invoke();
+            if (input?.OwnsInput?.Invoke() == true) input.OnPointerClick(pointer);
         }
 
         static Image CopySprite(RectTransform destination, Sprite sprite, Color color, bool input = false)
@@ -489,25 +495,60 @@ namespace AmmoGraph.Client
             var panel = PushPopup(name, 0, 0, 1, 1);
             var overlay = modal.GetComponent<Image>();
             overlay.color = Color.clear;
-            modal.gameObject.AddComponent<ProtectionBackdrop>().Close = CloseModal;
-            var local = origin == null ? new Vector2(root.rect.width * .32f, root.rect.height * .18f) :
-                FromRoot(origin.TransformPoint(origin.rect.max));
-            if (pointer.HasValue) local = pointer.Value;
-            else if (origin != null)
+            var backdrop = modal.gameObject.AddComponent<ProtectionBackdrop>();
+            backdrop.Close = CloseModal;
+            if (origin != null && !pointer.HasValue)
             {
-                if (origin.IsChildOf(gearPanel))
+                var ownerScroll = origin.GetComponentInParent<ScrollRect>();
+                var ownerModal = modal;
+                Rect lastBounds = default;
+                Vector2 lastSize = default;
+                backdrop.Follow = () =>
                 {
-                    var right = FromRoot(gearPanel.TransformPoint(gearPanel.rect.max)).x + 5;
-                    if (right + width <= root.rect.width) local.x = right;
-                }
-                if (local.x + width > root.rect.width)
-                    local.x = FromRoot(origin.TransformPoint(origin.rect.min)).x - width;
+                    if (ownerModal != modal) return;
+                    if (origin == null || !origin.gameObject.activeInHierarchy) { CloseModal(); return; }
+                    var bounds = PopupBounds(origin);
+                    var size = root.rect.size;
+                    if (!bounds.Overlaps(new Rect(Vector2.zero, size)) ||
+                        ownerScroll != null && ownerScroll.viewport != null && !bounds.Overlaps(PopupBounds(ownerScroll.viewport)))
+                    { CloseModal(); return; }
+                    if (bounds == lastBounds && size == lastSize) return;
+                    lastBounds = bounds;
+                    lastSize = size;
+                    float x = bounds.xMax + 5;
+                    if (x + width > size.x - 4) x = bounds.xMin - width - 5;
+                    PlaceWindow(panel, new Vector2(x, bounds.yMin), width, height);
+                };
+                backdrop.Follow();
             }
-            PlaceWindow(panel, local, width, height);
+            else PlaceWindow(panel, pointer ?? new Vector2(root.rect.width * .32f, root.rect.height * .18f), width, height);
+            if (panel == null || !panel.gameObject.activeInHierarchy) return null;
             panel.GetComponent<Image>().color = WindowBackground;
             // An empty area inside the panel must not bubble to the outside-close button.
             panel.gameObject.AddComponent<ProtectionCardInput>();
             return panel;
+        }
+
+        readonly Vector3[] popupCorners = new Vector3[4];
+
+        Rect PopupBounds(RectTransform rect)
+        {
+            rect.GetWorldCorners(popupCorners);
+            var min = FromRoot(popupCorners[0]);
+            var max = min;
+            for (int i = 1; i < popupCorners.Length; i++)
+            {
+                var corner = FromRoot(popupCorners[i]);
+                min = Vector2.Min(min, corner);
+                max = Vector2.Max(max, corner);
+            }
+            return Rect.MinMaxRect(min.x, min.y, max.x, max.y);
+        }
+
+        RectTransform SelectorControl(Button button)
+        {
+            button.gameObject.AddComponent<SimulatorSelectorControl>().Button = button;
+            return EditorFlow.Rect(button);
         }
 
         void OpenEquipmentActions(string[] path, EditorSlot slot, PointerEventData pointer)
@@ -863,13 +904,20 @@ namespace AmmoGraph.Client
     internal sealed class ProtectionBackdrop : MonoBehaviour, IPointerClickHandler
     {
         internal Action Close;
+        internal Action Follow;
         internal Action<PointerEventData> Pressed;
+        void LateUpdate() => Follow?.Invoke();
         public void OnPointerClick(PointerEventData pointer)
         {
             if (pointer.button != PointerEventData.InputButton.Left) return;
             if (Pressed == null) Close?.Invoke();
             else Pressed(pointer);
         }
+    }
+
+    internal sealed class SimulatorSelectorControl : MonoBehaviour
+    {
+        internal Button Button;
     }
 
     internal sealed class ProtectionCardInput : MonoBehaviour, IPointerDownHandler, IPointerClickHandler, IPointerEnterHandler, IPointerExitHandler
@@ -954,7 +1002,6 @@ namespace AmmoGraph.Client
         internal Image Idle, Selected;
         internal Graphic Arrow;
         internal TMP_Text Label;
-        internal ProtectionSlotArt Artwork;
         internal bool Locked;
         bool hovered, wasOpen;
 
@@ -970,9 +1017,8 @@ namespace AmmoGraph.Client
             bool highlight = !Locked && (hovered || wasOpen);
             Idle.gameObject.SetActive(!highlight);
             Selected.gameObject.SetActive(highlight);
-            Label.color = highlight ? Artwork?.SelectedText ?? GraphUi.Background : Artwork?.IdleText ?? GraphUi.Ink;
+            Label.color = GraphUi.Ink;
             if (Arrow == null) return;
-            if (Arrow is Image image) image.sprite = highlight ? Artwork.SelectedChevron ?? Artwork.Chevron : Artwork.Chevron;
             Arrow.rectTransform.localRotation = wasOpen ? Quaternion.Euler(0, 0, 180) : Quaternion.identity;
         }
     }

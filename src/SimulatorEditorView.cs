@@ -24,8 +24,6 @@ namespace AmmoGraph.Client
         NativeEditorData native;
         bool rootScanFailed;
         string language;
-        int patternPart;
-        readonly Action openMagazineSettings;
         GraphCatalog reference;
         readonly Stack<RectTransform> parents = new Stack<RectTransform>();
         PassiveEftVisuals.Artwork magazineArt;
@@ -47,7 +45,7 @@ namespace AmmoGraph.Client
         internal string LifecycleState => $"Inspect windows={inspections.Count}, popup={modal != null}, parent popups={parents.Count}";
         internal bool Active => root != null && root.gameObject.activeInHierarchy;
         internal EditorIssue EquipmentIssue => equipmentIssue;
-        internal EditorIssue MagazineIssue => magazineIssue;
+        internal EditorIssue MagazineIssue => patternIssue ?? magazineIssue;
         internal NativeProtectionPreview Coverage => coverage;
         internal int RootCount => native?.Roots().Length ?? 0;
         internal IReadOnlyList<HitZoneDescriptor> Zones => zones;
@@ -55,12 +53,11 @@ namespace AmmoGraph.Client
         internal NativeEditorData Native => native;
         string T(string key) => (text ?? application.Text)[key];
 
-        internal SimulatorEditorView(RectTransform panel, GraphUi ui, ClientApplication application, Action<string> log, Action openMagazineSettings)
+        internal SimulatorEditorView(RectTransform panel, GraphUi ui, ClientApplication application, Action<string> log)
         {
             this.application = application;
             this.ui = ui;
             this.log = log;
-            this.openMagazineSettings = openMagazineSettings;
             root = panel;
             GraphUi.Paint(root, GraphUi.Panel);
             title = ui.Label(root, size: 25);
@@ -109,6 +106,7 @@ namespace AmmoGraph.Client
                 protectionArtwork = null;
                 protectionSkin = null;
                 magazineArt = null;
+                InvalidateMagazineCatalog();
                 candidates.Clear();
                 characteristicsCache = new System.Runtime.CompilerServices.ConditionalWeakTable<EquipmentSpec, ProtectionCharacteristics>();
                 art.Clear();
@@ -158,6 +156,7 @@ namespace AmmoGraph.Client
                 }
             }
 
+            ResolveSimulatorCaliber();
             var draft = application.State.Simulation.Draft;
             if (native != null && !targetsLoaded && !targetFailed)
             {
@@ -184,10 +183,7 @@ namespace AmmoGraph.Client
                 var current = Draft;
                 observed = draft;
                 bool gearChanged = previous == null || !previous.Equipment.SequenceEqual(current.Equipment);
-                bool loadChanged = previous == null || previous.MagazineTemplate != current.MagazineTemplate ||
-                    !ReferenceEquals(previous.EditorPattern, current.EditorPattern) ||
-                    previous.ImportedMagazineCapacity != current.ImportedMagazineCapacity ||
-                    !previous.FiringOrder.SequenceEqual(current.FiringOrder);
+                bool loadChanged = previous == null || !SameLoading(previous, current);
                 bool aimChanged = previous == null || previous.HitZone != current.HitZone || previous.Approach != current.Approach;
                 bool geometryChanged = previous == null || previous.Equipment.Count != current.Equipment.Count ||
                     previous.Equipment.Zip(current.Equipment, (first, second) => EquipmentSpec.SameCoverage(first, second, Mathf.Epsilon))
@@ -207,7 +203,6 @@ namespace AmmoGraph.Client
                 }
                 if (loadChanged)
                 {
-                    ResolveSimulatorCaliber();
                     magazineIssue = native?.MagazineIssue(current);
                     magazineDirty = true;
                 }
@@ -566,6 +561,7 @@ namespace AmmoGraph.Client
 
         internal void RefreshSettings()
         {
+            InvalidateMagazineCatalog();
             magazineDirty = true;
         }
 

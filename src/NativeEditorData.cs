@@ -445,8 +445,7 @@ namespace AmmoGraph.Client
                         draft.ImportedMagazineCapacity.HasValue && draft.ImportedMagazineCapacity != magazine.MaxCount)
                         return new EditorIssue("Editor.CapacityInvalid", magazine.MaxCount.ToString());
                 }
-                var cartridgeIds = draft.FiringOrder.Concat(draft.EditorPattern == null ? Enumerable.Empty<string>() :
-                    draft.EditorPattern.Start.Concat(draft.EditorPattern.Middle).Concat(draft.EditorPattern.End).Select(group => group.Template));
+                var cartridgeIds = draft.FiringOrder.Concat(EditorDraft.ConfiguredCartridges(draft));
                 foreach (var id in cartridgeIds.Distinct(StringComparer.Ordinal))
                 {
                     var item = Create(id) as Ammo;

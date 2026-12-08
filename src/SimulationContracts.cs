@@ -20,6 +20,8 @@ namespace AmmoGraph.Client
         public int Seed { get; }
         public string MagazineTemplate { get; }
         public MagazinePattern EditorPattern { get; }
+        [Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
+        public NativeMagazinePattern NativePattern { get; }
         public int? ImportedMagazineCapacity { get; }
         public int RunCount => MagazineRuns;
 
@@ -30,10 +32,16 @@ namespace AmmoGraph.Client
         {
         }
 
-        [Newtonsoft.Json.JsonConstructor]
         public SimulationRequest(IEnumerable<string> firingOrder, IEnumerable<EquipmentSpec> equipment,
             string hitZone, ImpactApproach approach, double pelletHitPercent, int seed, string magazineTemplate,
             MagazinePattern editorPattern, int? importedMagazineCapacity)
+            : this(firingOrder, equipment, hitZone, approach, pelletHitPercent, seed, magazineTemplate, editorPattern,
+                importedMagazineCapacity, null) { }
+
+        [Newtonsoft.Json.JsonConstructor]
+        public SimulationRequest(IEnumerable<string> firingOrder, IEnumerable<EquipmentSpec> equipment,
+            string hitZone, ImpactApproach approach, double pelletHitPercent, int seed, string magazineTemplate,
+            MagazinePattern editorPattern, int? importedMagazineCapacity, NativeMagazinePattern nativePattern)
         {
             FiringOrder = Freeze(firingOrder);
             Equipment = Freeze(equipment);
@@ -43,6 +51,7 @@ namespace AmmoGraph.Client
             Seed = seed;
             MagazineTemplate = magazineTemplate;
             EditorPattern = editorPattern;
+            NativePattern = nativePattern;
             ImportedMagazineCapacity = importedMagazineCapacity;
         }
 
