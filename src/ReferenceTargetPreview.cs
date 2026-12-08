@@ -1,0 +1,348 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Linq;
+using System.Threading.Tasks;
+using EFT;
+using EFT.InventoryLogic;
+using EFT.UI;
+using EFT.UI.Screens;
+using EFT.Utilities;
+using HarmonyLib;
+using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.SceneManagement;
+using UnityEngine.UI;
+using Object = UnityEngine.Object;
+
+namespace AmmoGraph.Client
+{
+    internal sealed class ReferenceTargetPreview : IDisposable
+    {
+        // The mounted fixture opts in locally until the package's complete ownership checks pass.
+        internal static bool Enabled { get; set; }
+        static Task draining;
+        readonly NativeEditorData editor;
+        readonly Action<string> log;
+        readonly Scene scene;
+        readonly GameObject host;
+        readonly RawImage image;
+        readonly Image marker;
+        readonly Camera camera;
+        readonly ReferenceCameraRender rendering;
+        readonly PlayerModelLoader loader = new PlayerModelLoader();
+        readonly XCoordRotation rotation;
+        readonly VirtualEquipmentBuilder builder;
+        readonly ReferenceModelLoad model;
+        readonly InventoryEquipment equipment;
+        ReferenceTargetGeometry geometry;
+        MenuPlayerPoser poser;
+        SimulationRequest desired, applied;
+        Task work;
+        Vector3 pivot;
+        Vector2 drawnSize;
+        string appliedRevision;
+        bool dirty, disposed, quitting;
+        internal bool Ready => !disposed && geometry != null && applied == desired && work?.IsCompleted == true;
+        internal string Issue { get; private set; }
+        internal RawImage Image => image;
+        internal static bool CanOpen => draining == null || draining.IsCompleted;
+        internal int DrawCount { get; private set; }
+        internal double PeakDrawMilliseconds { get; private set; }
+        internal double GeometryMilliseconds { get; private set; }
+
+        internal ReferenceTargetPreview(NativeEditorData editor, SimulationRequest draft, RawImage image, Action<string> log)
+        {
+            this.editor = editor;
+            this.log = log;
+            this.image = image;
+            if (!CanOpen) throw new InvalidOperationException("The previous reference model is still closing");
+            if (EftScreenManager.Instance == null || !EftScreenManager.Instance.TryGetScreen(EEftScreenType.Inventory, out var current) ||
+                !(current is InventoryScreen screen)) throw new NotSupportedException("The Character screen is unavailable");
+            var profile = Read<Profile>(screen, "_profile");
+            var panel = Read<OverallScreen>(screen, "_overallScreen")?.PlayerModelWithStatsWindow;
+            var view = Read<PlayerModelView>(panel, "_playerModelView");
+            var imageSettings = panel?.GetComponentsInChildren<CameraImage>(true)
+                .FirstOrDefault(candidate => candidate.targetCamera != null && candidate.targetCamera.GetComponent<CameraLightSwitcher>() != null);
+            var sourceCamera = imageSettings?.targetCamera;
+            var nativeLights = sourceCamera != null ? sourceCamera.GetComponent<CameraLightSwitcher>()?.Lights : null;
+            if (profile == null || view == null || nativeLights == null || nativeLights.Count == 0)
+                throw new NotSupportedException("The native Character model presentation is unavailable");
+            var nativeRotation = Read<XCoordRotation>(panel, "_rotator");
+            var sourcePosition = view.ModelPlayerPoser != null ? view.ModelPlayerPoser.transform.position :
+                view.transform.TransformPoint(Read<Vector3>(view, "_position"));
+            var layer = ChooseLayer();
+            var customization = new BodyCustomization(profile.Customization);
+            var side = profile.Info.Side;
+            builder = new VirtualEquipmentBuilder(editor.Create, false);
+            equipment = BuildEquipment(draft);
+            model = new ReferenceModelLoad(loader, new PlayerVisualRepresentation(new JsonType.PlayerInfo { Side = side }, customization, equipment));
+
+            scene = SceneManager.CreateScene("AmmoGraph reference target", new CreateSceneParameters(LocalPhysicsMode.Physics3D));
+            host = Root("AmmoGraph reference target model");
+            host.SetActive(false);
+            host.transform.position = new Vector3(512, 512, 512);
+            camera = Root("AmmoGraph reference target camera").AddComponent<Camera>();
+            camera.enabled = false;
+            camera.scene = scene;
+            camera.cullingMask = 1 << layer;
+            camera.nearClipPlane = .05f;
+            camera.farClipPlane = 40;
+            camera.clearFlags = CameraClearFlags.SolidColor;
+            camera.backgroundColor = new Color(.10f, .11f, .12f, 1);
+            camera.fieldOfView = sourceCamera.fieldOfView;
+            camera.allowHDR = sourceCamera.allowHDR;
+            var center = host.transform.position + Vector3.up * .93f;
+            float distance = 1.15f / Mathf.Tan(camera.fieldOfView * Mathf.Deg2Rad * .5f);
+            camera.transform.SetPositionAndRotation(center - sourceCamera.transform.forward * distance, sourceCamera.transform.rotation);
+            var lights = nativeLights.Where(source => source != null).Select(source => CopyLight(source, sourcePosition, layer)).ToArray();
+            rendering = new ReferenceCameraRender(camera, image, host, lights, imageSettings.TextureDepth, imageSettings.Antialiasing,
+                imageSettings.TextureFormat, imageSettings.RenderTextureReadWrite);
+            rotation = host.AddComponent<XCoordRotation>();
+            AccessTools.Field(typeof(XCoordRotation), "_rotationSpeed").SetValue(rotation, Read<float>(nativeRotation, "_rotationSpeed"));
+            marker = new GameObject("Reference target marker", typeof(RectTransform), typeof(Image)).GetComponent<Image>();
+            marker.rectTransform.SetParent(image.rectTransform, false);
+            marker.rectTransform.sizeDelta = new Vector2(5, 5);
+            marker.color = new Color(.95f, .68f, .31f);
+            marker.raycastTarget = false;
+            marker.gameObject.SetActive(false);
+            Application.quitting += Quit;
+            desired = draft;
+            work = Load(layer, draft);
+        }
+
+        static T Read<T>(object instance, string name) => instance == null ? default :
+            (T)AccessTools.Field(instance.GetType(), name).GetValue(instance);
+
+        static int ChooseLayer()
+        {
+            int inUse = Camera.allCameras.Aggregate(0, (mask, camera) => mask | camera.cullingMask);
+            foreach (var renderer in Object.FindObjectsOfType<Renderer>().Where(value => value.enabled)) inUse |= 1 << renderer.gameObject.layer;
+            int layer = Enumerable.Range(8, 24).FirstOrDefault(candidate => (inUse & (1 << candidate)) == 0);
+            if (layer == 0) throw new NotSupportedException("No isolated native reference camera layer is available");
+            return layer;
+        }
+
+        GameObject Root(string name)
+        {
+            var node = new GameObject(name);
+            SceneManager.MoveGameObjectToScene(node, scene);
+            return node;
+        }
+
+        Light CopyLight(Light source, Vector3 origin, int layer)
+        {
+            var light = Root("AmmoGraph reference target light").AddComponent<Light>();
+            light.enabled = false;
+            light.cullingMask = 1 << layer;
+            light.type = source.type;
+            light.range = source.range;
+            light.spotAngle = source.spotAngle;
+            light.innerSpotAngle = source.innerSpotAngle;
+            light.color = source.color;
+            light.intensity = source.intensity;
+            light.renderMode = source.renderMode;
+            light.shadows = source.shadows;
+            light.shadowStrength = source.shadowStrength;
+            light.transform.SetPositionAndRotation(host.transform.position + source.transform.position - origin, source.transform.rotation);
+            return light;
+        }
+
+        InventoryEquipment BuildEquipment(SimulationRequest draft)
+        {
+            var detached = (InventoryEquipment)editor.Create(NativeBallisticsAdapter.EquipmentTemplateId);
+            foreach (var spec in draft.Equipment)
+                if (!Enum.TryParse(spec.Slot, out EquipmentSlot slot) || !VisibleSlot(slot))
+                    throw new NotSupportedException("Unsupported reference equipment slot " + spec.Slot);
+            builder.Build(detached, null, draft.Equipment);
+            return detached;
+        }
+
+        static bool VisibleSlot(EquipmentSlot slot) => slot == EquipmentSlot.Headwear || slot == EquipmentSlot.Eyewear ||
+            slot == EquipmentSlot.FaceCover || slot == EquipmentSlot.ArmorVest || slot == EquipmentSlot.TacticalVest;
+
+        async Task Load(int layer, SimulationRequest draft)
+        {
+            try
+            {
+                await model.Load(host.transform, layer);
+                if (disposed) return;
+                poser = loader.ModelPlayerPoser;
+                if (poser == null || poser.gameObject.scene != scene)
+                    throw new NotSupportedException("Native loader did not publish an owned character");
+                pivot = poser.transform.position;
+                rotation.Init(poser.transform);
+                model.Show(host);
+                var elapsed = Stopwatch.StartNew();
+                geometry = new ReferenceTargetGeometry(poser, editor.Adapter().GetCatalog());
+                GeometryMilliseconds = elapsed.Elapsed.TotalMilliseconds;
+                Center();
+                MarkApplied(draft);
+            }
+            catch (Exception error) { Fail(error); }
+        }
+
+        void Center() => poser.transform.position = pivot - poser.transform.TransformVector(geometry.AxisOffset);
+
+        internal void Tick(SimulationRequest request)
+        {
+            if (disposed || Issue != null || !image.isActiveAndEnabled) return;
+            desired = request;
+            if (work?.IsCompleted != true || geometry == null) return;
+            if (applied != desired)
+            {
+                string revision = PreciseTargetSelection.VisualRevision(desired.Equipment);
+                if (revision != appliedRevision)
+                {
+                    image.texture = null;
+                    marker.gameObject.SetActive(false);
+                    work = ChangeEquipment(desired);
+                    return;
+                }
+                MarkApplied(desired);
+            }
+            var size = image.rectTransform.rect.size;
+            if (!dirty && drawnSize == size) return;
+            drawnSize = size;
+            dirty = false;
+            try
+            {
+                if (!host.activeSelf) model.Show(host);
+                if (rendering.Draw())
+                {
+                    DrawCount++;
+                    PeakDrawMilliseconds = Math.Max(PeakDrawMilliseconds, rendering.LastMilliseconds);
+                    RefreshMarker();
+                }
+                else marker.gameObject.SetActive(false);
+            }
+            catch (Exception error) { Fail(error); }
+        }
+
+        async Task ChangeEquipment(SimulationRequest draft)
+        {
+            try
+            {
+                var previous = applied.Equipment.ToDictionary(spec => spec.Slot, StringComparer.Ordinal);
+                var next = draft.Equipment.ToDictionary(spec => spec.Slot, StringComparer.Ordinal);
+                var staged = BuildEquipment(draft);
+                foreach (string key in previous.Keys.Union(next.Keys))
+                {
+                    if (disposed) return;
+                    EquipmentSpec before, after;
+                    previous.TryGetValue(key, out before);
+                    next.TryGetValue(key, out after);
+                    if (before?.VisualKey == after?.VisualKey) continue;
+                    var slot = (EquipmentSlot)Enum.Parse(typeof(EquipmentSlot), key);
+                    var destination = equipment.GetSlot(slot);
+                    var view = loader.PlayerBody.SlotViews.GetByKey(slot);
+                    if (destination.ContainedItem != null)
+                    {
+                        if (!destination.RemoveItem(false).Succeeded) throw new InvalidOperationException("Native detached slot removal failed");
+                        _ = view.ContainedItem;
+                        if (view.LoadingJob != null) await view.LoadingJob;
+                    }
+                    if (disposed) return;
+                    if (after != null)
+                    {
+                        var from = staged.GetSlot(slot);
+                        var item = from.ContainedItem;
+                        if (!from.RemoveItem(false).Succeeded || !destination.Add(item, false).Succeeded)
+                            throw new InvalidOperationException("Native detached slot replacement failed");
+                        _ = view.ContainedItem;
+                        if (view.LoadingJob != null) await view.LoadingJob;
+                        if (view.Model == null) throw new InvalidOperationException("Native slot did not publish a replacement model");
+                    }
+                }
+                if (disposed) return;
+                geometry.RefreshMeshes();
+                MarkApplied(draft);
+            }
+            catch (Exception error) { Fail(error); }
+        }
+
+        void MarkApplied(SimulationRequest draft)
+        {
+            applied = draft;
+            appliedRevision = PreciseTargetSelection.VisualRevision(draft.Equipment);
+            dirty = true;
+        }
+
+        internal void Rotate(float delta)
+        {
+            if (!Ready) return;
+            rotation.Rotate(delta);
+            Center();
+            dirty = true;
+        }
+
+        internal PreciseTargetSelection Pick(PointerEventData pointer, out string zone)
+        {
+            zone = null;
+            if (!Ready || image.texture == null || pointer.pointerCurrentRaycast.gameObject != image.gameObject) return null;
+            if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(image.rectTransform, pointer.position, pointer.pressEventCamera,
+                out var local) || !image.rectTransform.rect.Contains(local)) return null;
+            var uv = Rect.PointToNormalized(image.rectTransform.rect, local);
+            try { return geometry.Pick(camera.ViewportPointToRay(uv), BuildEquipment(desired), appliedRevision, out zone); }
+            catch (Exception error) { Fail(error); return null; }
+        }
+
+        void RefreshMarker()
+        {
+            var target = desired.PreciseTarget;
+            Vector3 viewport = default;
+            bool visible = target != null && desired.TargetMatchesEquipment && target.GeometryDigest == editor.Adapter().GetCatalog().GeometryDigest &&
+                geometry.CanShow(camera, target.MarkerAnchor, out viewport);
+            marker.gameObject.SetActive(visible);
+            if (visible) marker.rectTransform.anchorMin = marker.rectTransform.anchorMax = new Vector2(viewport.x, viewport.y);
+        }
+
+        void Fail(Exception error)
+        {
+            Issue = error.Message;
+            log?.Invoke("Reference target unavailable · " + error.Message);
+            Dispose();
+        }
+
+        public void Dispose()
+        {
+            if (disposed) return;
+            disposed = true;
+            host.SetActive(false);
+            rendering.Dispose();
+            marker.gameObject.SetActive(false);
+            draining = Drain();
+        }
+
+        async Task Drain()
+        {
+            // A fault can close from inside its operation before that task is assigned to work.
+            await Task.Yield();
+            try
+            {
+                if (work != null) await work;
+                geometry?.Dispose();
+                await model.Close();
+                if (!quitting && scene.IsValid() && scene.isLoaded)
+                {
+                    var unload = SceneManager.UnloadSceneAsync(scene);
+                    if (unload != null && !unload.isDone)
+                    {
+                        var done = new TaskCompletionSource<bool>();
+                        unload.completed += _ => done.TrySetResult(true);
+                        await done.Task;
+                    }
+                }
+            }
+            catch (Exception error) { log?.Invoke("Reference target cleanup failed · " + error.Message); }
+            finally { Application.quitting -= Quit; }
+        }
+
+        void Quit()
+        {
+            quitting = true;
+            rendering.Dispose();
+            model.Quit();
+        }
+    }
+}

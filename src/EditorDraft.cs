@@ -112,6 +112,11 @@ namespace AmmoGraph.Client
                 draft.Seed, draft.MagazineTemplate, draft.EditorPattern, draft.ImportedMagazineCapacity, draft.NativePattern,
                 draft.TargetKind, draft.PreciseTarget);
 
+        internal static SimulationRequest WithPreciseTarget(SimulationRequest draft, string zone, PreciseTargetSelection target) =>
+            new SimulationRequest(draft.FiringOrder, draft.Equipment, zone, draft.Approach, draft.PelletHitPercent,
+                draft.Seed, draft.MagazineTemplate, draft.EditorPattern, draft.ImportedMagazineCapacity, draft.NativePattern,
+                TargetSelectionKind.Precise, target);
+
         internal static SimulationRequest WithNativePattern(SimulationRequest draft, string template, NativeMagazinePattern pattern,
             IEnumerable<string> firingOrder) => new SimulationRequest(firingOrder, draft.Equipment, draft.HitZone, draft.Approach,
                 draft.PelletHitPercent, draft.Seed, template, null, null, pattern, draft.TargetKind, draft.PreciseTarget);

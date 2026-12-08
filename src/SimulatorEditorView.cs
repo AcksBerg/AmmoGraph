@@ -217,6 +217,7 @@ namespace AmmoGraph.Client
             ConstrainInspections();
             if (dirty || gearDirty || magazineDirty || targetDirty)
                 using (RuntimeDiagnostics.Measure(DiagnosticWork.ProtectionRebuild)) Render();
+            TickReferenceCharacter();
             art.Tick();
         }
 
@@ -225,6 +226,7 @@ namespace AmmoGraph.Client
             CloseAllModals();
             ClearTip();
             art.Clear();
+            CloseReferenceCharacter();
             dirty = true;
         }
 
@@ -282,7 +284,10 @@ namespace AmmoGraph.Client
             if (dirty || magazineDirty)
                 magazineHeight = DrawPanel(magazinePanel, flow => { DrawLocalIssue(flow, 1); if (native != null) DrawMagazine(flow); });
             if (dirty || targetDirty)
+            {
+                if (referenceImage != null) referenceImage.transform.SetParent(root, false);
                 DrawPanel(targetScroll.content, flow => { DrawLocalIssue(flow, 2); if (native != null) DrawTarget(flow); });
+            }
             EditorFlow.Place(gearPanel, 0, 1, 0, gearHeight);
             EditorFlow.Place(magazinePanel, 0, 1, gearHeight + 8, magazineHeight);
             content.content.sizeDelta = new Vector2(0, gearHeight + magazineHeight + 16);

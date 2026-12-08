@@ -1,0 +1,243 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using EFT.Ballistics;
+using EFT.InventoryLogic;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+using Object = UnityEngine.Object;
+
+namespace AmmoGraph.Client
+{
+    internal sealed class ReferenceTargetGeometry : IDisposable
+    {
+        const int PickLayer = 2;
+        const float MatrixTolerance = .001f;
+        readonly MenuPlayerPoser poser;
+        readonly PhysicsScene physics;
+        readonly NativeHitZoneCatalog catalog;
+        readonly GameObject nativeRoot, visualRoot;
+        readonly Dictionary<Transform, Matrix4x4> bones = new Dictionary<Transform, Matrix4x4>();
+        readonly Dictionary<Collider, Shape> shapes = new Dictionary<Collider, Shape>();
+        readonly Dictionary<Collider, ReferenceSurface> surfaces = new Dictionary<Collider, ReferenceSurface>();
+        readonly List<Renderer> unknown = new List<Renderer>();
+        readonly List<Mesh> baked = new List<Mesh>();
+        readonly RaycastHit[] hits = new RaycastHit[128];
+        internal Vector3 AxisOffset { get; private set; }
+        internal int BoneCount => bones.Count;
+        internal int ShapeCount => shapes.Count;
+
+        internal ReferenceTargetGeometry(MenuPlayerPoser poser, NativeHitZoneCatalog catalog)
+        {
+            this.poser = poser;
+            this.catalog = catalog;
+            physics = poser.gameObject.scene.GetPhysicsScene();
+            if (!physics.IsValid() || physics.Equals(Physics.defaultPhysicsScene) ||
+                (BallisticsCalculatorConstants.HitMask & (1 << PickLayer)) != 0)
+                throw new NotSupportedException("The reference pose requires a separate local query scene");
+            nativeRoot = Node("Reference native primitives", poser.transform);
+            visualRoot = Node("Reference visible mesh queries", poser.transform);
+            try { Bind(); RefreshMeshes(); }
+            catch { Dispose(); throw; }
+        }
+
+        GameObject Node(string name, Transform parent)
+        {
+            var value = new GameObject(name);
+            SceneManager.MoveGameObjectToScene(value, poser.gameObject.scene);
+            value.transform.SetParent(parent, false);
+            return value;
+        }
+
+        void Bind()
+        {
+            using (var asset = new NativeColliderPrefab("playersuperior"))
+            {
+                var source = Rig(asset.Prefab.transform);
+                var menu = Rig(poser.transform);
+                var registered = new HashSet<Transform>(poser.GetComponent<EFT.PlayerBody>().SkeletonRootJoint.Bones.Values) { menu[""] };
+                foreach (var pair in source)
+                    if (menu.TryGetValue(pair.Key, out var bone) && registered.Contains(bone))
+                        bones.Add(bone, pair.Value.localToWorldMatrix);
+                AxisOffset = source[""].position;
+                var mapped = new HashSet<Transform>(source.Where(pair => menu.TryGetValue(pair.Key, out var bone) && bones.ContainsKey(bone))
+                    .Select(pair => pair.Value));
+                var clones = new Dictionary<Transform, Transform>();
+                foreach (var native in asset.Bodies)
+                {
+                    var original = NativeColliderPrefab.ShapeOf(native);
+                    var anchor = original.transform;
+                    while (anchor != null && !mapped.Contains(anchor)) anchor = anchor.parent;
+                    if (anchor == null || anchor == source[""] && anchor != original.transform)
+                        throw new NotSupportedException("A native collider has no verified anatomical anchor");
+                    var clone = asset.CloneCollider(native, nativeRoot.transform, clones);
+                    if (MatrixError(poser.transform.worldToLocalMatrix * clone.transform.localToWorldMatrix,
+                        original.transform.localToWorldMatrix) > MatrixTolerance)
+                        throw new NotSupportedException("An authored primitive matrix changed during binding");
+                    shapes.Add(clone, new Shape(native, original.transform, asset.Prefab.transform));
+                }
+            }
+            if (BoneCount != 76 || ShapeCount != 39 || shapes.Values.Select(shape => shape.Identity).Distinct().Count() != 39)
+                throw new NotSupportedException("The installed reference rig differs from the verified binding");
+            foreach (var animator in poser.GetComponentsInChildren<Animator>(true)) animator.enabled = false;
+            foreach (var behaviour in poser.GetComponentsInChildren<MonoBehaviour>(true))
+            {
+                if (behaviour == null) continue;
+                string type = behaviour.GetType().FullName;
+                if (behaviour == poser || type.StartsWith("RootMotion.", StringComparison.Ordinal) || type == "TwistRelax" || type == "HandPoser")
+                    behaviour.enabled = false;
+            }
+            foreach (var bone in bones.OrderBy(pair => NativeHitZoneCatalog.RigPath(pair.Key, poser.transform).Length))
+            {
+                var local = bone.Key.parent.worldToLocalMatrix * poser.transform.localToWorldMatrix * bone.Value;
+                bone.Key.localPosition = local.GetColumn(3);
+                bone.Key.localRotation = local.rotation;
+                bone.Key.localScale = local.lossyScale;
+            }
+            VerifyPose();
+        }
+
+        static Dictionary<string, Transform> Rig(Transform parent)
+        {
+            var root = parent.GetComponentsInChildren<Transform>(true).Single(node => node.name == "Root_Joint");
+            return root.GetComponentsInChildren<Transform>(true).GroupBy(node => NativeHitZoneCatalog.RigPath(node, root))
+                .Where(group => group.Count() == 1).ToDictionary(group => group.Key, group => group.Single(), StringComparer.Ordinal);
+        }
+
+        static float MatrixError(Matrix4x4 first, Matrix4x4 second)
+        {
+            float error = 0;
+            for (int i = 0; i < 16; i++) error = Mathf.Max(error, Mathf.Abs(first[i] - second[i]));
+            return error;
+        }
+
+        void VerifyPose()
+        {
+            var worldToActor = poser.transform.worldToLocalMatrix;
+            if (bones.Any(pair => MatrixError(worldToActor * pair.Key.localToWorldMatrix, pair.Value) > MatrixTolerance))
+                throw new NotSupportedException("The frozen reference pose drifted");
+        }
+
+        internal void RefreshMeshes()
+        {
+            ClearMeshes();
+            var ignored = new HashSet<Renderer>();
+            foreach (var group in poser.GetComponentsInChildren<LODGroup>().Where(group => group.enabled))
+            {
+                var levels = group.GetLODs();
+                if (levels.Length == 0) continue;
+                group.ForceLOD(0);
+                ignored.UnionWith(levels.Skip(1).SelectMany(level => level.renderers).Except(levels[0].renderers));
+            }
+            foreach (var renderer in poser.GetComponentsInChildren<Renderer>(false))
+            {
+                if (!renderer.enabled || renderer.forceRenderingOff || ignored.Contains(renderer)) continue;
+                Mesh mesh;
+                if (renderer is SkinnedMeshRenderer skin)
+                {
+                    if (skin.sharedMesh == null) continue;
+                    mesh = new Mesh();
+                    baked.Add(mesh);
+                    skin.BakeMesh(mesh);
+                }
+                else if (renderer is MeshRenderer) mesh = renderer.GetComponent<MeshFilter>()?.sharedMesh;
+                else { unknown.Add(renderer); continue; }
+                if (mesh == null) continue;
+                if (!mesh.isReadable) { unknown.Add(renderer); continue; }
+                var node = Node(renderer.name, visualRoot.transform);
+                node.layer = PickLayer;
+                node.transform.SetPositionAndRotation(renderer.transform.position, renderer.transform.rotation);
+                node.transform.localScale = renderer.transform.lossyScale;
+                var proxy = node.AddComponent<MeshCollider>();
+                proxy.sharedMesh = mesh;
+                surfaces.Add(proxy, new ReferenceSurface(renderer, mesh, bones));
+            }
+        }
+
+        internal PreciseTargetSelection Pick(Ray ray, InventoryEquipment equipment, string revision, out string zone)
+        {
+            zone = null;
+            VerifyPose();
+            var mask = FlightScope.SurvivingPlateMask(equipment.GetAllItems().Select(item => item.GetItemComponent<ArmorComponent>())
+                .Where(piece => piece != null));
+            foreach (var pair in shapes)
+                pair.Key.gameObject.SetActive(pair.Value.Plate == 0 || (mask & pair.Value.Plate) == pair.Value.Plate);
+            var ordered = Query(ray, BallisticsCalculatorConstants.HitMask | (1 << PickLayer));
+            if (ordered == null || !TryVisible(ray, ordered, out var surface)) return null;
+            var body = ordered.FirstOrDefault(hit => shapes.TryGetValue(hit.collider, out var shape) && shape.Plate == 0);
+            if (body.collider == null || body.distance + .12f < surface.distance || body.distance > surface.distance + .25f ||
+                ordered.Any(hit => hit.collider != body.collider && shapes.TryGetValue(hit.collider, out var other) && other.Plate == 0 &&
+                    Mathf.Abs(hit.distance - body.distance) < .0005f)) return null;
+            var confirmed = shapes[body.collider];
+            zone = confirmed.Zone;
+            return new PreciseTargetSelection(PreciseTargetSelection.CurrentVersion, NativeHitZoneCatalog.Pose, catalog.GeometryDigest,
+                Point(poser.transform.InverseTransformPoint(ray.origin)), Point(poser.transform.InverseTransformDirection(ray.direction).normalized),
+                confirmed.Identity, Point(body.collider.transform.InverseTransformPoint(body.point)),
+                Point(poser.transform.InverseTransformPoint(surface.point)), revision);
+        }
+
+        internal bool CanShow(Camera camera, TargetPoint anchor, out Vector3 viewport)
+        {
+            var point = poser.transform.TransformPoint(new Vector3(anchor.X, anchor.Y, anchor.Z));
+            viewport = camera.WorldToViewportPoint(point);
+            if (viewport.z <= 0 || viewport.x <= 0 || viewport.x >= 1 || viewport.y <= 0 || viewport.y >= 1) return false;
+            var ray = camera.ViewportPointToRay(viewport);
+            var ordered = Query(ray, 1 << PickLayer);
+            return ordered != null && TryVisible(ray, ordered, out var hit) && Vector3.Distance(hit.point, point) <= .006f;
+        }
+
+        RaycastHit[] Query(Ray ray, int mask)
+        {
+            physics.Simulate(1f / 60);
+            int count = physics.Raycast(ray.origin, ray.direction, hits, NativeHitZoneCatalog.PreciseRayLength, mask, QueryTriggerInteraction.UseGlobal);
+            return count == hits.Length ? null : hits.Take(count).OrderBy(hit => hit.distance).ToArray();
+        }
+
+        bool TryVisible(Ray ray, RaycastHit[] ordered, out RaycastHit visible)
+        {
+            foreach (var hit in ordered)
+            {
+                if (!surfaces.TryGetValue(hit.collider, out var surface)) continue;
+                var result = surface.Inspect(hit);
+                if (result == ReferenceSurfaceHit.Invisible) continue;
+                if (result == ReferenceSurfaceHit.Unavailable || unknown.Any(renderer => renderer != null && renderer.enabled &&
+                    renderer.gameObject.activeInHierarchy && !renderer.forceRenderingOff &&
+                    renderer.bounds.IntersectRay(ray, out float distance) && distance <= hit.distance)) break;
+                visible = hit;
+                return true;
+            }
+            visible = default;
+            return false;
+        }
+
+        void ClearMeshes()
+        {
+            foreach (Transform child in visualRoot.transform) { child.gameObject.SetActive(false); Object.Destroy(child.gameObject); }
+            foreach (var mesh in baked) Object.Destroy(mesh);
+            baked.Clear(); surfaces.Clear(); unknown.Clear();
+        }
+
+        public void Dispose()
+        {
+            ClearMeshes();
+            visualRoot.SetActive(false);
+            nativeRoot.SetActive(false);
+            Object.Destroy(visualRoot);
+            Object.Destroy(nativeRoot);
+        }
+
+        static TargetPoint Point(Vector3 value) => new TargetPoint(value.x, value.y, value.z);
+
+        readonly struct Shape
+        {
+            internal readonly string Zone, Identity;
+            internal readonly EArmorPlateCollider Plate;
+            internal Shape(BodyPartCollider body, Transform node, Transform root)
+            {
+                Zone = body.BodyPartColliderType.ToString();
+                Plate = (body as ArmorPlateCollider)?.ArmorPlateColliderType ?? 0;
+                Identity = body.BodyPartType + "/" + Zone + "/" + Plate + "/" + NativeHitZoneCatalog.RigPath(node, root) + "/" + body.name;
+            }
+        }
+    }
+}

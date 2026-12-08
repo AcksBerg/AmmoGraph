@@ -554,6 +554,14 @@ namespace AmmoGraph.Client
         void DrawTarget(EditorFlow flow)
         {
             flow.Text(T("Editor.Target"), 42, 23, GraphUi.Accent);
+            if (ReferenceTargetPreview.Enabled) DrawReferenceCharacter(flow);
+            else DrawLegacyProjection(flow);
+            var active = selectedZone();
+            DrawTargetOptions(flow, active);
+        }
+
+        void DrawLegacyProjection(EditorFlow flow)
+        {
             flow.Text(T("Editor.Pose"), 27, 15, GraphUi.Muted);
             var direction = flow.Row(34, GraphUi.Background);
             var isSide = Draft.Approach == ImpactApproach.Left || Draft.Approach == ImpactApproach.Right;
@@ -604,6 +612,10 @@ namespace AmmoGraph.Client
                 graphic.gameObject.AddComponent<HitZoneProjection>().Bind(native.Adapter().GetCatalog(), Draft.Approach, HeadDetail,
                     Draft.HitZone, id => SetTarget(id, Draft.Approach, Draft.PelletHitPercent), describe);
             }
+        }
+
+        void DrawTargetOptions(EditorFlow flow, HitZoneDescriptor active)
+        {
             var pellets = flow.Row(42, GraphUi.Background);
             bool selectable = native.HasMultipleProjectiles(Draft.FiringOrder);
             string hint = selectable ? T("Editor.PelletRule") : T("Editor.PelletsInactive");

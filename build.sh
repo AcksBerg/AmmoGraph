@@ -41,5 +41,6 @@ mcs -nostdlib -langversion:7.2 -target:library -optimize+ -warnaserror \
     -r:"$managed/UnityEngine.CoreModule.dll" -r:"$managed/UnityEngine.UI.dll" -r:"$managed/Unity.TextMeshPro.dll" -r:"$managed/UnityEngine.TextRenderingModule.dll" -r:"$managed/UnityEngine.UIModule.dll" \
     -r:"$managed/UnityEngine.InputLegacyModule.dll" -r:"$managed/UnityEngine.ScreenCaptureModule.dll" \
     -r:"$managed/UnityEngine.PhysicsModule.dll" -r:"$managed/UnityEngine.AssetBundleModule.dll" -r:"$managed/UnityEngine.ImageConversionModule.dll" \
+    -r:"$managed/UnityEngine.AnimationModule.dll" \
     -r:"$spt_root/BepInEx/plugins/spt/spt-common.dll" -r:"$bep/BepInEx.dll" -r:"$bep/0Harmony.dll" \
     -out:"$output/AmmoGraph.Client.dll" "${defines[@]}" "${sources[@]}"
