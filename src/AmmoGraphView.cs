@@ -39,7 +39,10 @@ namespace AmmoGraph.Client
         string language;
         ReferenceAmmo[] entries = Array.Empty<ReferenceAmmo>();
         string[] columns = Array.Empty<string>();
-        string xAxis, yAxis, navigationMessage;
+        string navigationMessage;
+#if AMMOGRAPH_DIAGNOSTICS
+        string xAxis, yAxis;
+#endif
         string currentIconId;
         string motionTooltip = "";
         float layoutHeight, layoutWidth;
@@ -88,7 +91,7 @@ namespace AmmoGraph.Client
             status.color = GraphUi.Muted;
 
             simulatorPanel = GraphUi.Rect("Simulator editor", body);
-            GraphUi.Anchor(simulatorPanel, 0, 0, 1, 1);
+            GraphUi.Anchor(simulatorPanel, 0, 0, 1, 1, 0, -23, 0, 0);
 
             statePanel = GraphUi.Rect("Reference status", body);
             GraphUi.Anchor(statePanel, 0, 0, 1, 1);
@@ -363,7 +366,7 @@ namespace AmmoGraph.Client
 
         void UpdateFooter()
         {
-            status.text = Mode == TabGraphMode.Simulator ? T("Editor.Virtual") : navigationMessage ?? (catalog == null ? "" : T("Graph.ReferenceExplanation") +
+            status.text = Mode == TabGraphMode.Simulator ? "" : navigationMessage ?? (catalog == null ? "" : T("Graph.ReferenceExplanation") +
                 "    ·    " + catalog.Reference.Data.Revision.Substring(0, 12));
         }
 
@@ -399,18 +402,10 @@ namespace AmmoGraph.Client
             Rebind(true);
         }
 
-        IEnumerable<string> AxisChoices(bool horizontal)
-        {
-            var configured = preferences.AxisAttributes;
-            var choices = catalog.Axes.Select(metric => metric.Id).ToArray();
-            var allowed = configured.Intersect(choices).ToArray();
-            return allowed.Length == 0 ? choices : allowed;
-        }
-
         void OpenAxis(bool horizontal)
         {
             OpenList(T(horizontal ? "Graph.XAxis" : "Graph.YAxis"),
-                AxisChoices(horizontal).Select(key => new GraphChoice(catalog.MetricLabel(key, text), () => SetAxis(horizontal, key))));
+                catalog.AxisChoices(preferences).Select(key => new GraphChoice(catalog.MetricLabel(key, text), () => SetAxis(horizontal, key))));
         }
 
         internal void QueryAmmo(string query)
@@ -478,10 +473,13 @@ namespace AmmoGraph.Client
             if (columns.Length == 0) columns = new[] { "Name" };
             string sort = columns.Contains(preferences.SortKey) ? preferences.SortKey : columns[0];
             table.Bind(catalog, preferences, text, filter.Sort(entries, text, sort), columns, resetTable);
-            var axisX = catalog.FirstAxis(preferences.XAxis, AxisChoices(true));
-            var axisY = catalog.FirstAxis(preferences.YAxis, AxisChoices(false));
+            var choices = catalog.AxisChoices(preferences);
+            var axisX = catalog.FirstAxis(preferences.XAxis, choices);
+            var axisY = catalog.FirstAxis(preferences.YAxis, choices);
+#if AMMOGRAPH_DIAGNOSTICS
             xAxis = axisX;
             yAxis = axisY;
+#endif
             var plotted = entries.Where(ammo => GraphCatalog.Value(ammo, axisX).HasValue && GraphCatalog.Value(ammo, axisY).HasValue).ToArray();
             var domain = preferences.DynamicAxes ? plotted : catalog.Reference.Data.Ammunition
                 .Where(ammo => ammo.VariantId == reveal || filter.Allowed(ammo) && filter.VariantVisible(ammo));
@@ -585,13 +583,7 @@ namespace AmmoGraph.Client
             string value = "";
             if (options.Count != 0)
             {
-                var candidate = options[0];
-                var keys = (preferences.TooltipAttributes.Length == 0 ? new[] { xAxis, yAxis } : preferences.TooltipAttributes)
-                    .Where(key => key != null && catalog.Metric(key) != null).Distinct();
-                var baseline = catalog.Reference.FindVariant(preferences.ComparisonVariant);
-                value = candidate.Name + "\n" + string.Join("\n", keys.Select(key =>
-                    catalog.MetricLabel(key, text) + " " + catalog.Display(candidate, key, preferences, text) +
-                    DeltaText(catalog.Compare(baseline, candidate, key))));
+                value = catalog.AmmoTooltip(options[0], preferences, text);
                 if (options.Count > 1) value = string.Format(catalog.Culture, T("Graph.GroupHint"), options.Count) + "    " + value;
             }
             if (value != motionTooltip)
@@ -616,14 +608,6 @@ namespace AmmoGraph.Client
                 GraphUi.Anchor(tooltipFrame, plotPanel.pivot.x, plotPanel.pivot.y, plotPanel.pivot.x, plotPanel.pivot.y,
                     origin.x, origin.y, origin.x + width, origin.y + height);
             }
-        }
-
-        string DeltaText(GraphDelta delta)
-        {
-            if (delta == null) return "";
-            string arrow = delta.Arrow > 0 ? "↑" : delta.Arrow < 0 ? "↓" : "=";
-            string value = delta.Delta.HasValue ? (delta.Delta.Value > 0 ? "+" : "") + GraphNumbers.Format(delta.Delta.Value, catalog.Culture) : "";
-            return "  " + arrow + value;
         }
 
         void UpdateDetails()
@@ -658,7 +642,7 @@ namespace AmmoGraph.Client
                 var delta = catalog.Compare(baseline, ammo, key);
                 string tone = delta?.Quality > 0 ? "#9BCC9B" : delta?.Quality < 0 ? "#EB9692" : "#DAD8CB";
                 return Escape(catalog.MetricLabel(key, text)) + "   " + Escape(catalog.Display(ammo, key, preferences, text, true)) +
-                    " <color=" + tone + ">" + Escape(DeltaText(delta)) + "</color>";
+                    " <color=" + tone + ">" + Escape(catalog.DeltaText(delta)) + "</color>";
             });
             string header = baseline != null ? T("Graph.Pinned") + " " + baseline.Name + "\n\n" : "";
             string rendered = Escape(header) + string.Join("\n", lines);

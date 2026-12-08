@@ -10,35 +10,123 @@ namespace AmmoGraph.Client
 {
     internal sealed partial class SimulatorEditorView
     {
-        RectTransform OpenNativeWindow(PassiveEftVisuals.WindowKind kind, out PassiveEftVisuals.Artwork artwork)
+        void OpenMagazineChoices(string name, RectTransform anchor, EditorChoice[] choices, bool artwork = false, bool preset = false)
         {
-            RectTransform panel = null;
-            artwork = null;
-            try
+            var panel = ProtectionPopup(preset ? "Simulator preset selection" : "Simulator magazine selector", anchor,
+                artwork ? 405 : 330, 342);
+            if (panel == null) return;
+            TrackSelector(anchor);
+            if (preset)
             {
-                artwork = PassiveEftVisuals.Load(kind);
-                panel = PushPopup(kind == PassiveEftVisuals.WindowKind.Inspect ? "Native Inspect" : "Native Magazine Presets",
-                    .12f, .07f, .88f, .95f);
-                PassiveEftVisuals.Place(artwork.Frame, panel, "Native window frame");
-                return GraphUi.Rect("Owned window content", panel);
+                presetModal = modal;
+                PassiveEftVisuals.Place(magazineArt.PresetFrame, panel, "Native preset selection artwork");
             }
-            catch (Exception error)
+            var header = GraphUi.Rect("Magazine selector header", panel);
+            EditorFlow.Place(header, 0, 1, 0, 34);
+            RowLabel(header, 0, .88f, name, 17, GraphUi.Accent);
+            Button(header, .88f, 1, "×", CloseModal).gameObject.name = "Close";
+            var searchRow = GraphUi.Rect("Magazine selector search", panel);
+            EditorFlow.Place(searchRow, .015f, .985f, 35, 36);
+            var scroll = GraphUi.Scroll(panel, "Magazine choices", false, true);
+            GraphUi.Anchor(EditorFlow.Rect(scroll), 0, 0, 1, 1, 4, 4, -4, -75);
+            var list = ContinuousRows.Attach(scroll, 34);
+            var empty = ui.Label(panel, T("Editor.NoResults"));
+            EditorFlow.Place(empty.rectTransform, .04f, .96f, 78, 35);
+            string query = "";
+            Action bind = () =>
             {
-                if (panel != null) CloseModal();
-                Error(new EditorIssue("Editor.PassiveUnavailable", error.GetBaseException().Message));
-                return null;
+                ClearProtectionTip();
+                var matching = choices.Where(choice => GraphNumbers.Matches(query, choice.Label, choice.Search)).ToArray();
+                int columns = artwork && application.State.ProtectionTilePicker ? 3 : 1;
+                list.RowHeight(columns == 1 ? 36 : 86);
+                var entries = new List<ContinuousRows.Entry>();
+                for (int i = 0; i < matching.Length; i += columns)
+                {
+                    int start = i;
+                    entries.Add(new ContinuousRows.Entry(matching[i].Search, row =>
+                    {
+                        for (int column = 0; column < columns && start + column < matching.Length; column++)
+                            DrawMagazineChoice(row, matching[start + column], column, columns);
+                    }));
+                }
+                empty.gameObject.SetActive(matching.Length == 0);
+                list.Set(entries, false);
+            };
+            var search = ui.Input(searchRow, preset ? T("Editor.PresetSearch") : T("Editor.Search"),
+                value => { query = value; bind(); });
+            GraphUi.Anchor(EditorFlow.Rect(search), 0, 0, artwork ? .74f : 1, 1, 0, 2, -3, -2);
+            if (artwork)
+            {
+                var mode = Button(searchRow, .74f, 1, T(application.State.ProtectionTilePicker ? "Editor.Tiles" : "Editor.List"),
+                    () =>
+                    {
+                        application.State.ProtectionTilePicker = !application.State.ProtectionTilePicker;
+                        application.QueueGraphSave();
+                        bind();
+                    });
+                mode.gameObject.name = "Magazine picker layout";
+                mode.onClick.AddListener(() => mode.GetComponentInChildren<TMP_Text>().text =
+                    T(application.State.ProtectionTilePicker ? "Editor.Tiles" : "Editor.List"));
             }
+            bind();
         }
 
-        void PrepareWindow(RectTransform panel, string caption, PassiveEftVisuals.Artwork artSource)
+        void DrawMagazineChoice(RectTransform row, EditorChoice choice, int column, int columns)
         {
-            EditorFlow.Clear(panel);
-            GraphUi.Anchor(panel, 0, 0, 1, 1, 9, 9, -9, -9);
-            var heading = GraphUi.Rect("Native caption", panel);
-            EditorFlow.Place(heading, 0, 1, 0, 43);
-            PassiveEftVisuals.Place(artSource.Caption, heading, "Native title artwork");
-            RowLabel(heading, .015f, .82f, caption, 23, GraphUi.Accent);
-            Button(heading, .86f, .995f, T("Graph.Close"), CloseModal);
+            var option = ui.Button(row, choice.Label, () => { CloseModal(); choice.Select(); }, 14, false);
+            option.gameObject.name = "Magazine choice " + (choice.Template ?? choice.Label);
+            option.interactable = choice.Supported;
+            if (choice.Selected) option.image.color = GraphUi.Selected;
+            var rect = EditorFlow.Rect(option);
+            GraphUi.Anchor(rect, (float)column / columns, 0, (float)(column + 1) / columns, 1, 1, 1, -2, -1);
+            var label = option.GetComponentInChildren<TMP_Text>();
+            label.overflowMode = TextOverflowModes.Ellipsis;
+            label.color = choice.Color ?? GraphUi.Ink;
+            if (choice.Template != null)
+            {
+                var image = GraphUi.Rect("Choice image", rect);
+                if (columns == 1)
+                {
+                    GraphUi.Anchor(image, 0, 0, 0, 1, 2, 1, 42, -1);
+                    GraphUi.Anchor(label.rectTransform, 0, 0, 1, 1, 48, 0, choice.Detail == null ? -5 : -44, 0);
+                }
+                else
+                {
+                    GraphUi.Anchor(image, 0, .10f, 1, .77f, 4, 1, -4, 0);
+                    GraphUi.Anchor(label.rectTransform, 0, .76f, 1, 1, 4, 0, -3, -1);
+                }
+                DrawCatalogImage(image, choice.Template);
+            }
+            if (choice.Detail != null)
+            {
+                var count = ui.Label(rect, choice.Detail, 12, TextAlignmentOptions.MidlineRight);
+                GraphUi.Anchor(count.rectTransform, 1, 0, 1, columns == 1 ? 1 : .24f, -44, 0, -4, 0);
+            }
+            if (choice.Ammo == null) return;
+            var hover = option.gameObject.AddComponent<ProtectionDetailHover>();
+            hover.Enter = pointer =>
+            {
+                if (!ProtectionDetailHover.OwnsPointer(rect, pointer)) return;
+                var content = reference.AmmoTooltip(choice.Ammo, application.State.Graph, text);
+                BeginProtectionTip(rect);
+                const int width = 300;
+                var tooltip = ui.Label(protectionTip, content, 15, TextAlignmentOptions.TopLeft);
+                tooltip.enableWordWrapping = true;
+                float height = tooltip.GetPreferredValues(content, width - 18, 4096).y + 16;
+                GraphUi.Anchor(tooltip.rectTransform, 0, 0, 1, 1, 9, 5, -9, -6);
+                var position = FromRoot(rect.TransformPoint(rect.rect.max));
+                position.x = position.x + width + 6 < root.rect.width
+                    ? position.x + 6 : FromRoot(rect.TransformPoint(rect.rect.min)).x - width - 6;
+                PlaceWindow(protectionTip, position, width, height);
+            };
+            hover.Exit = () => ClearProtectionTip(rect);
+        }
+
+        void DrawCatalogImage(RectTransform parent, string template)
+        {
+            var image = GraphUi.Paint(parent, Color.white);
+            image.preserveAspect = true;
+            parent.gameObject.AddComponent<EditorThumbnail>().Bind(art, image, template, true);
         }
 
         sealed class Removal
@@ -140,6 +228,23 @@ namespace AmmoGraph.Client
             GraphUi.Anchor(buttons, 0, 0, 1, 0, 10, 9, -10, 55);
             Button(buttons, 0, .48f, T("Editor.Cancel"), CloseModal);
             Button(buttons, .52f, 1, T("Editor.Confirm"), () => { CloseModal(); accept(); });
+        }
+    }
+
+    internal sealed class SimulatorPresetButton : MonoBehaviour
+    {
+        internal Func<bool> Open;
+        internal Button Button;
+        internal Image OpenArt, ClosedArt;
+        bool selected;
+        void LateUpdate() { if (Open() != selected) Refresh(); }
+
+        internal void Refresh()
+        {
+            selected = Open();
+            Button.image.color = selected ? GraphUi.Selected : GraphUi.Field;
+            if (OpenArt != null) OpenArt.gameObject.SetActive(selected);
+            if (ClosedArt != null) ClosedArt.gameObject.SetActive(!selected);
         }
     }
 }

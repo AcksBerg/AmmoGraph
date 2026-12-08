@@ -82,7 +82,23 @@ namespace AmmoGraph.Client
         {
             // An incomplete draft keeps the pattern the user entered and has no executable sequence.
             TryExpand(pattern, out var order);
-            return WithMagazine(draft, order, draft.MagazineTemplate, pattern);
+            return WithMagazine(draft, order, draft.MagazineTemplate, pattern, draft.ImportedMagazineCapacity);
+        }
+
+        internal static IEnumerable<string> ConfiguredCartridges(SimulationRequest draft)
+        {
+            var pattern = draft.EditorPattern;
+            return pattern == null ? draft.FiringOrder : draft.FiringOrder.Concat(
+                pattern.Start.Concat(pattern.Middle).Concat(pattern.End).Select(group => group.Template));
+        }
+
+        internal static SimulationRequest ForCaliber(SimulationRequest draft, bool keepMagazine, Func<string, bool> acceptsCartridge)
+        {
+            bool keepLoad = ConfiguredCartridges(draft).All(acceptsCartridge);
+            if (keepMagazine && keepLoad) return draft;
+            return WithMagazine(draft, keepLoad ? draft.FiringOrder : Array.Empty<string>(),
+                keepMagazine ? draft.MagazineTemplate : null, keepLoad ? draft.EditorPattern : null,
+                keepMagazine ? draft.ImportedMagazineCapacity : null);
         }
 
         internal static bool TryExpand(MagazinePattern pattern, out List<string> order)

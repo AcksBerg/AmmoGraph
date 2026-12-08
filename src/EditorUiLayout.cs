@@ -65,10 +65,12 @@ namespace AmmoGraph.Client
         internal bool Equipment { get; private set; }
         internal EquipmentSpec Configuration { get; private set; }
         internal Func<string, Item> Create { get; private set; }
+        internal Func<Item> CreateConfigured { get; private set; }
+        internal Color Tint => image.color;
         internal bool HasSprite => image != null && image.sprite != null;
 
         internal void Bind(GraphItemArt source, Image target, string template, bool equipment = false,
-            EquipmentSpec configuration = null, Func<string, Item> create = null)
+            EquipmentSpec configuration = null, Func<string, Item> create = null, Func<Item> createConfigured = null)
         {
             art?.Forget(this);
             art = source;
@@ -77,6 +79,7 @@ namespace AmmoGraph.Client
             Equipment = equipment;
             Configuration = configuration;
             Create = create;
+            CreateConfigured = createConfigured;
             if (placeholder == null)
             {
                 placeholder = EditorSymbol.Put((RectTransform)target.transform, EditorSymbol.Kind.Item);

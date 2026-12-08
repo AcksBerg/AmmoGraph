@@ -33,8 +33,7 @@ namespace AmmoGraph.Client
             var outward = NativeHitZoneCatalog.ApproachVector(approach);
             var right = Vector3.Cross(outward, approach == ImpactApproach.Above ? Vector3.forward : Vector3.up).normalized;
             var up = Vector3.Cross(right, outward);
-            regions = ids.Select((id, index) => new { id, index }).Where(part =>
-                head ? zones[part.id].BodyPart == "Head" : zones[part.id].BodyPart != "Head" || part.id == "HeadCommon")
+            regions = ids.Select((id, index) => new { id, index }).Where(part => VisibleZone(zones[part.id], head))
                 .Select(part =>
                 {
                     var shapes = samples[part.index];
@@ -50,6 +49,14 @@ namespace AmmoGraph.Client
                 extents = Rect.MinMaxRect(all.Min(point => point.x), all.Min(point => point.y), all.Max(point => point.x), all.Max(point => point.y));
             }
             SetVerticesDirty();
+        }
+
+        internal static bool VisibleZone(HitZoneDescriptor zone, bool head)
+        {
+            if (head) return zone.BodyPart == "Head";
+            if (zone.BodyPart == "Head") return zone.Id == "HeadCommon";
+            return zone.BodyPart != "LeftArm" && zone.BodyPart != "RightArm" &&
+                zone.BodyPart != "LeftLeg" && zone.BodyPart != "RightLeg";
         }
 
         static Vector2[] Hull(IEnumerable<Vector2> points)

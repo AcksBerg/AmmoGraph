@@ -143,7 +143,7 @@ namespace AmmoGraph.Client
                         Check(EditorDraft.At(editor.Draft.Equipment, Path(Vest, "Front_plate")).Durability == worn.OriginalMaxDurability,
                             "pristine condition restored on the selected virtual part");
                         editor.SetTarget("RibcageUp", ImpactApproach.Front, 50);
-                        editor.Section(2);
+                        editor.FocusPanel(2);
                         break;
                     case 6:
                         editor.CheckCoverage();
@@ -163,7 +163,7 @@ namespace AmmoGraph.Client
                             editor.Remove(Vest);
                             Check(editor.SelectEquipment(SideRig, Rig), "rig works after explicit removal");
                         }
-                        editor.Section(0);
+                        editor.FocusPanel(0);
                         editor.Inspect(SideRig);
                         editor.ProbeSlotPicker(Path(SideRig, "Left_side_plate"));
                         break;
@@ -193,7 +193,7 @@ namespace AmmoGraph.Client
                     case 10:
                         Capture("helmet");
                         editor.SetTarget("Eyes", ImpactApproach.Front, 50);
-                        editor.Section(2);
+                        editor.FocusPanel(2);
                         break;
                     case 11:
                         editor.CheckCoverage();
@@ -224,13 +224,13 @@ namespace AmmoGraph.Client
                         editor.SetTarget("NeckFront", ImpactApproach.Front, 50);
                         Check(editor.Zones.Any(zone => zone.Id.StartsWith("Neck", StringComparison.Ordinal) && zone.BodyPart == "Chest"),
                             "loaded neck collider maps to chest health");
-                        editor.Section(2);
+                        editor.FocusPanel(2);
                         editor.OpenZonePicker("Chest");
                         break;
                     case 14:
                         CaptureThen("body-zones", () =>
                         {
-                            editor.Section(1);
+                            editor.FocusPanel(1);
                             editor.SetMagazine(Magazine);
                             editor.AddCartridge(Ap);
                         });
@@ -275,7 +275,7 @@ namespace AmmoGraph.Client
                             result.Request.FiringOrder.SequenceEqual(new[] { Pso, Luger, Pso }) && result.Runs.All(run =>
                                 run.Cartridges.Count > 0 && run.Cartridges[0].Template == Pso), "ten native runs completed with editor-generated configuration");
                         app.KeepResult("phase4-proof", result);
-                        editor.Section(2);
+                        editor.FocusPanel(2);
                         editor.SetTarget("RibcageUp", ImpactApproach.Front, 35);
                         break;
                     case 21:
@@ -366,13 +366,13 @@ namespace AmmoGraph.Client
             editor.Tick();
             var root = editor.OwnedRoot;
             ProbeThumbnail(editor, root, "plate");
-            editor.Section(1);
+            editor.FocusPanel(1);
             editor.Tick();
             ProbeThumbnail(editor, root, "magazine");
             editor.OpenCartridgePickerForProbe();
             ProbeThumbnail(editor, root, "ammunition");
             editor.CloseModal();
-            editor.Section(2);
+            editor.FocusPanel(2);
         }
 
         void ProbeThumbnail(SimulatorEditorView editor, Transform root, string source)

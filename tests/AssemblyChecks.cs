@@ -155,6 +155,10 @@ internal static class AssemblyChecks
         Require(!Methods(addon.GetType("AmmoGraph.Client.NativeAmmoTable")).SelectMany(References).Any(call => call.Name == "Hover" || call.Name == "set_Changed"),
             "Table rows no longer publish graph hover");
         Calls(editorData.Methods.Single(method => method.Name == "MagazineIssue"), "get_MaxCount", "CheckMagazineCompatibility");
+        Calls(editorData.Methods.Single(method => method.Name == "CreateMagazineArtwork"),
+            "get_Owner", "get_CurrentAddress", "GetMaxVisibleAmmo", "Reverse", "Add");
+        Calls(addon.GetType("AmmoGraph.Client.EquipmentSpec").Methods.Single(method => method.Name == "ForArtwork"), "ForArtwork");
+        Calls(editor.Methods.Single(method => method.Name == "RenderInspection"), "KeepProtectionArt");
         Calls(editorData.Methods.Single(method => method.Name == "CheckMagazineCompatibility"), "CheckCompatibility");
         Calls(preview.Methods.Single(method => method.Name == "Inspect"), "CreateScene", "GetPhysicsScene",
             "SetArmorPlateCollidersState", "Resolve", "Raycast", "UnloadSceneAsync");

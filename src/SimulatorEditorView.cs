@@ -13,46 +13,43 @@ namespace AmmoGraph.Client
     {
         readonly ClientApplication application;
         readonly GraphUi ui;
-        readonly RectTransform root, nav, summary;
-        readonly ScrollRect content, side;
-        readonly TextMeshProUGUI title, banner;
+        readonly RectTransform root, gearPanel, magazinePanel;
+        readonly ScrollRect content, targetScroll;
+        readonly TextMeshProUGUI title;
+        Vector2 layoutSize;
+        float gearHeight, magazineHeight;
+        bool gearDirty, magazineDirty, targetDirty;
         readonly GraphItemArt art = new GraphItemArt();
         readonly Action<string> log;
         NativeEditorData native;
         bool rootScanFailed;
         string language;
-        int section, patternPart;
+        int patternPart;
         readonly Action openMagazineSettings;
         GraphCatalog reference;
-        EditorItem[] availableMagazines = Array.Empty<EditorItem>();
-        (GraphCatalog Catalog, string[] Calibers, string[] Ammo, string[] IncludedCalibers, string[] IncludedAmmo, string[] Magazines) magazineFilter;
         readonly Stack<RectTransform> parents = new Stack<RectTransform>();
-        RectTransform magazinePopup;
         PassiveEftVisuals.Artwork magazineArt;
-        float magazineOffset, orderOffset;
-        ContinuousRows magazineList, orderList;
         string[] selectedPath = Array.Empty<string>();
         RectTransform modal, tip;
         TextMeshProUGUI tipText;
         SimulationRequest observed;
         EditorIssue equipmentIssue, magazineIssue, inputIssue, serviceIssue, coverageIssue;
+        int issuePanel;
+        bool coverageRequested;
         NativeProtectionPreview coverage;
         IReadOnlyList<HitZoneDescriptor> zones = Array.Empty<HitZoneDescriptor>();
         IReadOnlyDictionary<string,float> health = new Dictionary<string,float>();
         bool dirty = true, catalogFailed, targetFailed, targetsLoaded, disposed;
         ClientText text;
         internal SimulationRequest Draft => application.State.Simulation.Draft ?? EditorDraft.Empty;
-        internal string DiagnosticUiState => !Active ? null : section == 0 ?
-            modal != null ? modal.name == "Simulator selector" ? "Protection/Picker" : "Protection/Modal" :
-            inspections.Count > 0 ? "Protection/Inspect" : "Protection" :
-            section == 1 ? "Magazine" : "ReferenceTarget";
+        internal string DiagnosticUiState => !Active ? null : modal != null ? "Simulator/Picker" :
+            inspections.Count > 0 ? "Simulator/Inspect" : "Simulator";
         internal string LifecycleState => $"Inspect windows={inspections.Count}, popup={modal != null}, parent popups={parents.Count}";
         internal bool Active => root != null && root.gameObject.activeInHierarchy;
         internal EditorIssue EquipmentIssue => equipmentIssue;
         internal EditorIssue MagazineIssue => magazineIssue;
         internal NativeProtectionPreview Coverage => coverage;
         internal int RootCount => native?.Roots().Length ?? 0;
-        internal int CurrentSection => section;
         internal IReadOnlyList<HitZoneDescriptor> Zones => zones;
         internal string[] SelectedPath => selectedPath;
         internal NativeEditorData Native => native;
@@ -68,21 +65,31 @@ namespace AmmoGraph.Client
             GraphUi.Paint(root, GraphUi.Panel);
             title = ui.Label(root, size: 25);
             GraphUi.Anchor(title.rectTransform, 0, 1, .6f, 1, 13, -48, -12, -9);
-            banner = ui.Label(root, size: 17, alignment: TextAlignmentOptions.MidlineRight);
-            banner.color = GraphUi.Accent;
-            banner.enableWordWrapping = true;
-            GraphUi.Anchor(banner.rectTransform, .46f, 1, 1, 1, 0, -49, -13, -8);
-            nav = GraphUi.Rect("Simulator navigation", root);
-            GraphUi.Anchor(nav, 0, 1, 1, 1, 11, -93, -11, -53);
-            content = GraphUi.Scroll(root, "Simulator configuration scroll", false, true);
-            GraphUi.Anchor(EditorFlow.Rect(content), 0, 0, 1, 1, 12, 12, -380, -102);
-            summary = GraphUi.Rect("Configuration validation", root);
-            GraphUi.Anchor(summary, 1, 0, 1, 1, -368, 12, -12, -102);
-            GraphUi.Paint(summary, GraphUi.Background);
-            side = GraphUi.Scroll(summary, "Validation scroll", false, true);
-            GraphUi.Anchor(EditorFlow.Rect(side), 0, 0, 1, 1, 8, 8, -8, -8);
+            content = GraphUi.Scroll(root, "Protection and magazine", false, true);
+            targetScroll = GraphUi.Scroll(root, "Reference target scroll", false, true);
             GraphUi.AddVerticalScrollbar(content);
-            GraphUi.AddVerticalScrollbar(side);
+            GraphUi.AddVerticalScrollbar(targetScroll);
+            gearPanel = GraphUi.Rect("Protection panel", content.content);
+            magazinePanel = GraphUi.Rect("Native Magazine Presets", content.content);
+        }
+
+        void LayoutPanels()
+        {
+            var size = root.rect.size;
+            if (size == layoutSize) return;
+            layoutSize = size;
+            if (size.x < 730)
+            {
+                GraphUi.Anchor(EditorFlow.Rect(content), 0, .53f, 1, 1, 10, 4, -10, -48);
+                GraphUi.Anchor(EditorFlow.Rect(targetScroll), 0, 0, 1, .53f, 10, 9, -10, -4);
+            }
+            else
+            {
+                float width = Mathf.Clamp(size.x * .41f, 362, 515);
+                GraphUi.Anchor(EditorFlow.Rect(content), 0, 0, 0, 1, 10, 9, width, -48);
+                GraphUi.Anchor(EditorFlow.Rect(targetScroll), 0, 0, 1, 1, width + 15, 9, -10, -48);
+            }
+            gearDirty = targetDirty = true;
         }
 
         internal void Tick()
@@ -101,6 +108,7 @@ namespace AmmoGraph.Client
                 native = null;
                 protectionArtwork = null;
                 protectionSkin = null;
+                magazineArt = null;
                 candidates.Clear();
                 characteristicsCache = new System.Runtime.CompilerServices.ConditionalWeakTable<EquipmentSpec, ProtectionCharacteristics>();
                 art.Clear();
@@ -108,7 +116,6 @@ namespace AmmoGraph.Client
                 zones = Array.Empty<HitZoneDescriptor>();
                 observed = null;
                 CloseAllModals();
-                magazineFilter = default;
                 dirty = true;
             }
             if (native == null && !catalogFailed && application.NativeAvailabilityIssue == null)
@@ -129,7 +136,7 @@ namespace AmmoGraph.Client
                 dirty = true;
             }
 
-            if (section == 0 && native != null && !native.RootsReady && !rootScanFailed)
+            if (native != null && !native.RootsReady && !rootScanFailed)
             {
                 try
                 {
@@ -152,7 +159,7 @@ namespace AmmoGraph.Client
             }
 
             var draft = application.State.Simulation.Draft;
-            if (native != null && !targetsLoaded && !targetFailed && (section == 2 || draft?.HitZone != null))
+            if (native != null && !targetsLoaded && !targetFailed)
             {
                 var timer = Stopwatch.StartNew();
                 try
@@ -170,32 +177,51 @@ namespace AmmoGraph.Client
                 observed = null;
                 dirty = true;
             }
+            LayoutPanels();
             if (!ReferenceEquals(draft, observed))
             {
-                bool refreshCoverage = observed == null || draft == null || observed.HitZone != draft.HitZone ||
-                    observed.Approach != draft.Approach || !observed.Equipment.SequenceEqual(draft.Equipment);
+                var previous = observed;
+                var current = Draft;
                 observed = draft;
-                if (refreshCoverage)
+                bool gearChanged = previous == null || !previous.Equipment.SequenceEqual(current.Equipment);
+                bool loadChanged = previous == null || previous.MagazineTemplate != current.MagazineTemplate ||
+                    !ReferenceEquals(previous.EditorPattern, current.EditorPattern) ||
+                    previous.ImportedMagazineCapacity != current.ImportedMagazineCapacity ||
+                    !previous.FiringOrder.SequenceEqual(current.FiringOrder);
+                bool aimChanged = previous == null || previous.HitZone != current.HitZone || previous.Approach != current.Approach;
+                bool geometryChanged = previous == null || previous.Equipment.Count != current.Equipment.Count ||
+                    previous.Equipment.Zip(current.Equipment, (first, second) => EquipmentSpec.SameCoverage(first, second, Mathf.Epsilon))
+                        .Any(same => !same);
+                if (geometryChanged || aimChanged)
                 {
                     coverage = null;
                     coverageIssue = null;
                 }
-                if (selectedPath.Length > 0 && EditorDraft.At(Draft.Equipment, selectedPath) == null)
+                if (selectedPath.Length > 0 && EditorDraft.At(current.Equipment, selectedPath) == null)
                     selectedPath = Array.Empty<string>();
-                equipmentIssue = native?.EquipmentIssue(Draft.Equipment, true);
-                magazineIssue = native?.MagazineIssue(Draft);
-                if (refreshCoverage && section == 2 && equipmentIssue == null && native != null &&
-                    zones.Any(zone => zone.Id == Draft.HitZone) && application.NativeAvailabilityIssue == null)
+                if (gearChanged)
+                {
+                    equipmentIssue = native?.EquipmentIssue(current.Equipment, true);
+                    gearDirty = true;
+                    RefreshInspections();
+                }
+                if (loadChanged)
+                {
+                    ResolveSimulatorCaliber();
+                    magazineIssue = native?.MagazineIssue(current);
+                    magazineDirty = true;
+                }
+                if (current.Approach == ImpactApproach.Left || current.Approach == ImpactApproach.Right)
+                    application.State.SimulatorRightSide = current.Approach == ImpactApproach.Right;
+                if (coverageRequested && (geometryChanged || aimChanged) && equipmentIssue == null &&
+                    native != null && application.NativeAvailabilityIssue == null && selectedZone() != null)
                     CheckCoverage();
-                dirty = true;
+                targetDirty |= gearChanged || loadChanged || aimChanged || previous?.PelletHitPercent != current.PelletHitPercent;
             }
             ConstrainInspections();
+            if (dirty || gearDirty || magazineDirty || targetDirty)
+                using (RuntimeDiagnostics.Measure(DiagnosticWork.ProtectionRebuild)) Render();
             art.Tick();
-            if (!dirty) return;
-            dirty = false;
-            using (RuntimeDiagnostics.Measure(DiagnosticWork.ProtectionRebuild)) Render();
-            RefreshInspections();
-            if (magazinePopup != null) RenderMagazinePopup();
         }
 
         internal void Hide()
@@ -206,114 +232,75 @@ namespace AmmoGraph.Client
             dirty = true;
         }
 
-        internal void Section(int index)
+#if AMMOGRAPH_DIAGNOSTICS
+        internal void FocusPanel(int index)
         {
-            section = index;
-            inputIssue = null;
             CloseAllModals();
-            content.verticalNormalizedPosition = 1;
-            dirty = true;
+            if (index == 1) OpenMagazinePopup();
+            else if (index == 0) content.verticalNormalizedPosition = 1;
+            else targetScroll.verticalNormalizedPosition = 1;
         }
+#endif
 
         internal void Commit(SimulationRequest request)
         {
+            if (inputIssue != null) RefreshIssuePanel();
             inputIssue = null;
             application.State.Simulation.SetDraft(request);
             application.QueueGraphSave();
-            dirty = true;
         }
 
-        void Error(EditorIssue issue)
+        void Error(EditorIssue issue, int panel = 0)
         {
+            if (inputIssue != null) RefreshIssuePanel();
             inputIssue = issue;
+            issuePanel = panel;
             if (modal != null) ShowTip(issue.Text(text ?? application.Text));
-            dirty = true;
+            RefreshIssuePanel();
+        }
+
+        void RefreshIssuePanel()
+        {
+            if (issuePanel == 0) gearDirty = true;
+            else if (issuePanel == 1) magazineDirty = true;
+            else targetDirty = true;
+        }
+
+        void DrawLocalIssue(EditorFlow flow, int panel)
+        {
+            if (inputIssue != null && issuePanel == panel) flow.Text(inputIssue.Text(text), 43, 15, GraphUi.Negative);
         }
 
         void Render()
         {
-            if (modal == null || inputIssue == null) ClearTip();
             title.text = T("Editor.Title");
-            banner.text = T("Editor.Virtual");
-            EditorFlow.Clear(nav);
-            var navKeys = new[] { "Editor.Equipment", "Editor.Magazine", "Editor.Target" };
-            for (int i = 0; i < navKeys.Length; i++)
-            {
-                int index = i;
-                var button = ui.Button(nav, T(navKeys[i]), () =>
+            if (dirty || gearDirty)
+                KeepProtectionArt(gearPanel, () => gearHeight = DrawPanel(gearPanel, flow =>
                 {
-                    Section(index);
-                    if (index == 1 && native != null) OpenMagazinePopup();
-                }, 18);
-                GraphUi.Anchor(EditorFlow.Rect(button), i * .235f, 0, (i + 1) * .235f, 1, 0, 0, -6, 0);
-                if (i == section) button.GetComponent<Image>().color = GraphUi.Selected;
-            }
-
-            EditorFlow.Clear(content.content);
-            var flow = new EditorFlow(ui, content.content);
-            if (native == null)
-            {
-                flow.Text(T(application.NativeAvailabilityIssue ?? "Editor.Unknown"), size: 20);
-                if (serviceIssue != null) flow.Text(serviceIssue.Text(text), 86, 17, GraphUi.Negative);
-            }
-            else
-            {
-                try
-                {
-                    switch (section)
-                    {
-                        case 0:
-                            if (native.RootsReady) DrawEquipment(flow);
-                            else if (!rootScanFailed) flow.Text(T("Editor.CatalogLoading"), size: 20);
-                            break;
-                        case 1: DrawMagazine(flow); break;
-                        default: DrawTarget(flow); break;
-                    }
-                }
-                catch (Exception error)
-                {
-                    flow.Text(NativeEditorData.Issue(error).Text(text), 92, 17, GraphUi.Negative);
-                }
-            }
-            flow.End();
-            RenderSummary();
+                    if (native?.RootsReady == true) DrawEquipment(flow);
+                    else flow.Text(serviceIssue?.Text(text) ?? T(native == null ?
+                        application.NativeAvailabilityIssue ?? "Editor.Unknown" : "Editor.CatalogLoading"), 44);
+                    if (equipmentIssue != null) flow.Text(equipmentIssue.Text(text), 42, 15, GraphUi.Negative);
+                    DrawLocalIssue(flow, 0);
+                }));
+            if (dirty || magazineDirty)
+                magazineHeight = DrawPanel(magazinePanel, flow => { DrawLocalIssue(flow, 1); if (native != null) DrawMagazine(flow); });
+            if (dirty || targetDirty)
+                DrawPanel(targetScroll.content, flow => { DrawLocalIssue(flow, 2); if (native != null) DrawTarget(flow); });
+            EditorFlow.Place(gearPanel, 0, 1, 0, gearHeight);
+            EditorFlow.Place(magazinePanel, 0, 1, gearHeight + 8, magazineHeight);
+            content.content.sizeDelta = new Vector2(0, gearHeight + magazineHeight + 16);
+            dirty = gearDirty = magazineDirty = targetDirty = false;
         }
 
-        void RenderSummary()
+        float DrawPanel(RectTransform panel, Action<EditorFlow> draw)
         {
-            EditorFlow.Clear(side.content);
-            var flow = new EditorFlow(ui, side.content);
-            flow.Text(T("Editor.Status"), 36, 21, GraphUi.Accent);
-            if (inputIssue != null) flow.Text(inputIssue.Text(text), 86, 17, GraphUi.Negative);
-            var issue = serviceIssue ?? equipmentIssue ?? magazineIssue ?? coverageIssue ?? (Draft.FiringOrder.Count == 0
-                ? new EditorIssue(Draft.EditorPattern != null && Draft.EditorPattern.Loaded > 0 ? "Editor.PatternInvalid" : "Editor.EmptyMagazine")
-                : Draft.HitZone == null || !zones.Any(zone => zone.Id == Draft.HitZone) ? new EditorIssue("Editor.ChooseZone") : null);
-            if (issue != null) flow.Text(issue.Text(text), 92, 17, GraphUi.Negative);
-            else if (native != null && application.NativeAvailabilityIssue == null)
-                flow.Text(T("Editor.Ready"), 80, 17, GraphUi.Positive);
-            else flow.Text(T(application.NativeAvailabilityIssue ?? "Editor.Unknown"), 54);
-            if (equipmentIssue != null && magazineIssue != null)
-                flow.Text(magazineIssue.Text(text), 75, 17, GraphUi.Negative);
-            flow.Text(T("Editor.RunLater"), 75, 16, GraphUi.Muted);
-            if (application.State.Simulation.ResultOutdated) flow.Text(T("Editor.Outdated"), 64);
-            flow.Text(T("Editor.Target"), 34, 20, GraphUi.Accent);
-            flow.Text(NativeHitZoneCatalog.Pose, 34, 14);
-            flow.Text(T("Editor.Pose"), 58, 15, GraphUi.Muted);
-            var summaryZone = selectedZone();
-            if (summaryZone != null)
-                flow.Text(RegionName(summaryZone.BodyPart) + " · " + ZoneName(summaryZone) + "\n" + T("Editor." + Draft.Approach), 72);
-            flow.Text(T("Editor.Loaded") + " " + Draft.FiringOrder.Count.ToString(CultureInfo.InvariantCulture), 31);
-            foreach (var piece in Draft.Equipment)
-            {
-                var item = native?.Describe(piece.Template);
-                string condition = section == 0 ? ConditionCaption(piece) : "";
-                flow.Text((item?.Name ?? piece.Template) + (condition.Length > 0 ? " · " + condition : ""),
-                    51, 15, item == null ? GraphUi.Negative : GraphUi.Muted);
-                if (section == 0)
-                    foreach (var part in Descendants(piece).Skip(1).Where(child => ConditionCaption(child).Length > 0))
-                        flow.Text("  " + (native?.Describe(part.Template)?.ShortName ?? part.Template) + " · " + ConditionCaption(part), 24, 13, GraphUi.Muted);
-            }
+            EditorFlow.Clear(panel);
+            var flow = new EditorFlow(ui, panel);
+            try { draw(flow); }
+            catch (Exception error) { flow.Text(NativeEditorData.Issue(error).Text(text), 70, 16, GraphUi.Negative); }
             flow.End();
+            return flow.Height + 8;
         }
 
         string ItemText(EditorItem item) => item.Name + (item.ArmorClass > 0 ? " · " + T("Editor.ArmorClass") + " " + item.ArmorClass : "") +
@@ -416,7 +403,7 @@ namespace AmmoGraph.Client
                 {
                     if (number != current) edit(number);
                 }
-                else Error(new EditorIssue(issueKey));
+                else Error(new EditorIssue(issueKey), issueKey == "Editor.PelletInvalid" ? 2 : 1);
             });
             return input;
         }
@@ -537,11 +524,8 @@ namespace AmmoGraph.Client
                 return;
             }
             var closing = modal;
-            if (magazinePopup != null && magazinePopup.IsChildOf(closing))
-            {
-                magazinePopup = null;
-                magazineList = orderList = null;
-            }
+            if (selectorModal == closing) selectorModal = selectorCard = null;
+            if (presetModal == closing) presetModal = null;
             closing.gameObject.SetActive(false);
             UnityEngine.Object.Destroy(closing.gameObject);
             modal = parents.Count == 0 ? null : parents.Pop();
@@ -558,9 +542,8 @@ namespace AmmoGraph.Client
         {
             DestroyPopup(modal);
             modal = null;
+            selectorModal = selectorCard = presetModal = null;
             while (parents.Count != 0) DestroyPopup(parents.Pop());
-            magazinePopup = null;
-            magazineList = orderList = null;
             foreach (var inspection in inspections.ToArray()) CloseInspection(inspection);
             DestroyPopup(inspectionLayer);
             inspectionLayer = null;
@@ -583,8 +566,7 @@ namespace AmmoGraph.Client
 
         internal void RefreshSettings()
         {
-            magazineFilter = default;
-            dirty = true;
+            magazineDirty = true;
         }
 
         public void Dispose()
@@ -599,8 +581,22 @@ namespace AmmoGraph.Client
     {
         internal readonly string Label, Search, Template;
         internal readonly Action Select;
-        internal readonly bool Supported;
-        internal EditorChoice(string label, string search, Action select, bool supported = true, string template = null)
-        { Label = label; Search = search; Select = select; Supported = supported; Template = template; }
+        internal readonly bool Supported, Selected;
+        internal readonly Color? Color;
+        internal readonly ReferenceAmmo Ammo;
+        internal readonly string Detail;
+        internal EditorChoice(string label, string search, Action select, bool supported = true, string template = null,
+            bool selected = false, Color? color = null, ReferenceAmmo ammo = null, string detail = null)
+        {
+            Label = label;
+            Search = search;
+            Select = select;
+            Supported = supported;
+            Template = template;
+            Selected = selected;
+            Color = color;
+            Ammo = ammo;
+            Detail = detail;
+        }
     }
 }

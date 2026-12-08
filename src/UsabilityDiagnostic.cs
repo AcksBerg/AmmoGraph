@@ -235,7 +235,7 @@ namespace AmmoGraph.Client
                         };
                         break;
                     case 14:
-                        editor.Section(1);
+                        editor.FocusPanel(1);
                         editor.OpenMagazinePopup();
                         break;
                     case 15:
@@ -245,7 +245,7 @@ namespace AmmoGraph.Client
                         untouched = editor.Draft;
                         afterCapture = () =>
                         {
-                            Click(FindButton(magazine, "Edit repeating pattern"));
+                            Click(FindButton(magazine, "Pattern"));
                             Check(editor.Draft.FiringOrder.SequenceEqual(untouched.FiringOrder), "entering pattern mode retains exact partial order");
                         };
                         break;
@@ -258,7 +258,7 @@ namespace AmmoGraph.Client
                         var source = ItemUiContext.Instance.Session.MagBuildsStorage.Presets.Single(value => value.Name == ResearchPreset);
                         var virtualMag = (Magazine)editor.Native.Create(MP5);
                         var oracle = source.GetMagTemplate(virtualMag).SelectMany(part => Enumerable.Repeat(part.TemplateId.ToString(), part.Count)).Reverse().ToArray();
-                        Click(FindButton(Area(editor, "Simulator selector"), ResearchPreset));
+                        Click(FindButton(Area(editor, "Simulator preset selection"), "Magazine choice " + ResearchPreset));
                         Click(FindButton(Area(editor, "AmmoGraph confirmation"), "Confirm"));
                         Check(editor.Draft.FiringOrder.SequenceEqual(oracle) && editor.Draft.EditorPattern == null &&
                             virtualMag.Cartridges.Count == 0, "populated session import matches every native firing position");
@@ -283,7 +283,7 @@ namespace AmmoGraph.Client
                     case 19:
                         view.CloseModal();
                         app.Graph.ExcludedMagazines = Array.Empty<string>();
-                        editor.Section(2);
+                        editor.FocusPanel(2);
                         break;
                     case 20:
                         var body = editor.OwnedRoot.GetComponentInChildren<HitZoneProjection>();

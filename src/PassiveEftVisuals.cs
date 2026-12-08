@@ -15,7 +15,8 @@ namespace AmmoGraph.Client
 
         internal sealed class Artwork
         {
-            internal Image Frame, Caption, Row, Selector, ConditionTrack, ConditionFill;
+            internal Image Frame, Caption, Row, Selector, ConditionTrack, ConditionFill, EmptyMagazine, PresetFrame,
+                PresetOpen, PresetClosed, Increment, Decrement;
             internal Sprite[] Pattern;
             internal Sprite Weight;
         }
@@ -56,9 +57,18 @@ namespace AmmoGraph.Client
             return new Artwork
             {
                 Frame = frame, Caption = caption, Row = FindFrame(selected.transform), Selector = FindFrame(selector.transform),
-                Pattern = new[] { (Sprite)Get(cell, "_topIcon"), (Sprite)Get(cell, "_loopIcon"), (Sprite)Get(cell, "_bottomIcon") }
+                Pattern = new[] { (Sprite)Get(cell, "_topIcon"), (Sprite)Get(cell, "_loopIcon"), (Sprite)Get(cell, "_bottomIcon") },
+                EmptyMagazine = FirstArtwork(((GameObject)Get(window, "_emptyIcon")).transform),
+                PresetFrame = FirstArtwork(((GameObject)Get(window, "_presetsContainer")).transform),
+                PresetOpen = FirstArtwork(((Component)Get(window, "_hideListButton")).transform),
+                PresetClosed = FirstArtwork(((Component)Get(window, "_showListButton")).transform),
+                Increment = ((Button)Get(cell, "_incrementButton")).image,
+                Decrement = ((Button)Get(cell, "_decrementButton")).image
             };
         }
+
+        static Image FirstArtwork(Transform root) =>
+            root.GetComponentsInChildren<Image>(true).FirstOrDefault(image => image.sprite != null);
 
         static Image FindFrame(Transform root)
         {
@@ -87,9 +97,9 @@ namespace AmmoGraph.Client
             throw new MissingFieldException(instance.GetType().FullName, name);
         }
 
-        internal static void Place(Image source, RectTransform parent, string name)
+        internal static Image Place(Image source, RectTransform parent, string name)
         {
-            if (source == null || parent == null) return;
+            if (source == null || parent == null) return null;
             var rect = GraphUi.Rect(name, parent);
             GraphUi.Anchor(rect, 0, 0, 1, 1);
             rect.SetAsFirstSibling();
@@ -111,6 +121,7 @@ namespace AmmoGraph.Client
                 image.fillClockwise = source.fillClockwise;
             }
             image.raycastTarget = false;
+            return image;
         }
     }
 }

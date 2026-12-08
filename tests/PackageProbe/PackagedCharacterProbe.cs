@@ -27,6 +27,7 @@ public sealed class PackagedCharacterProbe : BaseUnityPlugin
     const string Helmet = "5aa7e276e5b5b000171d0647";
     const string Shield = "5aa7e373e5b5b000137b76f0";
     static readonly string[] Order = { ProbeVariant, "5a3c16fe86f77452b62de32a", ProbeVariant };
+    static readonly string[] LeftPlate = { "TacticalVest", "Left_side_plate" };
     BaseUnityPlugin addon;
     InventoryScreen character;
     Tab selectedAmmoTab;
@@ -35,7 +36,14 @@ public sealed class PackagedCharacterProbe : BaseUnityPlugin
     int stage;
     bool resolutionSet;
     bool editor, restart, passiveWindows, stability, protection44, diskFixture, invalidDiskFixture, steadySamples, followup, protection46, protection47;
-    bool physicalHover;
+    bool physicalHover, unified48, restore48;
+    GameObject retainedInspection;
+    Image retainedGear, retainedPreview;
+    Sprite gearSprite, previewSprite;
+    object beforeCaliber, beforeExtended;
+    Vector2 editorOffset;
+    bool extended48;
+
     int physicalStep;
     RectTransform physicalCell;
     Vector2 physicalPoint;
@@ -52,13 +60,16 @@ public sealed class PackagedCharacterProbe : BaseUnityPlugin
     {
         var args = Environment.GetCommandLineArgs();
         restart = args.Contains("-ammograph-phase4-package-restart");
+        unified48 = args.Contains("-ammograph-phase48-package");
+        extended48 = unified48 && args.Contains("-ammograph-phase48-extended");
+        restore48 = unified48 && args.Contains("-ammograph-phase48-restore");
         protection47 = args.Contains("-ammograph-phase47-package");
         physicalHover = protection47 && args.Contains("-ammograph-phase47-physical");
         protection46 = protection47 || args.Contains("-ammograph-phase46-package");
         followup = protection46 || args.Contains("-ammograph-phase45-package");
         const string improvedOption = "-ammograph-improved-tab=";
         improvedMode = args.FirstOrDefault(arg => arg.StartsWith(improvedOption, StringComparison.Ordinal))?.Substring(improvedOption.Length);
-        protection44 = followup || args.Contains("-ammograph-phase44-package");
+        protection44 = unified48 || followup || args.Contains("-ammograph-phase44-package");
         diskFixture = args.Contains("-ammograph-phase44-disk-fixture");
         invalidDiskFixture = args.Contains("-ammograph-phase44-invalid-disk-fixture");
         steadySamples = args.Contains("-ammograph-phase44-steady");
@@ -134,6 +145,19 @@ public sealed class PackagedCharacterProbe : BaseUnityPlugin
             object request;
             if (editor)
             {
+                if (restore48)
+                {
+                    if ((string)Read(state, "SimulatorCaliber") != "Caliber9x19PARA" ||
+                        !((IEnumerable<string>)Read(Read(Read(state, "Simulation"), "Draft"), "FiringOrder")).SequenceEqual(Order) ||
+                        Read(Read(Read(state, "Simulation"), "Draft"), "Approach").ToString() != "Right")
+                        throw new InvalidOperationException("The phase 4.4 workspace did not restore caliber, order and actual side");
+                    Logger.LogInfo("Phase 4.4 restart restored caliber, full firing order and actual side");
+                    if (!extended48)
+                    {
+                        stage = -1;
+                        return;
+                    }
+                }
                 if (restart)
                 {
                     CheckEditorDraft(state);
@@ -164,6 +188,12 @@ public sealed class PackagedCharacterProbe : BaseUnityPlugin
             {
                 if (GameObject.Find(EditorPanel) == null) return;
                 CheckEditorDraft(state);
+                if (unified48)
+                {
+                    protectionDeadline = Time.unscaledTime + 24;
+                    stage = 100;
+                    return;
+                }
                 editorSave = (Task)app.GetType().GetMethod("SaveLocal").Invoke(app, Array.Empty<object>());
                 ScreenCapture.CaptureScreenshot(restart ? "phase4-packaged-restart.png" : "phase4-packaged.png");
                 if (passiveWindows)
@@ -182,6 +212,11 @@ public sealed class PackagedCharacterProbe : BaseUnityPlugin
             }
             next = Time.unscaledTime + 0.6f;
             stage++;
+            return;
+        }
+        if (unified48 && stage >= 100)
+        {
+            AdvanceUnified(app, state, context);
             return;
         }
         if (stage == 15)
@@ -685,6 +720,379 @@ public sealed class PackagedCharacterProbe : BaseUnityPlugin
         stage = -1;
     }
 
+    void AdvanceUnified(object app, object state, string context)
+    {
+        var root = GameObject.Find(EditorPanel);
+        var view = Read(Read(Field(addon, "character"), "View"), "Editor");
+        var draft = Read(Read(state, "Simulation"), "Draft");
+        switch (stage)
+        {
+            case 100:
+                var head = GameObject.Find("Item Headwear");
+                if (head == null || head.GetComponentsInChildren<Image>().All(image => image.name != "Configured artwork" || image.sprite == null))
+                {
+                    if (Time.unscaledTime > protectionDeadline) throw new InvalidOperationException("The unified gear artwork did not become ready");
+                    return;
+                }
+                retainedGear = head.GetComponentsInChildren<Image>().Single(image => image.name == "Configured artwork");
+                gearSprite = retainedGear.sprite;
+                if (GameObject.Find("Protection panel") == null || GameObject.Find("Native Magazine Presets") == null ||
+                    GameObject.Find("Reference target scroll") == null || GameObject.Find("Simulator navigation") != null ||
+                    GameObject.Find("Configuration validation") != null || (string)Read(state, "SimulatorCaliber") != "Caliber9x19PARA")
+                    throw new InvalidOperationException("Unified panels or inferred caliber were incorrect");
+                if (improvedMode != null && !CheckImprovedTab()) return;
+                ScreenCapture.CaptureScreenshot("phase48-unified.png");
+                stage = 107;
+                next = Time.unscaledTime + .45f;
+                return;
+            case 107:
+                head = GameObject.Find("Item Headwear");
+                ExecuteEvents.Execute(head, new PointerEventData(EventSystem.current)
+                    { button = PointerEventData.InputButton.Left, clickCount = 1 }, ExecuteEvents.pointerClickHandler);
+                if (GameObject.Find("Simulator selector") != null)
+                    throw new InvalidOperationException("The first occupied card click did not allow double click arbitration");
+                DoubleClick(head.transform);
+                retainedInspection = GameObject.Find("Native Inspect");
+                if (retainedInspection == null) throw new InvalidOperationException("Double-click did not open Inspect");
+                RequirePassive(retainedInspection);
+                next = Time.unscaledTime + .5f;
+                stage = 101;
+                return;
+            case 101:
+                retainedPreview = retainedInspection.GetComponentsInChildren<Image>()
+                    .First(image => image.name == "Configured artwork");
+                previewSprite = retainedPreview.sprite;
+                if (previewSprite == null) throw new InvalidOperationException("Inspect preview did not reuse the assembled icon");
+                var roots = ((IEnumerable)Read(draft, "Equipment")).Cast<object>().ToArray();
+                var helmet = roots.Single();
+                if (Read(helmet, "MaxDurability") is float limit && limit > 1)
+                    Call(view, "SetCondition", new[] { "Headwear" }, limit - 1, limit);
+                Call(view, "SetCondition", new[] { "Headwear", "mod_equipment" }, 14f, 21f);
+                stage++;
+                return;
+            case 102:
+                if (retainedGear == null || retainedPreview == null || retainedGear.sprite != gearSprite || retainedPreview.sprite != previewSprite)
+                    throw new InvalidOperationException("A condition-only edit replaced the configured thumbnail or sprite");
+                Logger.LogInfo("Phase 4.4 packaged root and Inspect artwork identities survived condition edits");
+                Click(retainedInspection, "Close");
+                Press(GameObject.Find("Item FaceCover"), 1);
+                if (GameObject.Find("Simulator selector") == null)
+                    throw new InvalidOperationException("An empty card click did not open the selector");
+                var face = (RectTransform)GameObject.Find("Item FaceCover").transform;
+                Call(view, "SwitchSelector", PointerAt(face));
+                if (GameObject.Find("Simulator selector") != null)
+                    throw new InvalidOperationException("The same card did not close the selector");
+                Press(GameObject.Find("Item FaceCover"), 1);
+                stage = 109;
+                next = Time.unscaledTime + .35f;
+                return;
+            case 109:
+                Canvas.ForceUpdateCanvases();
+                var bodyCard = (RectTransform)GameObject.Find("Item ArmorVest").transform;
+                Call(view, "SwitchSelector", PointerAt(bodyCard));
+                if (GameObject.Find("Simulator selector") == null || !ReferenceEquals(Field(view, "selectorCard"), bodyCard.parent))
+                    throw new InvalidOperationException("The overlay did not switch to the other editable card");
+                Call(view, "CloseModal");
+                var left = root.GetComponentsInChildren<ScrollRect>().Single(scroll => scroll.name == "Protection and magazine");
+                left.verticalNormalizedPosition = 0;
+                next = Time.unscaledTime + .45f;
+                stage = 103;
+                return;
+            case 103:
+                ScreenCapture.CaptureScreenshot("phase48-magazine.png");
+                stage = 108;
+                next = Time.unscaledTime + .45f;
+                return;
+            case 108:
+                var magazine = GameObject.Find("Native Magazine Presets");
+                if (magazine.GetComponentsInChildren<Transform>().Count(child => child.name == "Native selector cell") != 5 ||
+                    !((IEnumerable<string>)Read(draft, "FiringOrder")).SequenceEqual(Order))
+                    throw new InvalidOperationException("The embedded five cells did not preserve the exact partial load");
+                Click(magazine, "Available Magazine");
+                var picker = GameObject.Find("Simulator magazine selector");
+                if (picker == null) throw new InvalidOperationException("The magazine card did not open its selector");
+                picker.GetComponentInChildren<TMP_InputField>().text = Magazine;
+                next = Time.unscaledTime + .65f;
+                stage = 104;
+                return;
+            case 104:
+                var selection = GameObject.Find("Simulator magazine selector");
+                if (!selection.GetComponentsInChildren<Image>().Any(image => image.name == "Choice image" && image.sprite != null))
+                    throw new InvalidOperationException("The selected caliber did not present a native magazine icon");
+                ScreenCapture.CaptureScreenshot("phase48-magazine-picker.png");
+                stage = 112;
+                next = Time.unscaledTime + .45f;
+                return;
+            case 112:
+                Call(view, "CloseModal");
+                beforeCaliber = draft;
+                Click(GameObject.Find("Native Magazine Presets"), "Preset button");
+                var presets = GameObject.Find("Simulator preset selection");
+                if (presets == null) throw new InvalidOperationException("Preset picker did not open");
+                var names = presets.GetComponentsInChildren<TMP_Text>().Select(label => label.text).ToArray();
+                if (names.Contains("Other caliber fixture") || !names.Contains("Asymmetric fixture"))
+                    throw new InvalidOperationException("The saved native presets were not filtered by caliber");
+                presets.GetComponentInChildren<TMP_InputField>().text = "Asymmetric";
+                stage = 110;
+                next = Time.unscaledTime + .45f;
+                return;
+            case 110:
+                ScreenCapture.CaptureScreenshot("phase48-presets.png");
+                stage = 113;
+                next = Time.unscaledTime + .4f;
+                return;
+            case 113:
+                var presetChoice = GameObject.Find("Simulator preset selection");
+                Click(presetChoice, "Magazine choice Asymmetric fixture");
+                var importConfirmation = GameObject.Find("AmmoGraph confirmation");
+                if (importConfirmation == null || !ReferenceEquals(beforeCaliber, Read(Read(state, "Simulation"), "Draft")))
+                    throw new InvalidOperationException("The native preset had no detached confirmation boundary");
+                var native = Read(view, "Native");
+                var detached = (Magazine)native.GetType().GetMethod("Create", BindingFlags.Instance | BindingFlags.NonPublic)
+                    .Invoke(native, new object[] { Magazine });
+                var preset = ItemUiContext.Instance.Session.MagBuildsStorage.Presets.Single(value => value.Name == "Asymmetric fixture");
+                var expected = preset.GetMagTemplate(detached)
+                    .SelectMany(group => Enumerable.Repeat(group.TemplateId.ToString(), group.Count)).Reverse().ToArray();
+                Click(importConfirmation, "Confirm");
+                if (!((IEnumerable<string>)Read(Read(Read(state, "Simulation"), "Draft"), "FiringOrder")).SequenceEqual(expected) ||
+                    detached.Cartridges.Count != 0)
+                    throw new InvalidOperationException("The native preset did not preserve the game firing order");
+                Logger.LogInfo("Phase 4.4 caliber-filtered preset preview and native firing order passed");
+                Call(view, "Commit", beforeCaliber);
+                stage = 111;
+                return;
+            case 111:
+                Call(view, "SelectCaliber", "Caliber545x39");
+                var confirmation = GameObject.Find("AmmoGraph confirmation");
+                if (confirmation == null) throw new InvalidOperationException("The incompatible caliber change did not request confirmation");
+                Click(confirmation, "Cancel");
+                if (!ReferenceEquals(beforeCaliber, Read(Read(state, "Simulation"), "Draft")))
+                    throw new InvalidOperationException("Cancelling the caliber change changed the draft");
+                Call(view, "SelectCaliber", "Caliber545x39");
+                Click(GameObject.Find("AmmoGraph confirmation"), "Confirm");
+                var converted = Read(Read(state, "Simulation"), "Draft");
+                if (Read(converted, "MagazineTemplate") != null || ((IEnumerable<string>)Read(converted, "FiringOrder")).Any() ||
+                    (string)Read(state, "SimulatorCaliber") != "Caliber545x39")
+                    throw new InvalidOperationException("The confirmed caliber change did not clear incompatible configuration");
+                Call(view, "SelectCaliber", "Caliber9x19PARA");
+                Call(view, "Commit", beforeCaliber);
+                var approach = Enum.Parse(beforeCaliber.GetType().Assembly.GetType("AmmoGraph.Client.ImpactApproach"), "Right");
+                Call(view, "SetTarget", "RibcageUp", approach, 35d);
+                stage = 105;
+                next = Time.unscaledTime + .45f;
+                return;
+            case 105:
+                ScreenCapture.CaptureScreenshot("phase48-side.png");
+                if (Read(draft, "Approach").ToString() != "Right" ||
+                    root.GetComponentsInChildren<Button>().Single(button => button.name == "100%").interactable)
+                    throw new InvalidOperationException("Side or single-projectile control state was incorrect");
+                Logger.LogInfo("Phase 4.4 packaged unified view, retained partial order, magazine icon, caliber cancellation and resolved right side passed");
+                stage = extended48 ? 120 : 119;
+                next = Time.unscaledTime + .55f;
+                return;
+            case 119:
+                editorSave = (Task)app.GetType().GetMethod("SaveLocal").Invoke(app, Array.Empty<object>());
+                ToggleInventory();
+                stage = 106;
+                return;
+            case 120:
+                beforeExtended = draft;
+                var cell = GameObject.Find("Native Magazine Presets").GetComponentsInChildren<Transform>()
+                    .First(child => child.name == "Native selector cell");
+                cell.GetComponentInChildren<Button>().onClick.Invoke();
+                var ammoPicker = GameObject.Find("Simulator magazine selector");
+                if (ammoPicker == null) throw new InvalidOperationException("The selected cartridge cell did not open a picker");
+                ammoPicker.GetComponentInChildren<TMP_InputField>().text = ProbeVariant;
+                stage = 121;
+                next = Time.unscaledTime + .6f;
+                return;
+            case 121:
+                var ammo = GameObject.Find("Magazine choice " + ProbeVariant);
+                if (ammo == null || ammo.GetComponentsInChildren<Image>().All(image => image.name != "Choice image" || image.sprite == null))
+                    throw new InvalidOperationException("The filtered cartridge picker did not show the native icon");
+                Click(GameObject.Find("Simulator magazine selector"), "Magazine picker layout");
+                stage = 122;
+                next = Time.unscaledTime + .45f;
+                return;
+            case 122:
+                ammo = GameObject.Find("Magazine choice " + ProbeVariant);
+                Canvas.ForceUpdateCanvases();
+                var hit = PointerAt((RectTransform)ammo.transform);
+                ExecuteEvents.Execute(ammo, hit, ExecuteEvents.pointerEnterHandler);
+                if (GameObject.Find("Protection tooltip") == null)
+                    throw new InvalidOperationException("The selected ammunition tile did not expose its graph tooltip");
+                ScreenCapture.CaptureScreenshot("phase48-ammo-tooltip.png");
+                stage = 123;
+                next = Time.unscaledTime + .4f;
+                return;
+            case 123:
+                Call(view, "CloseModal");
+                if (GameObject.Find("Protection tooltip") != null)
+                    throw new InvalidOperationException("The ammunition tooltip survived popup closure");
+                var extended = Enumerable.Range(0, 18).Select(i => Order[i % 2]).ToArray();
+                var edit = draft.GetType().Assembly.GetType("AmmoGraph.Client.EditorDraft")
+                    .GetMethod("WithMagazine", BindingFlags.Static | BindingFlags.NonPublic);
+                Call(view, "Commit", edit.Invoke(null, new object[] { draft, extended, Magazine, null, (int?)30 }));
+                stage = 124;
+                return;
+            case 124:
+                var panel = GameObject.Find("Native Magazine Presets");
+                if (panel.GetComponentsInChildren<Transform>().Count(child => child.name == "Native selector cell") != 5 ||
+                    ((IEnumerable<string>)Read(draft, "FiringOrder")).Count() != 18)
+                    throw new InvalidOperationException("Compact loading truncated an expanded sequence");
+                Click(panel, "Edit extended loading order");
+                stage = 125;
+                return;
+            case 125:
+                panel = GameObject.Find("Native Magazine Presets");
+                if (panel.GetComponentsInChildren<Transform>().Count(child => child.name == "Native selector cell") != 12)
+                    throw new InvalidOperationException("The expanded editor did not bound its first page");
+                Click(panel, "›");
+                stage = 126;
+                return;
+            case 126:
+                panel = GameObject.Find("Native Magazine Presets");
+                if (panel.GetComponentsInChildren<Transform>().Count(child => child.name == "Native selector cell") != 7 ||
+                    ((IEnumerable<string>)Read(draft, "FiringOrder")).Count() != 18)
+                    throw new InvalidOperationException("The expanded editor did not preserve the later groups");
+                Call(view, "Commit", beforeExtended);
+                var limb = ((IEnumerable)Read(view, "Zones")).Cast<object>().First(zone => (string)Read(zone, "BodyPart") == "LeftArm");
+                Call(view, "SetTarget", (string)Read(limb, "Id"), Read(beforeExtended, "Approach"), 35d);
+                stage = 127;
+                return;
+            case 127:
+                var target = GameObject.Find("Reference target scroll");
+                if (!target.GetComponentsInChildren<TMP_Text>().Any(label => label.text.Contains("available in the hit-zone list")) ||
+                    Read(draft, "HitZone").ToString() == "RibcageUp")
+                    throw new InvalidOperationException("An omitted limb zone did not remain selected");
+                Call(view, "Commit", beforeExtended);
+                Logger.LogInfo("Phase 4.4 ammo tooltip, continued loading groups and omitted native zone passed");
+                if (!(bool)Call(view, "SelectEquipment", new[] { "TacticalVest" }, "5ab8dced86f774646209ec87") ||
+                    !(bool)Call(view, "SelectEquipment", LeftPlate, "6557458f83942d705f0c4962"))
+                    throw new InvalidOperationException("The asymmetric rig fixture could not equip its left plate");
+                SetProbeTarget(view, beforeExtended, "Left");
+                stage = 128;
+                return;
+            case 128:
+                Call(view, "CheckCoverage");
+                if (!CoverageIncludes(view, LeftPlate[1]))
+                    throw new InvalidOperationException("The left approach did not encounter the installed left plate");
+                SetProbeTarget(view, beforeExtended, "Right");
+                stage = 129;
+                return;
+            case 129:
+                if (Read(view, "Coverage") == null || CoverageIncludes(view, LeftPlate[1]))
+                    throw new InvalidOperationException("The right approach did not resolve independently of the left plate");
+                SetProbeTarget(view, beforeExtended, "Left");
+                stage = 130;
+                return;
+            case 130:
+                if (!CoverageIncludes(view, LeftPlate[1]))
+                    throw new InvalidOperationException("Returning to the left approach did not recover its plate contact");
+                var rig = ((IEnumerable)Read(draft, "Equipment")).Cast<object>()
+                    .Single(piece => (string)Read(piece, "Slot") == LeftPlate[0]);
+                var sidePlate = ((IEnumerable)Read(rig, "Children")).Cast<object>()
+                    .Single(piece => (string)Read(piece, "Slot") == LeftPlate[1]);
+                Call(view, "SetCondition", LeftPlate, 0f, (float)Read(sidePlate, "MaxDurability"));
+                stage = 131;
+                return;
+            case 131:
+                if (Read(view, "Coverage") == null || CoverageIncludes(view, LeftPlate[1]))
+                    throw new InvalidOperationException("Setting a plate to zero condition did not update coverage");
+                Call(view, "Commit", beforeExtended);
+                Logger.LogInfo("Phase 4.4 asymmetric side coverage and destroyed-plate invalidation passed");
+                Call(view, "ChangeMode");
+                stage = 132;
+                return;
+            case 132:
+                if (Read(draft, "EditorPattern") == null ||
+                    !((IEnumerable<string>)Read(draft, "FiringOrder")).SequenceEqual(Order) ||
+                    GameObject.Find("Native Magazine Presets").GetComponentsInChildren<Transform>()
+                        .Count(child => child.name == "Native composition icon") != 5)
+                    throw new InvalidOperationException("The repeating editor did not preserve the partial firing order and five pattern cells");
+                Call(view, "SelectCaliber", "Caliber12g");
+                Click(GameObject.Find("AmmoGraph confirmation"), "Confirm");
+                var cleared = Read(Read(state, "Simulation"), "Draft");
+                var withMagazine = draft.GetType().Assembly.GetType("AmmoGraph.Client.EditorDraft")
+                    .GetMethod("WithMagazine", BindingFlags.Static | BindingFlags.NonPublic);
+                Call(view, "Commit", withMagazine.Invoke(null, new object[] { cleared, new[] { "560d5e524bdc2d25448b4571" }, null, null, null }));
+                stage = 133;
+                return;
+            case 133:
+                if (!root.GetComponentsInChildren<Button>().Single(button => button.name == "100%").interactable)
+                    throw new InvalidOperationException("A supported buckshot load did not enable the pellet controls");
+                Call(view, "SelectCaliber", "Caliber9x19PARA");
+                Click(GameObject.Find("AmmoGraph confirmation"), "Confirm");
+                Call(view, "Commit", beforeExtended);
+                var editorRect = (RectTransform)root.transform;
+                editorOffset = editorRect.offsetMax;
+                editorRect.offsetMax += new Vector2(700f - editorRect.rect.width, 0f);
+                stage = 134;
+                return;
+            case 134:
+                var scrollers = root.GetComponentsInChildren<ScrollRect>();
+                var loading = (RectTransform)scrollers.Single(scroll => scroll.name == "Protection and magazine").transform;
+                var targetScroll = (RectTransform)scrollers.Single(scroll => scroll.name == "Reference target scroll").transform;
+                if (loading.anchorMin.y != targetScroll.anchorMax.y || loading.anchorMin.y <= 0f || loading.anchorMax.x != 1f)
+                    throw new InvalidOperationException("Narrow editor layout did not stack its independent scroll regions");
+                ((RectTransform)root.transform).offsetMax = editorOffset;
+                Logger.LogInfo("Phase 4.4 repeating partial load, buckshot gating and narrow workspace layout passed");
+                Click(GameObject.Find("Reference target scroll"), "Front");
+                stage = 135;
+                return;
+            case 135:
+                RequireApproach(draft, "Front");
+                Click(GameObject.Find("Reference target scroll"), "Rear");
+                stage = 136;
+                return;
+            case 136:
+                RequireApproach(draft, "Rear");
+                Click(GameObject.Find("Reference target scroll"), "Above");
+                stage = 137;
+                return;
+            case 137:
+                RequireApproach(draft, "Above");
+                Click(GameObject.Find("Reference target scroll"), "Side");
+                stage = 138;
+                return;
+            case 138:
+                RequireApproach(draft, "Right");
+                Logger.LogInfo("Phase 4.4 Front, Rear, Above and retained Side controls passed");
+                stage = 119;
+                return;
+            case 106:
+                if (context != "MainMenu" || !editorSave.IsCompleted) return;
+                if (editorSave.IsFaulted || GameObject.Find(CharacterView) != null)
+                    throw new InvalidOperationException("The workspace save or Character cleanup failed");
+                Logger.LogInfo("Phase 4.4 exact package ready for normal menu Exit");
+                stage = -1;
+                return;
+        }
+    }
+
+    static void RequireApproach(object draft, string expected)
+    {
+        if (Read(draft, "Approach").ToString() != expected)
+            throw new InvalidOperationException("The direction control did not resolve to " + expected);
+    }
+
+    static void SetProbeTarget(object view, object draft, string direction)
+    {
+        var approach = Enum.Parse(Read(draft, "Approach").GetType(), direction);
+        Call(view, "SetTarget", "RibcageLow", approach, 35d);
+    }
+
+    static bool CoverageIncludes(object view, string slot)
+    {
+        var coverage = Read(view, "Coverage");
+        return coverage != null && ((IEnumerable)Field(coverage, "Contacts")).Cast<object>().Any(contact =>
+            ((string[])Field(contact, "MatchingSlots")).Any(path => path.Split('/').Contains(slot)));
+    }
+
+    static void Press(GameObject target, int count) =>
+        ExecuteEvents.Execute(target, new PointerEventData(EventSystem.current)
+            { button = PointerEventData.InputButton.Left, clickCount = count }, ExecuteEvents.pointerClickHandler);
+
     static void DoubleClick(Transform item)
     {
         if (item == null || !ExecuteEvents.Execute(item.gameObject, new PointerEventData(EventSystem.current)
@@ -963,7 +1371,7 @@ public sealed class PackagedCharacterProbe : BaseUnityPlugin
     static object Field(object value, string name) =>
         value?.GetType().GetField(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)?.GetValue(value);
 
-    static void Call(object value, string name, params object[] arguments) =>
+    static object Call(object value, string name, params object[] arguments) =>
         value.GetType().GetMethod(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic).Invoke(value, arguments);
 
     void CloseWithPendingIcon(GameObject picker, object application)

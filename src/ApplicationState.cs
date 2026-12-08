@@ -98,6 +98,9 @@ namespace AmmoGraph.Client
         public int SchemaVersion { get; set; } = CurrentSchema;
         public GraphPreferences Graph { get; set; } = new GraphPreferences();
         public bool ProtectionTilePicker { get; set; }
+        public string SimulatorCaliber { get; set; }
+        public bool SimulatorHeadDetail { get; set; }
+        public bool SimulatorRightSide { get; set; }
         public SimulationRequest Draft { get; set; }
         public List<SimulationPreset> Presets { get; set; } = new List<SimulationPreset>();
         public List<SavedSimulation> Results { get; set; } = new List<SavedSimulation>();
@@ -110,6 +113,9 @@ namespace AmmoGraph.Client
         public GraphPreferences Graph { get; }
         public SimulationApplicationService Simulation { get; }
         internal bool ProtectionTilePicker { get; set; }
+        internal string SimulatorCaliber { get; set; }
+        internal bool SimulatorHeadDetail { get; set; }
+        internal bool SimulatorRightSide { get; set; }
         public IReadOnlyList<SimulationPreset> Presets => presets.AsReadOnly();
         public IReadOnlyList<SavedSimulation> Results => results.AsReadOnly();
         public string SelectedPreset { get; set; }
@@ -122,6 +128,9 @@ namespace AmmoGraph.Client
         {
             Graph = workspace.Graph;
             ProtectionTilePicker = workspace.ProtectionTilePicker;
+            SimulatorCaliber = workspace.SimulatorCaliber;
+            SimulatorHeadDetail = workspace.SimulatorHeadDetail;
+            SimulatorRightSide = workspace.SimulatorRightSide;
             Simulation = simulation;
             Simulation.SetDraft(workspace.Draft);
             presets = new List<SimulationPreset>(workspace.Presets);
@@ -179,6 +188,9 @@ namespace AmmoGraph.Client
         {
             Graph = Graph.Copy(),
             ProtectionTilePicker = ProtectionTilePicker,
+            SimulatorCaliber = SimulatorCaliber,
+            SimulatorHeadDetail = SimulatorHeadDetail,
+            SimulatorRightSide = SimulatorRightSide,
             Draft = Simulation.Draft,
             Presets = presets.ToList(),
             Results = results.ToList(),

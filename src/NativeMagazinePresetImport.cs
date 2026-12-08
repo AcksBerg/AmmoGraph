@@ -11,6 +11,7 @@ namespace AmmoGraph.Client
     {
         internal readonly string Name, Id;
         readonly string caliber;
+        internal string Caliber => caliber;
         internal readonly CartridgeGroup[] Cells;
         internal readonly int Bottom, Top;
 

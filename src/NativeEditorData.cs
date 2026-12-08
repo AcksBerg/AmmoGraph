@@ -349,7 +349,7 @@ namespace AmmoGraph.Client
         internal bool HasMultipleProjectiles(IEnumerable<string> order) => order.Distinct(StringComparer.Ordinal).Any(id =>
             Describe(id)?.Projectiles > 1 && SupportsCartridge(id));
 
-        bool SupportsCartridge(string id)
+        internal bool SupportsCartridge(string id)
         {
             if (id == null) return false;
             if (projectileSupport.TryGetValue(id, out bool supported)) return supported;
@@ -391,6 +391,26 @@ namespace AmmoGraph.Client
             var filter = (Find(magazineId) as MagazineTemplate)?.Cartridges?.FirstOrDefault()?.Filters;
             return rounds[key] = ByName(templates.OfType<AmmoTemplate>()
                 .Where(template => Possible(template, filter)).Select(Describe)).ToArray();
+        }
+
+        internal Item CreateMagazineArtwork(string template, IReadOnlyList<string> order)
+        {
+            if (!(Create(template) is Magazine magazine) || magazine.Owner != null || magazine.CurrentAddress != null)
+                throw new NotSupportedException("The magazine artwork requires a detached magazine");
+            if (order.Count == 0 || magazine.GetMaxVisibleAmmo() == 0) return magazine;
+            if (order.Count > magazine.MaxCount) throw new NotSupportedException("The artwork load exceeds magazine capacity");
+            var compatible = CompatibleCartridges(template);
+            foreach (var group in EditorDraft.Groups(order.Reverse()))
+            {
+                if (!compatible.Contains(group.Template) || !(Create(group.Template) is Ammo ammo))
+                    throw new NotSupportedException("Unsupported cartridge in magazine artwork");
+                ammo.StackObjectsCount = group.Count;
+                int expected = magazine.Cartridges.Count + group.Count;
+                magazine.Cartridges.Add(ammo, false);
+                if (magazine.Cartridges.Count != expected)
+                    throw new NotSupportedException("The detached magazine did not accept the artwork load");
+            }
+            return magazine;
         }
 
         internal EditorIssue EquipmentIssue(IReadOnlyList<EquipmentSpec> equipment, bool complete)

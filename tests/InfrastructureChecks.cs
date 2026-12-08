@@ -114,6 +114,12 @@ internal static class InfrastructureChecks
         var damage = catalog.Compare(sorted[1], sorted[0], "Damage");
         Require(delta.Quality == 1 && !delta.Delta.HasValue && damage.Quality == 1 && damage.Delta == 5,
             "STK and ordinary deltas use direction without inventing numeric caps");
+        preferences.XAxis = "UnavailableAxis";
+        preferences.YAxis = "DisabledAxis";
+        preferences.AxisAttributes = new[] { "Damage" };
+        preferences.TooltipAttributes = Array.Empty<string>();
+        Require(catalog.AmmoTooltip(sorted[0], preferences, localization) == "Candidate\nDamage 64",
+            "shared tooltip falls back to the effective plotted axes when stored axes are unavailable");
         preferences.Calibers = Array.Empty<string>();
         preferences.CaliberSelectionInitialized = true;
         catalog.Initialize(preferences);
@@ -235,7 +241,8 @@ internal static class InfrastructureChecks
             new[] { new CartridgeGroup(Missing, 1) }, 6);
         var patterned = EditorDraft.ApplyPattern(draft, pattern);
         Require(patterned.FiringOrder.SequenceEqual(new[] { Template, Missing, Template, Template, Missing, Missing }) &&
-            patterned.EditorPattern == pattern, "pattern reserves the explicit end and trims the last middle repetition");
+            patterned.EditorPattern == pattern && patterned.ImportedMagazineCapacity == 30,
+            "pattern reserves the explicit end, trims the last middle repetition and retains imported capacity");
         var emptyMiddle = new MagazinePattern(pattern.Start, null, pattern.End, 6);
         Require(EditorDraft.ApplyPattern(draft, emptyMiddle).FiringOrder.Count == 0 &&
             EditorDraft.ApplyPattern(draft, emptyMiddle).EditorPattern == emptyMiddle,
@@ -248,6 +255,16 @@ internal static class InfrastructureChecks
         var path = new[] { vest.Slot, plate.Slot };
         var worn = EditorDraft.WithCondition(plate, 17, 26);
         var changed = EditorDraft.Replace(roots, path, EditorDraft.WithToggle(worn, false));
+        var withCondition = EditorDraft.Replace(roots, path, worn);
+        Require(vest.VisualKey == withCondition[0].VisualKey && vest.VisualKey != changed[0].VisualKey &&
+            worn.ForArtwork().Durability == null && worn.ForArtwork().MaxDurability == null &&
+            worn.ForArtwork().OriginalMaxDurability == null && worn.Durability == 17,
+            "visual equipment key ignores detached condition and preserves nested visible toggles");
+        var destroyed = EditorDraft.Replace(withCondition, path, EditorDraft.WithCondition(worn, 0, 26));
+        Require(EquipmentSpec.SameCoverage(vest, withCondition[0], float.Epsilon) &&
+            !EquipmentSpec.SameCoverage(withCondition[0], destroyed[0], float.Epsilon) &&
+            destroyed[0].VisualKey == withCondition[0].VisualKey,
+            "coverage invalidates when a nested plate is destroyed while its artwork stays current");
         Require(EditorDraft.At(roots, path).Durability == 30 && EditorDraft.At(changed, path).Durability == 17 &&
             EditorDraft.At(changed, path).MaxDurability == 26 && EditorDraft.At(changed, path).OriginalMaxDurability == 50 &&
             EditorDraft.At(changed, path).Toggle == false && changed[0].Children[1] == back && changed[1] == head,
@@ -264,6 +281,13 @@ internal static class InfrastructureChecks
             roundTrip.Approach == ImpactApproach.Front && roundTrip.PelletHitPercent == 35 && roundTrip.RunCount == 10,
             "serialized editor configuration keeps explicit order, pattern, nested condition and target values");
         Require(TemplateReferences.Missing(target, id => id != Missing).Contains(Missing), "unavailable template remains in its serialized draft");
+        var retained = EditorDraft.ForCaliber(target, false, _ => true);
+        var cleared = EditorDraft.ForCaliber(target, true, id => id == Template);
+        Require(retained.MagazineTemplate == null && retained.FiringOrder.SequenceEqual(target.FiringOrder) &&
+            retained.EditorPattern == target.EditorPattern && retained.HitZone == target.HitZone &&
+            cleared.FiringOrder.Count == 0 && cleared.EditorPattern == null && cleared.MagazineTemplate == fixtureMagazine &&
+            ReferenceEquals(EditorDraft.ForCaliber(target, true, _ => true), target),
+            "caliber proposal clears only the incompatible magazine or loading data");
         var simulation = new SimulationApplicationService(() => null, () => true, _ => true);
         var state = new ApplicationState(new LocalWorkspace(), simulation);
         simulation.SetDraft(target);
@@ -271,6 +295,12 @@ internal static class InfrastructureChecks
         Require(state.TakeNavigation().Magazine == import && simulation.Draft.FiringOrder.SequenceEqual(import.FiringOrder) &&
             simulation.Draft.HitZone == target.HitZone && simulation.Draft.Equipment[0] == target.Equipment[0] && !simulation.Running,
             "magazine navigation edits only magazine values and retains target and equipment");
+        state.SimulatorCaliber = "Caliber9x19PARA";
+        state.SimulatorRightSide = state.SimulatorHeadDetail = true;
+        var restored = ClientJson.Read<LocalWorkspace>(ClientJson.Write(state.Snapshot()), 64);
+        Require(restored.SimulatorCaliber == state.SimulatorCaliber && restored.SimulatorRightSide && restored.SimulatorHeadDetail &&
+            restored.Graph.Calibers.Length == 0 && restored.Draft.FiringOrder.SequenceEqual(import.FiringOrder),
+            "simulator caliber and target presentation round-trip independently from graph filters");
     }
     static ReferenceResponse Ok(string language, string revision, int major = 1, bool cappedAsNumber = false) =>
         new ReferenceResponse(200, Tag(revision), Dataset(language, revision, major, cappedAsNumber));

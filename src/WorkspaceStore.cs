@@ -172,6 +172,7 @@ namespace AmmoGraph.Client
         static void Validate(LocalWorkspace data)
         {
             if (data == null || data.SchemaVersion != LocalWorkspace.CurrentSchema || !ValidGraph(data.Graph) ||
+                data.SimulatorCaliber != null && !ValidLabel(data.SimulatorCaliber) ||
                 !ValidRequest(data.Draft) || data.Presets == null || data.Results == null || data.ComparisonResults == null ||
                 data.Presets.Count > MaximumPresets || data.Results.Count > MaximumResults ||
                 data.Presets.Any(preset => preset == null || !ValidLabel(preset.Id) || !ValidLabel(preset.Name) ||

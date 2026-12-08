@@ -14,7 +14,9 @@ namespace AmmoGraph.Client
 {
     internal sealed class ProtectionSlotArt
     {
-        internal Sprite Background, Empty, Header, Chevron;
+        internal Sprite Background, Empty, Chevron, SelectedChevron;
+        internal Image Header, SelectedHeader, Arrow;
+        internal Color IdleText = GraphUi.Ink, SelectedText = GraphUi.Background;
 
         internal sealed class Assets
         {
@@ -64,6 +66,7 @@ namespace AmmoGraph.Client
                 if (gearSlots?.TryGetValue(key, out view) != true) containerSlots?.TryGetValue(key, out view);
                 var header = view == null ? null : PassiveEftVisuals.Get(view, "_slotHeader") as Component;
                 var idle = header == null ? null : PassiveEftVisuals.Get(header, "_backgroundIdle") as GameObject;
+                var selected = header == null ? null : PassiveEftVisuals.Get(header, "_backgroundSelected") as GameObject;
                 var silhouette = view == null ? null : (PassiveEftVisuals.Get(view, "SlotBackImage") as Image)?.sprite;
                 if (silhouette == null && key == EquipmentSlot.TacticalVest && !string.IsNullOrEmpty(slot.ArtName))
                     silhouette = Resources.Load<Sprite>("Slots/Equipment/" + slot.ArtName);
@@ -71,18 +74,14 @@ namespace AmmoGraph.Client
                 {
                     Background = view == null ? null : (PassiveEftVisuals.Get(view, "_slotBackground") as Image)?.sprite,
                     Empty = silhouette,
-                    Header = idle?.GetComponentsInChildren<Image>(true).FirstOrDefault(image => image.sprite != null)?.sprite,
-                    Chevron = header == null ? null : PassiveEftVisuals.Get(header, "_arrowIdle") as Sprite
+                    Header = idle?.GetComponentsInChildren<Image>(true).FirstOrDefault(image => image.sprite != null),
+                    SelectedHeader = selected?.GetComponentsInChildren<Image>(true).FirstOrDefault(image => image.sprite != null),
+                    Arrow = header == null ? null : PassiveEftVisuals.Get(header, "_arrow") as Image,
+                    Chevron = header == null ? null : PassiveEftVisuals.Get(header, "_arrowIdle") as Sprite,
+                    SelectedChevron = header == null ? null : PassiveEftVisuals.Get(header, "_arrowSelected") as Sprite,
+                    IdleText = header == null ? GraphUi.Ink : (Color)PassiveEftVisuals.Get(header, "_idleColor"),
+                    SelectedText = header == null ? GraphUi.Background : (Color)PassiveEftVisuals.Get(header, "_selectedColor")
                 };
-            }
-            if (result.TryGetValue("Headwear", out var reference))
-            {
-                foreach (var art in result.Values)
-                {
-                    art.Background = reference.Background;
-                    art.Header = reference.Header;
-                    art.Chevron = reference.Chevron;
-                }
             }
             return result;
         }

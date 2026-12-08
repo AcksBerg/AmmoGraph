@@ -64,6 +64,29 @@ namespace AmmoGraph.Client
         internal string CaliberName(ReferenceAmmo ammo, GraphPreferences preferences, ClientText text) =>
             CaliberName(Caliber(ammo.CaliberId), preferences, text);
 
+        internal string AmmoTooltip(ReferenceAmmo candidate, GraphPreferences preferences, ClientText text)
+        {
+            var attributes = preferences.TooltipAttributes;
+            if (attributes.Length == 0)
+            {
+                var choices = AxisChoices(preferences);
+                attributes = new[] { FirstAxis(preferences.XAxis, choices), FirstAxis(preferences.YAxis, choices) };
+            }
+            var keys = attributes
+                .Where(key => key != null && Metric(key) != null).Distinct();
+            var baseline = Reference.FindVariant(preferences.ComparisonVariant);
+            return candidate.Name + "\n" + string.Join("\n", keys.Select(key =>
+                MetricLabel(key, text) + " " + Display(candidate, key, preferences, text) + DeltaText(Compare(baseline, candidate, key))));
+        }
+
+        internal string DeltaText(GraphDelta delta)
+        {
+            if (delta == null) return "";
+            string arrow = delta.Arrow > 0 ? "↑" : delta.Arrow < 0 ? "↓" : "=";
+            string value = delta.Delta.HasValue ? (delta.Delta.Value > 0 ? "+" : "") + GraphNumbers.Format(delta.Delta.Value, Culture) : "";
+            return "  " + arrow + value;
+        }
+
         internal string MetricLabel(string key, ClientText text)
         {
             var metric = Metric(key);
@@ -127,6 +150,13 @@ namespace AmmoGraph.Client
         }
 
         static bool Comparable(ReferenceStk value) => value != null && (value.State == "success" || value.State == "capped");
+
+        internal string[] AxisChoices(GraphPreferences preferences)
+        {
+            var choices = Axes.Select(metric => metric.Id).ToArray();
+            var allowed = preferences.AxisAttributes.Intersect(choices).ToArray();
+            return allowed.Length == 0 ? choices : allowed;
+        }
 
         internal string FirstAxis(string fallback, IEnumerable<string> enabled)
         {

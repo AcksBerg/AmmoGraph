@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Comfort.Common;
@@ -19,7 +18,7 @@ namespace AmmoGraph.Client
         const int MaximumDimension = 512;
         const int MaximumReads = 2;
         readonly Dictionary<(string, bool), int?> pristine = new Dictionary<(string, bool), int?>();
-        ConditionalWeakTable<EquipmentSpec, Hash> configured = new ConditionalWeakTable<EquipmentSpec, Hash>();
+        readonly Dictionary<string, int?> configured = new Dictionary<string, int?>(StringComparer.Ordinal);
         readonly Dictionary<int, Entry> entries = new Dictionary<int, Entry>();
         readonly HashSet<EditorThumbnail> visibility = new HashSet<EditorThumbnail>();
         readonly HashSet<EditorThumbnail> waiting = new HashSet<EditorThumbnail>();
@@ -29,12 +28,6 @@ namespace AmmoGraph.Client
         internal static int OwnedSprites { get; private set; }
         internal static int OutstandingReads => Volatile.Read(ref diskReads);
         long age;
-
-        sealed class Hash
-        {
-            internal readonly int? Value;
-            internal Hash(int? value) { Value = value; }
-        }
 
         sealed class Entry
         {
@@ -163,7 +156,8 @@ namespace AmmoGraph.Client
 
         static Func<Item> DetachedFactory(EditorThumbnail view)
         {
-            var spec = view.Configuration;
+            if (view.CreateConfigured != null) return view.CreateConfigured;
+            var spec = view.Configuration?.ForArtwork();
             var create = view.Create;
             string template = view.Template;
             return spec == null
@@ -178,9 +172,15 @@ namespace AmmoGraph.Client
                 Report(IconObservation.TemplateUnavailable);
                 return null;
             }
+            if (view.CreateConfigured != null) return ReadHash(view.CreateConfigured, true);
             if (view.Configuration == null) return PristineHash(view);
-            int? actual = configured.GetValue(view.Configuration, spec => new Hash(ReadHash(
-                () => new VirtualEquipmentBuilder(view.Create, false).CreatePresentation(spec), true))).Value;
+            string key = view.Configuration.VisualKey;
+            if (!configured.TryGetValue(key, out int? actual))
+            {
+                actual = ReadHash(DetachedFactory(view), true);
+                if (configured.Count == Capacity * 2) configured.Remove(configured.Keys.First());
+                configured.Add(key, actual);
+            }
             if (RuntimeDiagnostics.Current?.TraceIcons == true)
             {
                 var hash = PristineHash(view);
@@ -372,7 +372,7 @@ namespace AmmoGraph.Client
             visibility.Clear();
             waiting.Clear();
             pristine.Clear();
-            configured = new ConditionalWeakTable<EquipmentSpec, Hash>();
+            configured.Clear();
         }
     }
 }
