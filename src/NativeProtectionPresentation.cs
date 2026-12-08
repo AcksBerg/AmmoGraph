@@ -139,10 +139,10 @@ namespace AmmoGraph.Client
             internal readonly string Name, Value;
             internal readonly string[] Details;
             internal readonly Sprite Icon;
-            internal readonly bool Dropdown, ArmorClass, ShowValue;
+            internal readonly bool Dropdown, ArmorClass, ArmorAreas, ShowValue;
             internal readonly Color ValueColor;
             internal Line(string name, string value, Sprite icon = null, string[] details = null, bool dropdown = false,
-                bool armorClass = false, bool showValue = true, Color? color = null)
+                bool armorClass = false, bool armorAreas = false, bool showValue = true, Color? color = null)
             {
                 Name = name;
                 Value = value;
@@ -150,6 +150,7 @@ namespace AmmoGraph.Client
                 Details = details ?? Array.Empty<string>();
                 Dropdown = dropdown;
                 ArmorClass = armorClass;
+                ArmorAreas = armorAreas;
                 ShowValue = showValue;
                 ValueColor = color ?? GraphUi.Ink;
             }
@@ -196,6 +197,9 @@ namespace AmmoGraph.Client
                         .Select(line => (line.Label + " " + line.Value).Trim()).Where(line => line.Length > 0).ToArray();
                     if ((details == null || details.Length == 0) && armorZone && !string.IsNullOrWhiteSpace(value))
                         details = new[] { value };
+                    if (armorZone && details != null)
+                        details = details.SelectMany(line => line.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+                            .Select(line => line.Trim()).Where(line => line.Length > 0).Distinct(StringComparer.Ordinal).ToArray();
                     bool dropdown = attribute.DisplayType?.Invoke() == EItemAttributeDisplayType.CompactWithTooltip;
                     Color? color = null;
                     if (attribute.LabelVariations == EItemAttributeLabelVariations.Colored && attribute.Base != null)
@@ -205,7 +209,7 @@ namespace AmmoGraph.Client
                     }
                     if (!string.IsNullOrWhiteSpace(value) || details?.Length > 0 || armorClass)
                         lines.Add(new Line(attribute.DisplayName, value ?? "", EFTHardSettings.Instance?.StaticIcons?.GetAttributeIcon(attribute.Id),
-                            details, dropdown, armorClass, attribute.IsTextValueDisplayable, color));
+                            details, dropdown, armorClass, armorZone, attribute.IsTextValueDisplayable, color));
                 }
                 catch (Exception exception) when (!(exception is OutOfMemoryException))
                 {

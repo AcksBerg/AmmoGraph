@@ -34,7 +34,7 @@ public sealed class PackagedCharacterProbe : BaseUnityPlugin
     string previous;
     int stage;
     bool resolutionSet;
-    bool editor, restart, passiveWindows, stability, protection44, diskFixture, invalidDiskFixture, steadySamples, followup;
+    bool editor, restart, passiveWindows, stability, protection44, diskFixture, invalidDiskFixture, steadySamples, followup, protection46;
     string improvedMode;
     MonoBehaviour improvedBar;
     object improvedRegistry, improvedEntry;
@@ -47,7 +47,8 @@ public sealed class PackagedCharacterProbe : BaseUnityPlugin
     {
         var args = Environment.GetCommandLineArgs();
         restart = args.Contains("-ammograph-phase4-package-restart");
-        followup = args.Contains("-ammograph-phase45-package");
+        protection46 = args.Contains("-ammograph-phase46-package");
+        followup = protection46 || args.Contains("-ammograph-phase45-package");
         const string improvedOption = "-ammograph-improved-tab=";
         improvedMode = args.FirstOrDefault(arg => arg.StartsWith(improvedOption, StringComparison.Ordinal))?.Substring(improvedOption.Length);
         protection44 = followup || args.Contains("-ammograph-phase44-package");
@@ -343,18 +344,33 @@ public sealed class PackagedCharacterProbe : BaseUnityPlugin
                     break;
                 case 54:
                     var inspectHelmet = GameObject.Find("Native Inspect");
-                    var classDisclosure = "Expand " + EItemAttributeId.ArmorClass.GetName().Localized(null);
-                    Click(inspectHelmet, classDisclosure);
-                    var groups = inspectHelmet.GetComponentsInChildren<TMP_Text>().Select(label => label.text).ToArray();
                     string top = NativeSlotText(inspectHelmet, "TOP", "SCHEITEL");
                     string nape = NativeSlotText(inspectHelmet, "NAPE", "NACKEN");
+                    var classAttribute = EItemAttributeId.ArmorClass.GetName().Localized(null);
+                    GameObject groupSource = inspectHelmet;
+                    if (protection46)
+                    {
+                        CheckInspectGutter(inspectHelmet, false);
+                        // Locate both card interiors through their verified labels, independent of slot IDs.
+                        foreach (string caption in new[] { top, nape })
+                        {
+                            var card = inspectHelmet.GetComponentsInChildren<TMP_Text>().Single(label => label.text == caption).transform.parent.parent;
+                            var surface = card.GetComponentsInChildren<Image>().Single(image => image.transform.parent == card &&
+                                image.name.StartsWith("Item ", StringComparison.Ordinal));
+                            if (surface.sprite != null || surface.color.r != surface.color.g || surface.color.g != surface.color.b)
+                                throw new InvalidOperationException("The locked slot did not use a flat grey image");
+                        }
+                        groupSource = OpenCharacteristicTip(inspectHelmet, classAttribute);
+                    }
+                    else Click(inspectHelmet, "Expand " + classAttribute);
+                    var groups = groupSource.GetComponentsInChildren<TMP_Text>().Select(label => label.text).ToArray();
                     if (!groups.Any(value => value.StartsWith(top + "  · ", StringComparison.OrdinalIgnoreCase)) ||
                         !groups.Any(value => value.StartsWith(nape + "  · ", StringComparison.OrdinalIgnoreCase)))
                         throw new InvalidOperationException("Expanded helmet condition lost an integrated component");
                     stage = 55;
                     break;
                 case 55:
-                    ScreenCapture.CaptureScreenshot("phase45-helmet-expanded.png");
+                    ScreenCapture.CaptureScreenshot(protection46 ? "phase46-helmet-class.png" : "phase45-helmet-expanded.png");
                     stage = 43;
                     break;
                 case 43:
@@ -367,6 +383,15 @@ public sealed class PackagedCharacterProbe : BaseUnityPlugin
                     if (carrier == null || !carrier.GetComponentsInChildren<TMP_Text>().Any(label => label.text.Contains("RBAV-AF")))
                         throw new InvalidOperationException("Expected the configured ECLiPSE");
                     RequirePassive(carrier);
+                    if (protection46)
+                    {
+                        CheckInspectGutter(carrier, true);
+                        var tip = OpenCharacteristicTip(carrier, EItemAttributeId.ArmorZone.GetName().Localized(null));
+                        if (tip.GetComponentsInChildren<TMP_Text>().Select(text => text.text).Distinct().Count() < 5)
+                            throw new InvalidOperationException("The carrier hover tip did not expose loaded protection areas");
+                        stage = 45;
+                        break;
+                    }
                     var expand = carrier.GetComponentsInChildren<Button>().Where(button => button.name.StartsWith("Expand ", StringComparison.Ordinal)).ToArray();
                     if (expand.Length < 2) throw new InvalidOperationException("Armor Areas and Armor Class must preserve their disclosure actions");
                     string secondDisclosure = expand[1].name;
@@ -383,9 +408,39 @@ public sealed class PackagedCharacterProbe : BaseUnityPlugin
                 case 45:
                     carrier = GameObject.Find("Native Inspect");
                     var scroll = carrier.GetComponentInChildren<ScrollRect>();
+                    if (protection46)
+                    {
+                        ScreenCapture.CaptureScreenshot("phase46-carrier-areas.png");
+                        stage = 56;
+                        break;
+                    }
                     if (scroll.verticalScrollbarVisibility != ScrollRect.ScrollbarVisibility.AutoHideAndExpandViewport)
                         throw new InvalidOperationException("Inspect did not use an overflow-only scrollbar gutter");
                     ScreenCapture.CaptureScreenshot("phase44-carrier.png");
+                    stage = 46;
+                    break;
+                case 56:
+                    carrier = GameObject.Find("Native Inspect");
+                    scroll = carrier.GetComponentInChildren<ScrollRect>();
+                    scroll.verticalNormalizedPosition = .8f;
+                    stage = 57;
+                    break;
+                case 57:
+                    if (GameObject.Find("Protection tooltip") != null)
+                        throw new InvalidOperationException("Scrolling Inspect retained its characteristic tooltip");
+                    GameObject.Find("Native Inspect").GetComponentInChildren<ScrollRect>().verticalNormalizedPosition = 1;
+                    stage = 58;
+                    break;
+                case 58:
+                    var carrierClass = OpenCharacteristicTip(GameObject.Find("Native Inspect"), EItemAttributeId.ArmorClass.GetName().Localized(null));
+                    var classBadges = carrierClass.GetComponentsInChildren<Image>().Where(image => image.name == "Native armor class badge").ToArray();
+                    if (classBadges.Length != 2 || carrierClass.GetComponentsInChildren<TMP_Text>().Length < 8)
+                        throw new InvalidOperationException("The effective carrier tooltip lost a class group or its component rows");
+                    stage = 59;
+                    break;
+                case 59:
+                    ScreenCapture.CaptureScreenshot("phase46-carrier-class.png");
+                    Logger.LogInfo("Phase 4.6 verified flat locks, hover-only native areas and class, gutter and scroll lifetime");
                     stage = 46;
                     break;
                 case 46:
@@ -431,6 +486,18 @@ public sealed class PackagedCharacterProbe : BaseUnityPlugin
                     var badge = platePicker.GetComponentsInChildren<Image>().FirstOrDefault(image => image.name == "Native armor class badge");
                     if (badge == null || badge.sprite == null || !platePicker.GetComponentsInChildren<TMP_Text>().Any(label => label.text == "65"))
                         throw new InvalidOperationException("The tile did not display the borrowed class badge and pristine condition");
+                    if (protection46)
+                    {
+                        var tile = (RectTransform)badge.transform.parent;
+                        var condition = tile.GetComponentsInChildren<TMP_Text>().Single(label => label.text == "65");
+                        condition.ForceMeshUpdate();
+                        var classCenter = RectTransformUtility.CalculateRelativeRectTransformBounds(tile, badge.transform).center;
+                        var conditionCenter = tile.InverseTransformPoint(condition.transform.TransformPoint(condition.textBounds.center));
+                        if (classCenter.x >= tile.rect.center.x || conditionCenter.x <= tile.rect.center.x ||
+                            Mathf.Max(classCenter.y, conditionCenter.y) >= tile.rect.center.y)
+                            throw new InvalidOperationException("Tile badge and pristine condition did not occupy their bottom corners");
+                        Logger.LogInfo("Phase 4.6 verified the class badge at bottom left and pristine condition at bottom right");
+                    }
                     if (!diskFixture) ScreenCapture.CaptureScreenshot("phase44-plate-tiles.png");
                     if (followup)
                     {
@@ -628,6 +695,37 @@ public sealed class PackagedCharacterProbe : BaseUnityPlugin
 
     static string NativeSlotText(GameObject inspect, string english, string german) => inspect.GetComponentsInChildren<TMP_Text>()
         .Select(label => label.text).Single(text => text == english || text == german);
+
+    static void CheckInspectGutter(GameObject inspect, bool expectOverflow)
+    {
+        Canvas.ForceUpdateCanvases();
+        var view = inspect.GetComponentInChildren<ScrollRect>();
+        if (view.verticalScrollbar.gameObject.activeSelf != expectOverflow || view.viewport.offsetMin.x != 0 ||
+            view.viewport.offsetMax.x != (expectOverflow ? -19 : 0) || view.content.anchoredPosition.x != 0)
+            throw new InvalidOperationException("Inspect did not preserve the same left inset and its conditional right gutter");
+    }
+
+    static GameObject OpenCharacteristicTip(GameObject inspect, string characteristic)
+    {
+        var cell = inspect.GetComponentsInChildren<RectTransform>().Single(rect =>
+            rect.name == "Native characteristic " + characteristic);
+        var scroll = inspect.GetComponentInChildren<ScrollRect>();
+        var before = (scroll.viewport.rect.size, scroll.content.rect.size, scroll.content.anchoredPosition);
+        var pointer = new PointerEventData(EventSystem.current);
+        ExecuteEvents.Execute(cell.gameObject, pointer, ExecuteEvents.pointerEnterHandler);
+        var tip = GameObject.Find("Protection tooltip");
+        if (tip == null || tip.transform.IsChildOf(scroll.viewport) || tip.GetComponentsInChildren<Graphic>().Any(graphic => graphic.raycastTarget))
+            throw new InvalidOperationException("Characteristic hover did not create an unclipped passive tooltip");
+        ExecuteEvents.Execute(cell.gameObject, pointer, ExecuteEvents.pointerClickHandler);
+        if (cell.GetComponentInChildren<Button>() != null ||
+            !before.Equals((scroll.viewport.rect.size, scroll.content.rect.size, scroll.content.anchoredPosition)))
+            throw new InvalidOperationException("Characteristic hover or click changed the Inspect layout");
+        ExecuteEvents.Execute(cell.gameObject, pointer, ExecuteEvents.pointerExitHandler);
+        if (GameObject.Find("Protection tooltip") != null)
+            throw new InvalidOperationException("Characteristic tooltip survived pointer exit");
+        ExecuteEvents.Execute(cell.gameObject, pointer, ExecuteEvents.pointerEnterHandler);
+        return GameObject.Find("Protection tooltip");
+    }
 
     static void RequirePassive(GameObject modal)
     {
