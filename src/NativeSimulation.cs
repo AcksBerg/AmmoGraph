@@ -273,7 +273,9 @@ namespace AmmoGraph.Client
             {
                 loadedInputs = SimulationValidation.Validate(request, adapter);
                 catalog = loadCatalog();
-                if (!catalog.Zones.Any(zone => zone.Id == request.HitZone))
+                if (request.TargetKind == TargetSelectionKind.Precise)
+                    catalog.RequirePreciseTarget(request);
+                else if (!catalog.Zones.Any(zone => zone.Id == request.HitZone))
                     throw new UnsupportedBallisticsException(BallisticCapability.PrefabGeometry, "Unknown native hit zone " + request.HitZone);
                 return;
             }
@@ -288,7 +290,7 @@ namespace AmmoGraph.Client
                 runAttempted = true;
                 UnityEngine.Random.InitState(runSeed);
                 run = new FlightMagazine(adapter, request.Equipment, runSeed, TrackScene, catalog.Build,
-                    AimAtZone, true, true, pelletPercent: request.PelletHitPercent, requireCompleteEquipment: true);
+                    AimAtTarget, true, true, pelletPercent: request.PelletHitPercent, requireCompleteEquipment: true);
                 if (inputFingerprint == null)
                 {
                     using (var sha = SHA256.Create())
@@ -328,8 +330,13 @@ namespace AmmoGraph.Client
             }
         }
 
-        void AimAtZone(FlightMagazine flight)
+        void AimAtTarget(FlightMagazine flight)
         {
+            if (request.TargetKind == TargetSelectionKind.Precise)
+            {
+                flight.AimPrecise(catalog, request);
+                return;
+            }
             if (!aim.HasValue)
                 aim = catalog.Resolve(flight.PhysicsScene, flight.Colliders, request.HitZone, request.Approach);
             flight.Aim(aim.Value.Origin, aim.Value.Direction);
@@ -416,6 +423,8 @@ namespace AmmoGraph.Client
                 double.IsNaN(request.PelletHitPercent) || request.PelletHitPercent < 0 || request.PelletHitPercent > 100)
                 throw new NotSupportedException("A simulation needs an explicit nonempty firing order, valid zone and approach, and pellet percentage in [0,100]");
             ValidateEquipment(request.Equipment, "");
+            if (!request.TargetWellFormed || !request.TargetMatchesEquipment)
+                throw new NotSupportedException("The selected target no longer matches the simulation configuration");
             Magazine magazine = null;
             if (request.MagazineTemplate != null)
             {

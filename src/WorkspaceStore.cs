@@ -162,11 +162,13 @@ namespace AmmoGraph.Client
                 document["SchemaVersion"] = LocalWorkspace.CurrentSchema;
                 return;
             }
-            if (token.Type != JTokenType.Integer || token.Value<long>() != LocalWorkspace.CurrentSchema)
+            if (token.Type != JTokenType.Integer || token.Value<long>() < 1)
                 throw new InvalidDataException("Invalid workspace schema");
             if (new[] { "Graph", "Presets", "Results", "ComparisonResults" }
                 .Any(key => document.GetValue(key, StringComparison.OrdinalIgnoreCase) == null))
                 throw new InvalidDataException("Incomplete workspace");
+            if (token.Value<long>() == 1)
+                token.Replace(new JValue(LocalWorkspace.CurrentSchema));
         }
 
         static void Validate(LocalWorkspace data)
@@ -198,6 +200,7 @@ namespace AmmoGraph.Client
 
         static bool ValidRequest(SimulationRequest request) =>
             request == null || (request.FiringOrder.All(ValidLabel) && (request.HitZone == null || ValidLabel(request.HitZone)) &&
+                request.TargetWellFormed &&
                 Finite(request.PelletHitPercent) && request.PelletHitPercent >= 0 && request.PelletHitPercent <= 100 &&
                 Enum.IsDefined(typeof(ImpactApproach), request.Approach) &&
                 (request.MagazineTemplate == null || ValidLabel(request.MagazineTemplate)) &&

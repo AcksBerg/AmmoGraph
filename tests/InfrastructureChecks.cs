@@ -188,24 +188,44 @@ internal static class InfrastructureChecks
         {
             var store = new WorkspaceStore(directory);
             Require(store.Save(snapshot) == StorageStatus.Saved, "persistent workspace save");
+            string file = Path.Combine(directory, "workspace.json");
+            var versionOne = Newtonsoft.Json.Linq.JObject.Parse(File.ReadAllText(file));
+            versionOne["SchemaVersion"] = 1;
+            File.WriteAllText(file, versionOne.ToString());
             var loaded = store.Load();
             var restored = new ApplicationState(loaded.Workspace,
                 new SimulationApplicationService(() => adapter, () => context, id => id == Template));
-            Require(loaded.Status == StorageStatus.Ready && restored.Graph.Search == "مقارنة" &&
+            Require(loaded.Status == StorageStatus.Ready && loaded.Workspace.SchemaVersion == LocalWorkspace.CurrentSchema &&
+                restored.Graph.Search == "مقارنة" &&
                 restored.Presets.Count == 2 && restored.Results[0].Result.Request.FiringOrder[0] == Template &&
                 restored.Presets[0].Request.FiringOrder[0] == Missing && restored.SelectedPreset == "p2" &&
                 restored.ComparisonResults[0] == "past" && restored.Graph.ExcludedMagazines.SequenceEqual(new[] { Missing }), "restoration preserves graph, missing-template presets and immutable history");
             Require(restored.ProtectionTilePicker && restored.Snapshot().ProtectionTilePicker,
                 "global Protection picker layout survives persistence and reconstruction");
+            var preciseTarget = new PreciseTargetSelection(PreciseTargetSelection.CurrentVersion, "installed pose", new string('b', 64),
+                new TargetPoint(0, 0, 4), new TargetPoint(0, 0, -1), "native chest", new TargetPoint(0, 0, 0),
+                new TargetPoint(0, 0, 1), PreciseTargetSelection.VisualRevision(request.Equipment));
+            var precise = new SimulationRequest(request.FiringOrder, request.Equipment, request.HitZone, request.Approach,
+                request.PelletHitPercent, request.Seed, request.MagazineTemplate, request.EditorPattern, request.ImportedMagazineCapacity,
+                request.NativePattern, TargetSelectionKind.Precise, preciseTarget);
+            var stale = EditorDraft.WithEquipment(precise, new[] { new EquipmentSpec("Headwear", "different helmet") });
+            var preciseStore = new WorkspaceStore(Path.Combine(directory, "precise"));
+            restored.PutPreset("precise", "Precise", precise);
+            restored.Simulation.SetDraft(stale);
+            Require(preciseStore.Save(restored.Snapshot()) == StorageStatus.Saved, "workspace saves precise presets and invalidated drafts");
+            var mixed = preciseStore.Load();
+            Require(mixed.Status == StorageStatus.Ready && mixed.Workspace.Draft.TargetKind == TargetSelectionKind.Precise &&
+                !mixed.Workspace.Draft.TargetMatchesEquipment && mixed.Workspace.Presets.Single(value => value.Id == "precise")
+                    .Request.PreciseTarget.RayOrigin.Z == 4 && mixed.Workspace.Results[0].Result.Request.TargetKind == TargetSelectionKind.Legacy,
+                "workspace restores precise data and legacy history while stale equipment still blocks the precise request");
             Require(store.Save(app.Snapshot()) == StorageStatus.Saved, "atomic replacement creates previous copy");
-            string file = Path.Combine(directory, "workspace.json");
             File.WriteAllText(file, "{broken");
             Require(store.Load().Status == StorageStatus.Recovered && store.Load().Workspace.Graph.Search == "مقارنة",
                 "corrupt primary recovers the previous valid revision");
             Require(store.Save(snapshot) == StorageStatus.Saved && Directory.GetFiles(directory, "*.damaged-*").Length == 1,
                 "saving after recovery preserves damaged primary");
             File.WriteAllText(file, "{\"Graph\":{\"Search\":\"legacy\"}}");
-            Require(store.Load().Workspace.Graph.Search == "legacy" && store.Load().Workspace.SchemaVersion == 1,
+            Require(store.Load().Workspace.Graph.Search == "legacy" && store.Load().Workspace.SchemaVersion == LocalWorkspace.CurrentSchema,
                 "versionless prototype settings are migrated");
             File.WriteAllText(file, "{\"Graph\":{\"AxisAttributes\":[\"Damage\"],\"YAxisAttributes\":[\"PenetrationPower\"],\"XAxis\":\"Damage\",\"YAxis\":\"PenetrationPower\"}}");
             var axes = store.Load().Workspace.Graph;

@@ -82,11 +82,13 @@ namespace AmmoGraph.Client
         readonly System.Random pelletRandom;
         readonly HashSet<int> unselected = new HashSet<int>();
         readonly HashSet<BallisticCollider> fixtureSurfaces = new HashSet<BallisticCollider>();
+        readonly Dictionary<Collider, string> shapeIdentities = new Dictionary<Collider, string>();
         readonly List<FlightContact> contacts = new List<FlightContact>();
 
         GameObject geometryRoot;
         Vector3 launchOrigin = Origin;
         Vector3 launchDirection = Vector3.forward;
+        float isolationDistance = 4f;
         Exception callbackFailure;
         float before;
         float[] startingArmor;
@@ -145,7 +147,7 @@ namespace AmmoGraph.Client
                 scope.RefreshPlateMask();
                 local.Simulate(TickDuration);
                 selectLine?.Invoke(this);
-                if (Physics.defaultPhysicsScene.Raycast(launchOrigin, launchDirection, 4, BallisticsCalculatorConstants.HitMask))
+                if (Physics.defaultPhysicsScene.Raycast(launchOrigin, launchDirection, isolationDistance, BallisticsCalculatorConstants.HitMask))
                     throw new InvalidOperationException("The private diagnostic collider line intersects the default physics scene");
             }
             catch
@@ -157,6 +159,7 @@ namespace AmmoGraph.Client
 
         internal Transform GeometryRoot => geometryRoot.transform;
         internal PhysicsScene PhysicsScene => scope.PhysicsScene;
+        internal IReadOnlyDictionary<Collider, string> ShapeIdentities => shapeIdentities;
         internal IEnumerable<BodyPartCollider> Colliders => scope.Colliders;
         internal IEnumerable<ArmorPlateCollider> Plates => scope.Plates;
 
@@ -165,6 +168,15 @@ namespace AmmoGraph.Client
             launchOrigin = position;
             launchDirection = direction;
         }
+
+        internal void AimPrecise(NativeHitZoneCatalog catalog, SimulationRequest request)
+        {
+            var line = catalog.ResolvePrecise(PhysicsScene, ShapeIdentities, request);
+            isolationDistance = NativeHitZoneCatalog.PreciseRayLength;
+            Aim(line.Origin, line.Direction);
+        }
+
+        internal void RegisterShape(BodyPartCollider body, string identity) => shapeIdentities.Add(body.Collider, identity);
 
         internal void AddSurface(BallisticCollider surface)
         {

@@ -609,12 +609,12 @@ namespace AmmoGraph.Client
             string hint = selectable ? T("Editor.PelletRule") : T("Editor.PelletsInactive");
             RowLabel(pellets, .011f, .37f, T("Editor.Pellets"), 18, selectable ? GraphUi.Ink : GraphUi.Muted);
             var field = Number(pellets, .375f, .52f, Draft.PelletHitPercent,
-                value => SetTarget(Draft.HitZone, Draft.Approach, value), "Editor.PelletInvalid");
+                SetPelletPercent, "Editor.PelletInvalid");
             field.interactable = selectable;
             field.gameObject.AddComponent<GraphHover>().Changed = over => { if (over) ShowTip(hint); else ClearTip(); };
-            Button(pellets, .54f, .69f, "0%", () => SetTarget(Draft.HitZone, Draft.Approach, 0), hint).interactable = selectable;
-            Button(pellets, .70f, .84f, "50%", () => SetTarget(Draft.HitZone, Draft.Approach, 50), hint).interactable = selectable;
-            Button(pellets, .85f, 1, "100%", () => SetTarget(Draft.HitZone, Draft.Approach, 100), hint).interactable = selectable;
+            Button(pellets, .54f, .69f, "0%", () => SetPelletPercent(0), hint).interactable = selectable;
+            Button(pellets, .70f, .84f, "50%", () => SetPelletPercent(50), hint).interactable = selectable;
+            Button(pellets, .85f, 1, "100%", () => SetPelletPercent(100), hint).interactable = selectable;
             flow.Text(hint, 32, 14, GraphUi.Muted);
             if (application.State.Simulation.ResultOutdated) flow.Text(T("Editor.Outdated"), 34, 15, GraphUi.Muted);
             if (active == null) return;
@@ -657,8 +657,19 @@ namespace AmmoGraph.Client
             }
             if (approach == ImpactApproach.Right || approach == ImpactApproach.Left)
                 application.State.SimulatorRightSide = approach == ImpactApproach.Right;
-            if (zone == Draft.HitZone && approach == Draft.Approach && percent == Draft.PelletHitPercent) return;
+            if (Draft.TargetKind == TargetSelectionKind.Legacy && zone == Draft.HitZone && approach == Draft.Approach &&
+                percent == Draft.PelletHitPercent) return;
             Commit(EditorDraft.WithTarget(Draft, zone, approach, percent));
+        }
+
+        void SetPelletPercent(double percent)
+        {
+            if (!(percent >= 0 && percent <= 100))
+            {
+                Error(new EditorIssue("Editor.PelletInvalid"), 2);
+                return;
+            }
+            if (percent != Draft.PelletHitPercent) Commit(EditorDraft.WithPelletPercent(Draft, percent));
         }
 
         internal void CheckCoverage()

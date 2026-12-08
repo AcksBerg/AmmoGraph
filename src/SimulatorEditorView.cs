@@ -184,7 +184,8 @@ namespace AmmoGraph.Client
                 observed = draft;
                 bool gearChanged = previous == null || !previous.Equipment.SequenceEqual(current.Equipment);
                 bool loadChanged = previous == null || !SameLoading(previous, current);
-                bool aimChanged = previous == null || previous.HitZone != current.HitZone || previous.Approach != current.Approach;
+                bool aimChanged = previous == null || previous.HitZone != current.HitZone || previous.Approach != current.Approach ||
+                    previous.TargetKind != current.TargetKind || previous.PreciseTarget != current.PreciseTarget;
                 bool geometryChanged = previous == null || previous.Equipment.Count != current.Equipment.Count ||
                     previous.Equipment.Zip(current.Equipment, (first, second) => EquipmentSpec.SameCoverage(first, second, Mathf.Epsilon))
                         .Any(same => !same);

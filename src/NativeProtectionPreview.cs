@@ -41,6 +41,10 @@ namespace AmmoGraph.Client
             try
             {
                 var catalog = adapter.GetCatalog();
+                if (!draft.TargetWellFormed)
+                    throw new NotSupportedException("Invalid target selection");
+                bool precise = draft.TargetKind == TargetSelectionKind.Precise;
+                if (precise) catalog.RequirePreciseTarget(draft);
                 scene = SceneManager.CreateScene("AmmoGraph editor coverage " + NativeBallisticsAdapter.FreshId(),
                     new CreateSceneParameters(LocalPhysicsMode.Physics3D));
                 RuntimeDiagnostics.PreviewOpened();
@@ -53,6 +57,7 @@ namespace AmmoGraph.Client
                     target.MoveToScene(scene);
                     var bodies = new List<BodyPartCollider>();
                     var plates = new List<ArmorPlateCollider>();
+                    var identities = new Dictionary<Collider, string>();
                     catalog.Build(root.transform, (shape, zone) =>
                     {
                         var body = zone.Plate == 0 ? shape.gameObject.AddComponent<BodyPartCollider>()
@@ -68,7 +73,7 @@ namespace AmmoGraph.Client
                         }
                         bodies.Add(body);
                         return body;
-                    });
+                    }, (body, identity) => identities.Add(body.Collider, identity));
                     var bones = target.Target.gameObject.AddComponent<PlayerBones>();
                     bones.ArmorPlateColliders = plates.ToArray();
                     bones.SetArmorPlateCollidersState(FlightScope.SurvivingPlateMask(target.Armor));
@@ -77,9 +82,10 @@ namespace AmmoGraph.Client
                     if (!physics.IsValid() || physics.Equals(Physics.defaultPhysicsScene) || !target.OwnsArmor)
                         throw new InvalidOperationException("Coverage preview requires an isolated scene and owned armor");
                     physics.Simulate(1f / 60);
-                    var aim = catalog.Resolve(physics, bodies, draft.HitZone, draft.Approach);
+                    var aim = precise ? catalog.ResolvePrecise(physics, identities, draft) :
+                        catalog.Resolve(physics, bodies, draft.HitZone, draft.Approach);
                     var hits = new RaycastHit[48];
-                    int count = physics.Raycast(aim.Origin, aim.Direction, hits, 1.3f,
+                    int count = physics.Raycast(aim.Origin, aim.Direction, hits, precise ? NativeHitZoneCatalog.PreciseRayLength : 1.3f,
                         EFT.Ballistics.BallisticsCalculatorConstants.HitMask, QueryTriggerInteraction.UseGlobal);
                     if (count == hits.Length)
                         throw new NotSupportedException("Coverage ray reached the native hit-buffer bound");

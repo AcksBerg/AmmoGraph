@@ -43,6 +43,8 @@ namespace AmmoGraph.Client
                 string.IsNullOrWhiteSpace(request.HitZone) || !Enum.IsDefined(typeof(ImpactApproach), request.Approach) ||
                 double.IsNaN(request.PelletHitPercent) || request.PelletHitPercent < 0 || request.PelletHitPercent > 100)
                 return "Native.InvalidDraft";
+            if (!request.TargetWellFormed || !request.TargetMatchesEquipment)
+                return "Native.InvalidDraft";
             return TemplateReferences.Missing(request, templateExists).Count == 0 ? null : "Native.MissingTemplate";
         }
 

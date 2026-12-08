@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using AmmoGraph.Client;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 
 internal static class SimulationChecks
 {
@@ -23,6 +24,7 @@ internal static class SimulationChecks
         var copy = JsonConvert.DeserializeObject<SimulationRequest>(JsonConvert.SerializeObject(request));
         Require(copy.FiringOrder.SequenceEqual(request.FiringOrder) && copy.MagazineTemplate == request.MagazineTemplate &&
             copy.Equipment[0].Children[0].MaxDurability == 30, "request JSON round-trip preserves mixed order and repair condition");
+        CheckPreciseTarget(request);
 
         var random = new Random(12);
         Require(PelletHitPolicy.Count(8, 0, random) == 1, "minimum one selected pellet");
@@ -56,6 +58,35 @@ internal static class SimulationChecks
             resultCopy.Runs[0].DeathShot == 1 && resultCopy.Runs[9].Cartridges[1].HealthAfter == 433 &&
             resultCopy.LoadedDataProvenance == result.LoadedDataProvenance, "result JSON round-trip reconstructs statistics from its observations");
         Console.WriteLine(checks + " simulation contract checks passed");
+    }
+
+    static void CheckPreciseTarget(SimulationRequest legacy)
+    {
+        Require(legacy.TargetKind == TargetSelectionKind.Legacy && !JsonConvert.SerializeObject(legacy).Contains("TargetKind"),
+            "legacy requests keep their original serialized target form");
+        var target = new PreciseTargetSelection(PreciseTargetSelection.CurrentVersion, "installed pose", new string('a', 64),
+            new TargetPoint(1, 2, 3), new TargetPoint(0, 0, -1), "authored collider", new TargetPoint(.02f, .03f, .04f),
+            new TargetPoint(1, 2, .5f), PreciseTargetSelection.VisualRevision(legacy.Equipment));
+        var draft = new SimulationRequest(legacy.FiringOrder, legacy.Equipment, legacy.HitZone, legacy.Approach, legacy.PelletHitPercent,
+            legacy.Seed, legacy.MagazineTemplate, null, null, null, TargetSelectionKind.Precise, target);
+        var json = JsonConvert.SerializeObject(draft);
+        var copy = JsonConvert.DeserializeObject<SimulationRequest>(json);
+        Require(copy.TargetWellFormed && copy.TargetMatchesEquipment && copy.PreciseTarget.RayDirection.Z == -1 &&
+            copy.PreciseTarget.MarkerAnchor.Z == .5f, "typed precise request round-trips the native ray and visual marker");
+        var tampered = JObject.Parse(json);
+        tampered["PreciseTarget"]["RayDirection"]["Z"] = -2f;
+        var changed = tampered.ToObject<SimulationRequest>();
+        Require(!changed.TargetWellFormed && changed.TargetKind == TargetSelectionKind.Precise,
+            "invalid precise directions cannot fall through as legacy targets");
+        var reloaded = EditorDraft.WithMagazine(draft, new[] { "other round" }, "other magazine");
+        var pellet = EditorDraft.WithPelletPercent(reloaded, 50);
+        var unprotected = EditorDraft.WithEquipment(pellet, new[] { new EquipmentSpec("ArmorVest", "carrier-template", children:
+            new[] { new EquipmentSpec("Front_plate", "plate-template", 0, 30) }) });
+        Require(ReferenceEquals(unprotected.PreciseTarget, target) && unprotected.TargetMatchesEquipment && unprotected.PelletHitPercent == 50,
+            "magazine, pellet and pure durability edits preserve the selected ray");
+        var unequipped = EditorDraft.WithEquipment(draft, Array.Empty<EquipmentSpec>());
+        Require(ReferenceEquals(unequipped.PreciseTarget, target) && unequipped.TargetKind == TargetSelectionKind.Precise &&
+            !unequipped.TargetMatchesEquipment, "changed visual equipment leaves the prior precise selection unavailable");
     }
 
     static SimulationResult Result(SimulationRequest request, SimulationStatus status, IEnumerable<MagazineResult> runs) =>

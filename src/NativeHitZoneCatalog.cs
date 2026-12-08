@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using UnityEngine;
 
@@ -8,9 +9,13 @@ namespace AmmoGraph.Client
     internal sealed class NativeHitZoneCatalog
     {
         internal const string Pose = "playersuperior/authored-static/v1";
+        internal const float PreciseRayLength = 25f;
+        const float BodyPointTolerance = .003f, CoincidentBodies = .0005f;
+        const float NativeAheadOfMarker = .12f, NativeBehindMarker = .25f;
         readonly NativeHitShape[] shapes;
         readonly PoseTransform[] transforms;
         internal readonly IReadOnlyList<HitZoneDescriptor> Zones;
+        internal string GeometryDigest { get; }
         internal int FragmentableShapes => shapes.Count(shape => shape.AuthoredFragmentation > float.Epsilon);
 
         internal NativeHitZoneCatalog()
@@ -20,9 +25,18 @@ namespace AmmoGraph.Client
                 var nodes = new List<PoseTransform>();
                 var index = new Dictionary<Transform, int>();
                 var root = prefab.Prefab.transform;
-                shapes = prefab.Bodies.Select(body => new NativeHitShape(body,
+                shapes = prefab.Bodies.Select(body => new NativeHitShape(body, root,
                     node => CaptureTransform(node, root, nodes, index))).ToArray();
                 transforms = nodes.ToArray();
+                string[] identities = shapes.Select(shape => shape.Identity).ToArray();
+                if (identities.Distinct(StringComparer.Ordinal).Count() != identities.Length)
+                    throw Unavailable("Duplicate authored native hit shape identity");
+                var rig = root.GetComponentsInChildren<Transform>(true).Single(node => node.name == "Root_Joint");
+                var poseRecords = rig.GetComponentsInChildren<Transform>(true)
+                    .Select(node => RigPath(node, rig) + "/" + MatrixKey(node.localToWorldMatrix));
+                var records = poseRecords.Concat(shapes.Select(shape => shape.Provenance)).OrderBy(value => value, StringComparer.Ordinal);
+                GeometryDigest = PreciseTargetSelection.Digest(typeof(EFT.Profile).Assembly.ManifestModule.ModuleVersionId + "/" +
+                    root.name + "\n" + string.Join("\n", records));
             }
 
             var zones = shapes.Where(shape => shape.Zone.Plate == 0)
@@ -53,9 +67,22 @@ namespace AmmoGraph.Client
             return id;
         }
 
-        internal void Build(FlightMagazine flight) => Build(flight.GeometryRoot, flight.AddBody);
+        internal static string RigPath(Transform node, Transform root)
+        {
+            if (node == root) return "";
+            if (node == null) throw Unavailable("Shape is outside the authoritative rig");
+            return RigPath(node.parent, root) + "/" + node.name.Length.ToString(CultureInfo.InvariantCulture) + ":" + node.name;
+        }
 
-        internal void Build(Transform geometry, Func<Collider, HitZone, BodyPartCollider> createBody)
+        internal static string MatrixKey(Matrix4x4 matrix) => string.Join(",", Enumerable.Range(0, 16)
+            .Select(index => NumberKey(matrix[index])));
+
+        internal static string NumberKey(float value) => value.ToString("R", CultureInfo.InvariantCulture);
+
+        internal void Build(FlightMagazine flight) => Build(flight.GeometryRoot, flight.AddBody, flight.RegisterShape);
+
+        internal void Build(Transform geometry, Func<Collider, HitZone, BodyPartCollider> createBody,
+            Action<BodyPartCollider, string> register = null)
         {
             geometry.position = FlightMagazine.Origin;
             var nodes = new Transform[transforms.Length];
@@ -65,8 +92,51 @@ namespace AmmoGraph.Client
                 nodes[index] = node.Build(node.Parent < 0 ? geometry : nodes[node.Parent]);
             }
             foreach (var shape in shapes)
-                shape.Build(createBody, nodes);
+            {
+                var body = shape.Build(createBody, nodes);
+                register?.Invoke(body, shape.Identity);
+            }
         }
+
+        internal void RequirePreciseTarget(SimulationRequest request)
+        {
+            var selection = request.PreciseTarget;
+            if (request.TargetKind != TargetSelectionKind.Precise || !request.TargetWellFormed ||
+                selection.Pose != Pose || selection.GeometryDigest != GeometryDigest || !request.TargetMatchesEquipment ||
+                !shapes.Any(shape => shape.Zone.Plate == 0 && shape.Identity == selection.FirstBodyShape &&
+                    shape.Zone.Collider.ToString() == request.HitZone))
+                throw Unavailable("The confirmed point is incompatible with the loaded pose, shape or equipment. Select a new point.");
+        }
+
+        internal AimLine ResolvePrecise(PhysicsScene physics, IReadOnlyDictionary<Collider, string> identities, SimulationRequest request)
+        {
+            RequirePreciseTarget(request);
+            var selection = request.PreciseTarget;
+            var aim = new AimLine(FlightMagazine.Origin + ToVector(selection.RayOrigin), ToVector(selection.RayDirection));
+            var hits = new RaycastHit[48];
+            int count = physics.Raycast(aim.Origin, aim.Direction, hits, PreciseRayLength,
+                EFT.Ballistics.BallisticsCalculatorConstants.HitMask, QueryTriggerInteraction.UseGlobal);
+            if (count == hits.Length)
+                throw Unavailable("The precise ray reached the native hit-buffer bound");
+            var bodies = hits.Take(count).Where(hit => identities.ContainsKey(hit.collider) &&
+                !(hit.collider.GetComponent<BodyPartCollider>() is ArmorPlateCollider)).OrderBy(hit => hit.distance).ToArray();
+            if (bodies.Length == 0 || identities[bodies[0].collider] != selection.FirstBodyShape ||
+                (bodies.Length > 1 && bodies[1].distance - bodies[0].distance < CoincidentBodies) ||
+                Vector3.Distance(bodies[0].collider.transform.InverseTransformPoint(bodies[0].point),
+                    ToVector(selection.BodyLocalPoint)) > BodyPointTolerance)
+                throw Unavailable("The precise ray no longer confirms its original native body intersection");
+            var anchor = ToVector(selection.MarkerAnchor) - ToVector(selection.RayOrigin);
+            float alongRay = Vector3.Dot(anchor, aim.Direction);
+            if (alongRay <= 0 || alongRay > PreciseRayLength ||
+                (anchor - aim.Direction * alongRay).sqrMagnitude > BodyPointTolerance * BodyPointTolerance ||
+                bodies[0].distance + NativeAheadOfMarker < alongRay || bodies[0].distance > alongRay + NativeBehindMarker)
+                throw Unavailable("The visual marker is inconsistent with the confirmed native ray");
+            return aim;
+        }
+
+        static Vector3 ToVector(TargetPoint point) => new Vector3(point.X, point.Y, point.Z);
+        static UnsupportedBallisticsException Unavailable(string reason) =>
+            new UnsupportedBallisticsException(BallisticCapability.PrefabGeometry, reason);
 
         internal AimLine Resolve(PhysicsScene physics, IEnumerable<BodyPartCollider> colliders, string selected, ImpactApproach approach)
         {
@@ -127,6 +197,8 @@ namespace AmmoGraph.Client
     {
         enum Primitive { Box, Sphere, Capsule }
         internal readonly HitZone Zone;
+        internal string Identity { get; }
+        internal string Provenance { get; }
         readonly string name;
         readonly Primitive primitive;
         readonly Vector3 center, size;
@@ -162,7 +234,7 @@ namespace AmmoGraph.Client
             return points.ToArray();
         }
 
-        internal NativeHitShape(BodyPartCollider body, Func<Transform, int> captureTransform)
+        internal NativeHitShape(BodyPartCollider body, Transform root, Func<Transform, int> captureTransform)
         {
             var collider = NativeColliderPrefab.ShapeOf(body);
             if (collider == null)
@@ -202,9 +274,16 @@ namespace AmmoGraph.Client
             ricochet = body.RicochetChance;
             deviation = body.TrajectoryDeviation;
             deviationChance = body.TrajectoryDeviationChance;
+            Identity = Zone.Part + "/" + Zone.Collider + "/" + Zone.Plate + "/" +
+                NativeHitZoneCatalog.RigPath(collider.transform, root) + "/" + name;
+            var parameters = new[] { center.x, center.y, center.z, size.x, size.y, size.z, radius, height, capsuleAxis,
+                contactOffset, penetration, penetrationChance, fragmentation, ricochet, deviation, deviationChance };
+            Provenance = Identity + "/" + primitive + "/" + string.Join(",", parameters.Select(NativeHitZoneCatalog.NumberKey)) +
+                "/" + NativeHitZoneCatalog.MatrixKey(collider.transform.localToWorldMatrix) +
+                "/" + trigger + "/" + collider.enabled + "/" + collider.gameObject.activeSelf;
         }
 
-        internal void Build(Func<Collider, HitZone, BodyPartCollider> createBody, Transform[] transforms)
+        internal BodyPartCollider Build(Func<Collider, HitZone, BodyPartCollider> createBody, Transform[] transforms)
         {
             var node = new GameObject(name) { layer = LayerMask.NameToLayer("HitCollider") };
             node.transform.SetParent(transforms[transform], false);
@@ -245,6 +324,7 @@ namespace AmmoGraph.Client
                 body.PenetrationLevel = penetration;
                 body.PenetrationChance = penetrationChance;
             }
+            return body;
         }
 
     }

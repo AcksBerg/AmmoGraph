@@ -100,20 +100,26 @@ namespace AmmoGraph.Client
 
         internal static SimulationRequest WithEquipment(SimulationRequest draft, IReadOnlyList<EquipmentSpec> equipment) =>
             new SimulationRequest(draft.FiringOrder, equipment, draft.HitZone, draft.Approach, draft.PelletHitPercent,
-                draft.Seed, draft.MagazineTemplate, draft.EditorPattern, draft.ImportedMagazineCapacity, draft.NativePattern);
+                draft.Seed, draft.MagazineTemplate, draft.EditorPattern, draft.ImportedMagazineCapacity, draft.NativePattern,
+                draft.TargetKind, draft.PreciseTarget);
 
         internal static SimulationRequest WithTarget(SimulationRequest draft, string zone, ImpactApproach approach, double percent) =>
             new SimulationRequest(draft.FiringOrder, draft.Equipment, zone, approach, percent,
                 draft.Seed, draft.MagazineTemplate, draft.EditorPattern, draft.ImportedMagazineCapacity, draft.NativePattern);
 
+        internal static SimulationRequest WithPelletPercent(SimulationRequest draft, double percent) =>
+            new SimulationRequest(draft.FiringOrder, draft.Equipment, draft.HitZone, draft.Approach, percent,
+                draft.Seed, draft.MagazineTemplate, draft.EditorPattern, draft.ImportedMagazineCapacity, draft.NativePattern,
+                draft.TargetKind, draft.PreciseTarget);
+
         internal static SimulationRequest WithNativePattern(SimulationRequest draft, string template, NativeMagazinePattern pattern,
             IEnumerable<string> firingOrder) => new SimulationRequest(firingOrder, draft.Equipment, draft.HitZone, draft.Approach,
-                draft.PelletHitPercent, draft.Seed, template, null, null, pattern);
+                draft.PelletHitPercent, draft.Seed, template, null, null, pattern, draft.TargetKind, draft.PreciseTarget);
 
         internal static SimulationRequest WithMagazine(SimulationRequest draft, IEnumerable<string> order, string template,
             MagazinePattern pattern = null, int? capacity = null) =>
             new SimulationRequest(order, draft.Equipment, draft.HitZone, draft.Approach, draft.PelletHitPercent,
-                draft.Seed, template, pattern, capacity);
+                draft.Seed, template, pattern, capacity, null, draft.TargetKind, draft.PreciseTarget);
 
         internal static SimulationRequest Import(SimulationRequest draft, MagazineImport magazine) =>
             WithMagazine(draft ?? Empty, magazine.FiringOrder, magazine.Template, capacity: magazine.Capacity);

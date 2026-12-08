@@ -1,13 +1,82 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
 using System.Threading;
 
 namespace AmmoGraph.Client
 {
     public enum ImpactApproach { Front, Rear, Left, Right, Above }
+    public enum TargetSelectionKind { Legacy, Precise }
     public enum SimulationStatus { Completed, Unsupported, Failed, Cancelled, ContextLost }
     public enum ProjectileDisposition { Unselected, Miss, Contact, TargetAlreadyDead }
+
+    public readonly struct TargetPoint
+    {
+        [Newtonsoft.Json.JsonProperty(Required = Newtonsoft.Json.Required.Always)] public float X { get; }
+        [Newtonsoft.Json.JsonProperty(Required = Newtonsoft.Json.Required.Always)] public float Y { get; }
+        [Newtonsoft.Json.JsonProperty(Required = Newtonsoft.Json.Required.Always)] public float Z { get; }
+
+        [Newtonsoft.Json.JsonConstructor]
+        public TargetPoint(float x, float y, float z) { X = x; Y = y; Z = z; }
+
+        internal bool Finite => IsFinite(X) && IsFinite(Y) && IsFinite(Z);
+        internal double LengthSquared => (double)X * X + (double)Y * Y + (double)Z * Z;
+        static bool IsFinite(float value) => !float.IsNaN(value) && !float.IsInfinity(value);
+    }
+
+    public sealed class PreciseTargetSelection
+    {
+        public const int CurrentVersion = 1;
+
+        public int Version { get; }
+        public string Pose { get; }
+        public string GeometryDigest { get; }
+        public TargetPoint RayOrigin { get; }
+        public TargetPoint RayDirection { get; }
+        public string FirstBodyShape { get; }
+        public TargetPoint BodyLocalPoint { get; }
+        public TargetPoint MarkerAnchor { get; }
+        public string EquipmentRevision { get; }
+
+        [Newtonsoft.Json.JsonConstructor]
+        public PreciseTargetSelection(int version, string pose, string geometryDigest,
+            [Newtonsoft.Json.JsonProperty(Required = Newtonsoft.Json.Required.Always)] TargetPoint rayOrigin,
+            [Newtonsoft.Json.JsonProperty(Required = Newtonsoft.Json.Required.Always)] TargetPoint rayDirection,
+            string firstBodyShape,
+            [Newtonsoft.Json.JsonProperty(Required = Newtonsoft.Json.Required.Always)] TargetPoint bodyLocalPoint,
+            [Newtonsoft.Json.JsonProperty(Required = Newtonsoft.Json.Required.Always)] TargetPoint markerAnchor,
+            string equipmentRevision)
+        {
+            Version = version;
+            Pose = pose;
+            GeometryDigest = geometryDigest;
+            RayOrigin = rayOrigin;
+            RayDirection = rayDirection;
+            FirstBodyShape = firstBodyShape;
+            BodyLocalPoint = bodyLocalPoint;
+            MarkerAnchor = markerAnchor;
+            EquipmentRevision = equipmentRevision;
+        }
+
+        internal bool WellFormed => Version == CurrentVersion && !string.IsNullOrWhiteSpace(Pose) && Pose.Length <= 256 &&
+            IsDigest(GeometryDigest) && IsDigest(EquipmentRevision) && !string.IsNullOrWhiteSpace(FirstBodyShape) &&
+            FirstBodyShape.Length <= 2048 && RayOrigin.Finite && RayOrigin.LengthSquared <= 625 && RayDirection.Finite &&
+            Math.Abs(RayDirection.LengthSquared - 1) <= 0.0001 && BodyLocalPoint.Finite && MarkerAnchor.Finite;
+
+        static bool IsDigest(string value) => value != null && value.Length == 64 &&
+            value.All(character => character >= '0' && character <= '9' || character >= 'a' && character <= 'f');
+
+        internal static string VisualRevision(IEnumerable<EquipmentSpec> equipment) => Digest(string.Concat(
+            equipment.OrderBy(item => item.Slot, StringComparer.Ordinal).Select(item => item.VisualKey)));
+
+        internal static string Digest(string value)
+        {
+            using (var sha = SHA256.Create())
+                return BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(value))).Replace("-", "").ToLowerInvariant();
+        }
+    }
 
     public sealed class SimulationRequest
     {
@@ -16,6 +85,10 @@ namespace AmmoGraph.Client
         public IReadOnlyList<EquipmentSpec> Equipment { get; }
         public string HitZone { get; }
         public ImpactApproach Approach { get; }
+        [Newtonsoft.Json.JsonProperty(DefaultValueHandling = Newtonsoft.Json.DefaultValueHandling.Ignore)]
+        public TargetSelectionKind TargetKind { get; }
+        [Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
+        public PreciseTargetSelection PreciseTarget { get; }
         public double PelletHitPercent { get; }
         public int Seed { get; }
         public string MagazineTemplate { get; }
@@ -38,15 +111,24 @@ namespace AmmoGraph.Client
             : this(firingOrder, equipment, hitZone, approach, pelletHitPercent, seed, magazineTemplate, editorPattern,
                 importedMagazineCapacity, null) { }
 
-        [Newtonsoft.Json.JsonConstructor]
         public SimulationRequest(IEnumerable<string> firingOrder, IEnumerable<EquipmentSpec> equipment,
             string hitZone, ImpactApproach approach, double pelletHitPercent, int seed, string magazineTemplate,
             MagazinePattern editorPattern, int? importedMagazineCapacity, NativeMagazinePattern nativePattern)
+            : this(firingOrder, equipment, hitZone, approach, pelletHitPercent, seed, magazineTemplate, editorPattern,
+                importedMagazineCapacity, nativePattern, TargetSelectionKind.Legacy, null) { }
+
+        [Newtonsoft.Json.JsonConstructor]
+        public SimulationRequest(IEnumerable<string> firingOrder, IEnumerable<EquipmentSpec> equipment,
+            string hitZone, ImpactApproach approach, double pelletHitPercent, int seed, string magazineTemplate,
+            MagazinePattern editorPattern, int? importedMagazineCapacity, NativeMagazinePattern nativePattern,
+            TargetSelectionKind targetKind, PreciseTargetSelection preciseTarget)
         {
             FiringOrder = Freeze(firingOrder);
             Equipment = Freeze(equipment);
             HitZone = hitZone;
             Approach = approach;
+            TargetKind = targetKind;
+            PreciseTarget = preciseTarget;
             PelletHitPercent = pelletHitPercent;
             Seed = seed;
             MagazineTemplate = magazineTemplate;
@@ -54,6 +136,13 @@ namespace AmmoGraph.Client
             NativePattern = nativePattern;
             ImportedMagazineCapacity = importedMagazineCapacity;
         }
+
+        internal bool TargetWellFormed => TargetKind == TargetSelectionKind.Legacy && PreciseTarget == null ||
+            TargetKind == TargetSelectionKind.Precise && !string.IsNullOrWhiteSpace(HitZone) && PreciseTarget?.WellFormed == true;
+
+        internal bool TargetMatchesEquipment => TargetKind != TargetSelectionKind.Precise ||
+            PreciseTarget != null && Equipment.All(item => item != null) &&
+            PreciseTarget.EquipmentRevision == PreciseTargetSelection.VisualRevision(Equipment);
 
         internal static IReadOnlyList<T> Freeze<T>(IEnumerable<T> values) =>
             Array.AsReadOnly((values ?? throw new ArgumentNullException(nameof(values))).ToArray());

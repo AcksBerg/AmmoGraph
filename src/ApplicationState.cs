@@ -94,7 +94,7 @@ namespace AmmoGraph.Client
 
     public sealed class LocalWorkspace
     {
-        public const int CurrentSchema = 1;
+        public const int CurrentSchema = 2;
         public int SchemaVersion { get; set; } = CurrentSchema;
         public GraphPreferences Graph { get; set; } = new GraphPreferences();
         public bool ProtectionTilePicker { get; set; }
