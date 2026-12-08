@@ -10,8 +10,6 @@ using EFT.UI.Screens;
 using HarmonyLib;
 using TMPro;
 using UnityEngine;
-using UnityEngine.EventSystems;
-using UnityEngine.UI;
 
 namespace AmmoGraph.Client
 {
@@ -39,19 +37,14 @@ namespace AmmoGraph.Client
         InventoryScreen.InventoryScreenController controller;
         TabGroup group;
         TabLease lease;
-        TabOverflow overflow;
         CharacterTabArtwork artwork;
         AmmoGraphView view;
         RectTransform ownedPanel;
-        Tab[] previousTabs;
-        Tab previousLastVisible;
-        int previousIndex = -1;
         bool loadingNavigation, detaching, disposed;
         internal AmmoGraphView View => view;
         internal TabGraphMode Mode { get; set; }
         internal bool IsSelected => view != null && view.Active;
         internal bool Attached => lease != null;
-        internal bool HasOverflow => overflow != null && overflow.HasOverflow;
         internal Tab AmmoTab => lease?.Tab;
         internal InventoryScreen Screen => screen;
 
@@ -162,20 +155,9 @@ namespace AmmoGraph.Client
             }
 
             var effective = (Tab[])GroupTabs.GetValue(group);
-            var lastVisible = effective.LastOrDefault(tab => tab != null && tab.gameObject.activeSelf);
-            if (previousTabs == null || !previousTabs.SequenceEqual(effective) || previousIndex != group.SelectedTabIndex ||
-                previousLastVisible != lastVisible)
-            {
-                artwork?.Sync(effective);
-                int selectedIndex = group.SelectedTabIndex;
-                if (view?.Active == true && selectedIndex >= 0 && selectedIndex < effective.Length && effective[selectedIndex] != lease.Tab)
-                    lease.Tab.Deselect();
-                overflow.RevealActive(effective, selectedIndex);
-                previousTabs = effective.ToArray();
-                previousLastVisible = lastVisible;
-                previousIndex = group.SelectedTabIndex;
-            }
-            overflow.Tick();
+            if (view?.Active == true && (lease.Tab == null || !lease.Tab.gameObject.activeInHierarchy ||
+                group.SelectedTabIndex < 0 || group.SelectedTabIndex >= effective.Length || effective[group.SelectedTabIndex] != lease.Tab))
+                view.Hide();
             if (state.PendingNavigation != null && !IsSelected) Activate();
             view?.Tick();
         }
@@ -193,8 +175,6 @@ namespace AmmoGraph.Client
             lease = Register(Identity, "AmmoGraph", Show, Hide);
             artwork = new CharacterTabArtwork();
             artwork.InstallIcon(lease.Tab);
-            var label = lease.Tab.GetComponentsInChildren<TMP_Text>(true).FirstOrDefault(candidate => candidate.font != null);
-            overflow = new TabOverflow(lease.Tab, new GraphUi(label?.font));
             log("AmmoGraph Character tab attached");
             RuntimeDiagnostics.Current?.Event("Character tab attach end", RuntimeDiagnostics.Elapsed(attachedAt));
 #if AMMOGRAPH_DIAGNOSTICS
@@ -204,7 +184,10 @@ namespace AmmoGraph.Client
 
         void Show()
         {
-            if (disposed || detaching || screen == null || lease?.Tab == null) return;
+            if (disposed || detaching || screen == null || !screen.isActiveAndEnabled ||
+                lease?.Tab == null || !lease.Tab.gameObject.activeInHierarchy ||
+                application.Game.Context != ClientGameContext.Character || !application.Game.UiAvailable ||
+                !ReferenceEquals(EftScreenManager.Instance?.CurrentScreenController, controller) || controller.InRaid) return;
             if (view == null)
             {
                 var watch = System.Diagnostics.Stopwatch.StartNew();
@@ -222,16 +205,31 @@ namespace AmmoGraph.Client
                 RuntimeDiagnostics.Current?.Event("Character view construction end", watch.Elapsed.TotalMilliseconds);
             }
             view.Show(Mode);
+            TracePresentation("selected");
         }
         Task<bool> Hide()
         {
-            view?.Hide();
+            if (view?.Active == true)
+            {
+                view.Hide();
+                TracePresentation("hidden");
+            }
             return Task.FromResult(true);
+        }
+
+        void TracePresentation(string transition)
+        {
+            var diagnostics = RuntimeDiagnostics.Current;
+            if (diagnostics?.TrackResources != true || screen == null) return;
+            var itemViews = screen.GetComponentsInChildren<EFT.UI.DragAndDrop.ItemView>(true);
+            int alive = itemViews.Count(item => item != null);
+            int active = itemViews.Count(item => item != null && item.isActiveAndEnabled);
+            diagnostics.Event($"Character AmmoGraph {transition} native_item_views={alive} active={active} invalid_wrappers={itemViews.Length - alive}");
         }
 
         internal void Activate()
         {
-            if (lease != null && !IsSelected)
+            if (lease?.Tab != null && lease.Tab.gameObject.activeInHierarchy && !IsSelected)
                 lease.Tab.HandlePointerClick(false);
         }
 
@@ -239,7 +237,7 @@ namespace AmmoGraph.Client
         {
             var map = screen._tabDictionary;
             var native = (Tab[])GroupTabs.GetValue(group);
-            if (map == null || native == null || map.ContainsKey(key) || !map.Values.SequenceEqual(native))
+            if (map == null || native == null || map.ContainsKey(key) || map.Count != native.Length || !new HashSet<Tab>(map.Values).SetEquals(native))
                 throw new NotSupportedException("The tab key is occupied or the native tab array and dictionary are out of sync");
             var template = native.FirstOrDefault(tab => tab != null && tab.GetType() == typeof(Tab) &&
                 tab.GetComponent<TabElement>() != null && tab.transform.parent.GetComponent<TabSizeController>() != null);
@@ -259,10 +257,10 @@ namespace AmmoGraph.Client
                 tabClone.Deselect();
                 ElementOrder.SetValue(element, elements.Count == 0 ? 0 : elements.Max(item => (int)ElementOrder.GetValue(item)) + 1);
                 elements.Add(element);
-                SizeLayout.Invoke(layout, null);
                 tabClone.OnSelectionChanged += handler;
                 SetMapping(screen, key, tabClone);
                 GroupTabs.SetValue(group, native.Concat(new[] { tabClone }).ToArray());
+                SizeLayout.Invoke(layout, null);
                 return owned;
             }
             catch
@@ -327,7 +325,6 @@ namespace AmmoGraph.Client
                         if (view != null) view.Dispose();
                         else if (ownedPanel != null) UnityEngine.Object.Destroy(ownedPanel.gameObject);
                     });
-                    Cleanup("overflow", () => overflow?.Dispose());
 #if AMMOGRAPH_DIAGNOSTICS
                     Cleanup("fixture", () => CharacterUiDiagnostic.Detach(this));
 #endif
@@ -341,12 +338,8 @@ namespace AmmoGraph.Client
                     group = null;
                     controller = null;
                     view = null;
-                    overflow = null;
                     artwork = null;
                     ownedPanel = null;
-                    previousTabs = null;
-                    previousLastVisible = null;
-                    previousIndex = -1;
                     detaching = false;
                     RuntimeDiagnostics.Current?.Event("Character detach end", RuntimeDiagnostics.Elapsed(detachStart), disposed);
                 }
@@ -400,7 +393,7 @@ namespace AmmoGraph.Client
                 lease.Tab.GetComponentsInChildren(true, buffer);
                 count += buffer.Count;
             }
-            return count + (overflow?.CountOwnedObjects(buffer) ?? 0);
+            return count;
         }
 
         internal sealed class TabLease : IDisposable
@@ -460,122 +453,4 @@ namespace AmmoGraph.Client
     }
 
     internal enum TabGraphMode { Graph, Simulator }
-
-    internal sealed class TabOverflow : IDisposable
-    {
-        const float BarButtons = 74;
-        // The live Back button occupies a sibling at the right edge of InventoryScreen.
-        readonly RectTransform tabs, bar, controls, back;
-        readonly RectMask2D mask;
-        readonly Vector2 origin;
-        readonly TabBarWheel wheel;
-        readonly Image wheelSurface;
-        float offset, limit, width;
-        Tab selected;
-        internal bool HasOverflow => limit > 0.5f;
-
-        internal TabOverflow(Tab tab, GraphUi ui)
-        {
-            tabs = (RectTransform)tab.transform.parent;
-            bar = (RectTransform)tabs.parent;
-            back = bar.parent.GetComponentsInChildren<DefaultUIButton>(true)
-                .Select(button => button.transform as RectTransform).FirstOrDefault(rect => rect?.parent == bar.parent);
-            origin = tabs.anchoredPosition;
-            mask = bar.GetComponent<RectMask2D>();
-            if (mask != null)
-                throw new NotSupportedException("Another extension already controls Character bar clipping");
-            controls = GraphUi.Rect("AmmoGraph tab overflow", bar.parent);
-            mask = bar.gameObject.AddComponent<RectMask2D>();
-            mask.enabled = false;
-            wheel = bar.gameObject.AddComponent<TabBarWheel>();
-            wheel.Shift = amount => Shift(-amount * 135);
-            var surface = GraphUi.Rect("AmmoGraph tab wheel surface", bar);
-            GraphUi.Anchor(surface, 0, 0, 1, 1);
-            surface.SetAsFirstSibling();
-            wheelSurface = GraphUi.Paint(surface, Color.clear, true);
-            wheelSurface.gameObject.SetActive(false);
-            GraphUi.Top((RectTransform)ui.Button(controls, "‹", () => Shift(-250), 24).transform, 0, 0, 33, 30);
-            GraphUi.Top((RectTransform)ui.Button(controls, "›", () => Shift(250), 24).transform, 37, 0, 33, 30);
-            controls.gameObject.SetActive(false);
-        }
-
-        internal void Tick()
-        {
-            if (bar == null || tabs == null) return;
-            float reserved = back != null ? Mathf.Max(0, -back.anchoredPosition.x + back.rect.width) : 0;
-            float span = Mathf.Max(0, bar.rect.width - Mathf.Abs(origin.x) - reserved - 12);
-            float extent = 0;
-            foreach (Transform child in tabs)
-                if (child.gameObject.activeSelf && child is RectTransform rect)
-                    extent = Mathf.Max(extent, rect.anchoredPosition.x + rect.rect.xMax);
-            float available = extent > span ? Mathf.Max(1, span - BarButtons) : span;
-            float next = Mathf.Max(0, extent - available);
-            if (Mathf.Abs(width - available) < 0.1f && Mathf.Abs(limit - next) < 0.1f)
-                return;
-            width = available;
-            limit = next;
-            mask.enabled = HasOverflow;
-            mask.padding = new Vector4(0, 0, reserved + BarButtons + 10, 0);
-            GraphUi.Anchor(controls, 1, 1, 1, 1, -reserved - BarButtons, -37, -reserved, -7);
-            controls.gameObject.SetActive(HasOverflow);
-            wheelSurface.gameObject.SetActive(HasOverflow);
-            BringIntoView();
-        }
-
-        internal void RevealActive(Tab[] candidates, int index)
-        {
-            selected = index >= 0 && index < candidates.Length ? candidates[index] : null;
-            BringIntoView();
-        }
-
-        void BringIntoView()
-        {
-            if (selected == null || !HasOverflow || !(selected.transform is RectTransform rect) || rect.parent != tabs)
-            {
-                SetOffset(offset);
-                return;
-            }
-            float left = rect.anchoredPosition.x + rect.rect.xMin;
-            float right = rect.anchoredPosition.x + rect.rect.xMax;
-            SetOffset(Mathf.Min(Mathf.Max(offset, right - width), left));
-        }
-
-        void Shift(float amount) => SetOffset(offset + amount);
-        void SetOffset(float value)
-        {
-            offset = Mathf.Clamp(value, 0, limit);
-            if (tabs != null) tabs.anchoredPosition = origin - new Vector2(offset, 0);
-        }
-
-        internal int CountOwnedObjects(List<Transform> buffer)
-        {
-            int count = 0;
-            if (controls != null)
-            {
-                controls.GetComponentsInChildren(true, buffer);
-                count += buffer.Count;
-            }
-            return count + (wheelSurface != null ? 1 : 0);
-        }
-
-        public void Dispose()
-        {
-            if (tabs != null) tabs.anchoredPosition = origin;
-            if (mask != null) mask.enabled = false;
-            if (wheel != null) wheel.Shift = null;
-            if (wheelSurface != null) UnityEngine.Object.Destroy(wheelSurface.gameObject);
-            UnityEngine.Object.Destroy(controls.gameObject);
-            UnityEngine.Object.Destroy(mask);
-            UnityEngine.Object.Destroy(wheel);
-        }
-    }
-
-    internal sealed class TabBarWheel : MonoBehaviour, IScrollHandler
-    {
-        internal Action<float> Shift { get; set; }
-        public void OnScroll(PointerEventData eventData)
-        {
-            Shift?.Invoke(Mathf.Abs(eventData.scrollDelta.x) > 0.001f ? eventData.scrollDelta.x : eventData.scrollDelta.y);
-        }
-    }
 }

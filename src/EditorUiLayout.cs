@@ -60,6 +60,7 @@ namespace AmmoGraph.Client
         Image image;
         GraphItemArt art;
         EditorSymbol placeholder;
+        bool culled;
         internal string Template { get; private set; }
         internal bool Equipment { get; private set; }
         internal EquipmentSpec Configuration { get; private set; }
@@ -69,7 +70,7 @@ namespace AmmoGraph.Client
         internal void Bind(GraphItemArt source, Image target, string template, bool equipment = false,
             EquipmentSpec configuration = null, Func<string, Item> create = null)
         {
-            art?.Disconnect(this);
+            art?.Forget(this);
             art = source;
             image = target;
             Template = template;
@@ -96,7 +97,13 @@ namespace AmmoGraph.Client
 
         void VisibilityChanged(bool culled)
         {
-            if (Template == null || !isActiveAndEnabled) return;
+            this.culled = culled;
+            if (Template != null && isActiveAndEnabled) art.ScheduleVisibility(this);
+        }
+
+        // RectMask2D invokes its callback while enumerating registered graphics.
+        internal void ApplyVisibility()
+        {
             if (culled)
             {
                 art.Disconnect(this);
@@ -108,7 +115,7 @@ namespace AmmoGraph.Client
         void OnEnable() { if (placeholder != null) VisibilityChanged(placeholder.canvasRenderer.cull); }
         void OnDisable()
         {
-            art?.Disconnect(this);
+            art?.Forget(this);
             Show(null);
         }
     }

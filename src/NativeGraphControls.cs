@@ -134,7 +134,7 @@ namespace AmmoGraph.Client
             scrollbar.targetGraphic = Paint(thumb, Muted, true);
             scrollbar.direction = Scrollbar.Direction.BottomToTop;
             view.verticalScrollbar = scrollbar;
-            view.verticalScrollbarSpacing = conditionalGutter ? 3 : 0;
+            view.verticalScrollbarSpacing = conditionalGutter ? 7 : 0;
             view.verticalScrollbarVisibility = conditionalGutter ? ScrollRect.ScrollbarVisibility.AutoHideAndExpandViewport :
                 ScrollRect.ScrollbarVisibility.AutoHide;
         }

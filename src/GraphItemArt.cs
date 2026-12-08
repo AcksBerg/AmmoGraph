@@ -21,6 +21,7 @@ namespace AmmoGraph.Client
         readonly Dictionary<(string, bool), int?> pristine = new Dictionary<(string, bool), int?>();
         ConditionalWeakTable<EquipmentSpec, Hash> configured = new ConditionalWeakTable<EquipmentSpec, Hash>();
         readonly Dictionary<int, Entry> entries = new Dictionary<int, Entry>();
+        readonly HashSet<EditorThumbnail> visibility = new HashSet<EditorThumbnail>();
         readonly HashSet<EditorThumbnail> waiting = new HashSet<EditorThumbnail>();
         readonly Dictionary<EditorThumbnail, Entry> connected = new Dictionary<EditorThumbnail, Entry>();
         static int diskReads;
@@ -49,6 +50,14 @@ namespace AmmoGraph.Client
             internal Entry(int id) { Id = id; }
         }
 
+        internal void ScheduleVisibility(EditorThumbnail view) => visibility.Add(view);
+
+        internal void Forget(EditorThumbnail view)
+        {
+            visibility.Remove(view);
+            Disconnect(view);
+        }
+
         internal void Connect(EditorThumbnail view)
         {
             if (!connected.ContainsKey(view) && !view.HasSprite) waiting.Add(view);
@@ -69,6 +78,9 @@ namespace AmmoGraph.Client
 
         internal void Tick()
         {
+            foreach (var view in visibility)
+                if (view != null && view.isActiveAndEnabled) view.ApplyVisibility();
+            visibility.Clear();
             if (waiting.Count == 0 && Pending == 0) return;
             using (RuntimeDiagnostics.Measure(DiagnosticWork.IconLookup))
             {
@@ -281,6 +293,7 @@ namespace AmmoGraph.Client
             foreach (var entry in entries.Values) Release(entry);
             connected.Clear();
             entries.Clear();
+            visibility.Clear();
             waiting.Clear();
             pristine.Clear();
             configured = new ConditionalWeakTable<EquipmentSpec, Hash>();

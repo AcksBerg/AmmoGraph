@@ -209,14 +209,12 @@ namespace AmmoGraph.Client
                         view.Navigate(ProbeAmmo);
                         if (fixtures.Count > 0)
                         {
-                            Check(tabs.HasOverflow, "registered tabs overflow within the loaded Character bar");
                             fixtures.Last().Tab.HandlePointerClick(false);
                         }
                         else tabs.Screen._tabDictionary[EInventoryTab.Gear].HandlePointerClick(false);
                         break;
                     case 10:
                         Check(!view.Active && (order == 0 || fixtureSelected), "native tab and fixture selection hide the addon panel");
-                        if (fixtures.Count > 0) Capture("tab-overflow");
                         tabs.Screen._tabDictionary[EInventoryTab.Health].HandlePointerClick(false);
                         break;
                     case 11:

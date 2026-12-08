@@ -34,7 +34,10 @@ public sealed class PackagedCharacterProbe : BaseUnityPlugin
     string previous;
     int stage;
     bool resolutionSet;
-    bool editor, restart, passiveWindows, stability, protection44, diskFixture, invalidDiskFixture, steadySamples;
+    bool editor, restart, passiveWindows, stability, protection44, diskFixture, invalidDiskFixture, steadySamples, followup;
+    string improvedMode;
+    MonoBehaviour improvedBar;
+    object improvedRegistry, improvedEntry;
     bool gearChecked;
     int reconstructions;
     Task editorSave;
@@ -44,7 +47,10 @@ public sealed class PackagedCharacterProbe : BaseUnityPlugin
     {
         var args = Environment.GetCommandLineArgs();
         restart = args.Contains("-ammograph-phase4-package-restart");
-        protection44 = args.Contains("-ammograph-phase44-package");
+        followup = args.Contains("-ammograph-phase45-package");
+        const string improvedOption = "-ammograph-improved-tab=";
+        improvedMode = args.FirstOrDefault(arg => arg.StartsWith(improvedOption, StringComparison.Ordinal))?.Substring(improvedOption.Length);
+        protection44 = followup || args.Contains("-ammograph-phase44-package");
         diskFixture = args.Contains("-ammograph-phase44-disk-fixture");
         invalidDiskFixture = args.Contains("-ammograph-phase44-invalid-disk-fixture");
         steadySamples = args.Contains("-ammograph-phase44-steady");
@@ -256,7 +262,7 @@ public sealed class PackagedCharacterProbe : BaseUnityPlugin
                     break;
                 case 23:
                     if ((string)Read(game, "CharacterTab") != "Gear") return;
-                    RequireGear();
+                    if (RequireGear()) Logger.LogInfo("Native Gear hover context belongs to an active live-inventory ItemView");
                     ToggleInventory();
                     stage = 24;
                     break;
@@ -292,7 +298,22 @@ public sealed class PackagedCharacterProbe : BaseUnityPlugin
                     stage = 41;
                     break;
                 case 41:
-                    DoubleClick(GameObject.Find("Item Headwear").transform);
+                    var headwear = GameObject.Find("Item Headwear");
+                    if (followup)
+                    {
+                        var pointer = new PointerEventData(EventSystem.current);
+                        ExecuteEvents.Execute(headwear, pointer, ExecuteEvents.pointerEnterHandler);
+                        var tip = GameObject.Find("Protection tooltip");
+                        if (tip == null || tip.GetComponentsInChildren<Image>().All(image => image.name != "Native armor class badge"))
+                            throw new InvalidOperationException("The configured helmet did not show a grouped protection tooltip");
+                        ExecuteEvents.Execute(headwear, pointer, ExecuteEvents.pointerExitHandler);
+                        if (GameObject.Find("Protection tooltip") != null)
+                            throw new InvalidOperationException("The protection tooltip survived pointer exit");
+                        ExecuteEvents.Execute(headwear, pointer, ExecuteEvents.pointerEnterHandler);
+                    }
+                    DoubleClick(headwear.transform);
+                    if (followup && GameObject.Find("Protection tooltip") != null)
+                        throw new InvalidOperationException("The protection tooltip survived opening Inspect");
                     stage = 42;
                     break;
                 case 42:
@@ -307,7 +328,33 @@ public sealed class PackagedCharacterProbe : BaseUnityPlugin
                         throw new InvalidOperationException("TC-2002 slot localization differs from the native keys");
                     if (!helmet.GetComponentsInChildren<Transform>().Any(item => item.name == "Integrated slot"))
                         throw new InvalidOperationException("TC-2002 has no displayed lock");
+                    if (followup)
+                    {
+                        foreach (var slotName in new[] { german ? "SCHEITEL" : "TOP", german ? "NACKEN" : "NAPE" })
+                        {
+                            var header = helmet.GetComponentsInChildren<TMP_Text>().Single(label => label.text == slotName);
+                            if (!header.transform.parent.parent.GetComponentsInChildren<Image>().Any(image =>
+                                image.name == "Native armor class badge" && image.sprite != null))
+                                throw new InvalidOperationException("An integrated helmet slot had no class badge: " + slotName);
+                        }
+                    }
                     ScreenCapture.CaptureScreenshot("phase44-helmet.png");
+                    stage = followup ? 54 : 43;
+                    break;
+                case 54:
+                    var inspectHelmet = GameObject.Find("Native Inspect");
+                    var classDisclosure = "Expand " + EItemAttributeId.ArmorClass.GetName().Localized(null);
+                    Click(inspectHelmet, classDisclosure);
+                    var groups = inspectHelmet.GetComponentsInChildren<TMP_Text>().Select(label => label.text).ToArray();
+                    string top = NativeSlotText(inspectHelmet, "TOP", "SCHEITEL");
+                    string nape = NativeSlotText(inspectHelmet, "NAPE", "NACKEN");
+                    if (!groups.Any(value => value.StartsWith(top + "  · ", StringComparison.OrdinalIgnoreCase)) ||
+                        !groups.Any(value => value.StartsWith(nape + "  · ", StringComparison.OrdinalIgnoreCase)))
+                        throw new InvalidOperationException("Expanded helmet condition lost an integrated component");
+                    stage = 55;
+                    break;
+                case 55:
+                    ScreenCapture.CaptureScreenshot("phase45-helmet-expanded.png");
                     stage = 43;
                     break;
                 case 43:
@@ -322,7 +369,15 @@ public sealed class PackagedCharacterProbe : BaseUnityPlugin
                     RequirePassive(carrier);
                     var expand = carrier.GetComponentsInChildren<Button>().Where(button => button.name.StartsWith("Expand ", StringComparison.Ordinal)).ToArray();
                     if (expand.Length < 2) throw new InvalidOperationException("Armor Areas and Armor Class must preserve their disclosure actions");
+                    string secondDisclosure = expand[1].name;
                     expand[0].onClick.Invoke();
+                    if (followup)
+                    {
+                        carrier.GetComponentsInChildren<Button>().Single(button => button.name == secondDisclosure).onClick.Invoke();
+                        if (carrier.GetComponentsInChildren<RectTransform>().Count(rect => rect.name == "Inspect content") != 1)
+                            throw new InvalidOperationException("Rapid disclosure changes left more than one Inspect layout visible");
+                        Logger.LogInfo("Phase 4.5 integrated armor badges, root tooltip lifetime and simultaneous armor disclosures passed");
+                    }
                     stage = 45;
                     break;
                 case 45:
@@ -358,8 +413,11 @@ public sealed class PackagedCharacterProbe : BaseUnityPlugin
                     if (invalidDiskFixture && acquired)
                         throw new InvalidOperationException("The malformed stock cache fixture unexpectedly produced a thumbnail");
                     var texts = candidate.GetComponentsInChildren<TMP_Text>().Select(label => label.text).ToArray();
-                    if (!texts.Any(label => label.Contains("(class 6)") || label.Contains("(Klasse 6)")) ||
-                        !texts.Any(label => label == "(Dur. 65)" || label == "(Haltb. 65)"))
+                    bool displayClass = followup
+                        ? candidate.GetComponentsInChildren<Image>().Any(image => image.name == "Native armor class badge" && image.sprite != null)
+                            && texts.All(label => !label.Contains("(class ") && !label.Contains("(Klasse "))
+                        : texts.Any(label => label.Contains("(class 6)") || label.Contains("(Klasse 6)"));
+                    if (!displayClass || !texts.Any(label => label == "(Dur. 65)" || label == "(Haltb. 65)"))
                         throw new InvalidOperationException("The Cult Termite list row did not display loaded class and pristine condition");
                     if (!diskFixture) ScreenCapture.CaptureScreenshot("phase44-plate-picker.png");
                     stage = 51;
@@ -374,12 +432,33 @@ public sealed class PackagedCharacterProbe : BaseUnityPlugin
                     if (badge == null || badge.sprite == null || !platePicker.GetComponentsInChildren<TMP_Text>().Any(label => label.text == "65"))
                         throw new InvalidOperationException("The tile did not display the borrowed class badge and pristine condition");
                     if (!diskFixture) ScreenCapture.CaptureScreenshot("phase44-plate-tiles.png");
+                    if (followup)
+                    {
+                        var input = platePicker.GetComponentInChildren<TMP_InputField>();
+                        input.SetTextWithoutNotify("");
+                        input.onValueChanged.Invoke("");
+                        stage = 53;
+                        break;
+                    }
                     Logger.LogInfo("Phase 4.4 list and tile plate picker controls exercised" + (diskFixture ? " with the synthetic disk-cache thumbnail" : ""));
+                    stage = 49;
+                    break;
+                case 53:
+                    var scrollingPicker = GameObject.Find("Simulator selector");
+                    var pickerScroll = scrollingPicker.GetComponentInChildren<ScrollRect>();
+                    for (int i = 0; i < 10; i++)
+                    {
+                        pickerScroll.verticalNormalizedPosition = i % 2;
+                        Canvas.ForceUpdateCanvases();
+                        Click(scrollingPicker, "Protection picker layout");
+                    }
+                    scrollingPicker.GetComponentInChildren<TMP_InputField>().text = "656fa99800d62bcd2e024088";
+                    Logger.LogInfo("Phase 4.5 exercised rapid picker layout changes and native canvas clipping");
                     stage = 49;
                     break;
                 case 49:
                     platePicker = GameObject.Find("Simulator selector");
-                    if (diskFixture || invalidDiskFixture) CloseWithPendingIcon(platePicker);
+                    if (diskFixture || invalidDiskFixture) CloseWithPendingIcon(platePicker, followup ? app : null);
                     else Click(platePicker, "Close");
                     Click(GameObject.Find("Native Inspect"), "Close");
                     ToggleInventory();
@@ -387,6 +466,9 @@ public sealed class PackagedCharacterProbe : BaseUnityPlugin
                     break;
                 case 50:
                     if (context != "MainMenu") return;
+                    if (followup && diskFixture && Field(app, "request") != null) return;
+                    if (followup && diskFixture && reference != "Ready")
+                        throw new InvalidOperationException("The reference refresh did not retain a ready dataset after picker closure");
                     if (Resources.FindObjectsOfTypeAll<Transform>().Any(item => item.name == CharacterView))
                         throw new InvalidOperationException("Owned Character view survived the final menu transition");
                     LogResources("main menu after 0.4.4 reference gear");
@@ -397,8 +479,67 @@ public sealed class PackagedCharacterProbe : BaseUnityPlugin
                 case 30:
                     if (context != "Character" || (string)Read(game, "CharacterTab") != "Gear") return;
                     RequireGear();
+                    if (followup)
+                    {
+                        if (GameObject.Find("AmmoGraph tab overflow") != null)
+                            throw new InvalidOperationException("The legacy AmmoGraph overflow UI was present");
+                        ScreenCapture.CaptureScreenshot("phase45-native-gear.png");
+                    }
+                    if (improvedMode != null && !CheckImprovedTab()) return;
+                    if (improvedMode == "disabled") VerifyNativeGearHover();
                     LogResources("initial native Gear");
                     gearChecked = true;
+                    if (improvedMode == "custom")
+                    {
+                        Call(improvedRegistry, "MoveTo", improvedEntry, 0);
+                        Call(improvedBar, "MarkDirty");
+                        stage = 60;
+                        break;
+                    }
+                    ToggleInventory();
+                    stage = 0;
+                    break;
+                case 60:
+                    if (!ReferenceEquals(((IEnumerable)Read(improvedRegistry, "Tabs")).Cast<object>().First(), improvedEntry))
+                        throw new InvalidOperationException("The tab was not reordered by Improved Tab UI");
+                    ((BepInEx.Configuration.ConfigEntry<bool>)Field(improvedEntry, "Visible")).Value = false;
+                    stage = 61;
+                    break;
+                case 61:
+                    var hiddenTab = (Tab)Field(improvedEntry, "Tab");
+                    if (hiddenTab.gameObject.activeSelf || GameObject.Find(CharacterView) != null)
+                        throw new InvalidOperationException("The independently hidden tab became visible");
+                    ((BepInEx.Configuration.ConfigEntry<bool>)Field(improvedEntry, "Visible")).Value = true;
+                    stage = 62;
+                    break;
+                case 62:
+                    var restoredTab = (Tab)Field(improvedEntry, "Tab");
+                    if (!restoredTab.gameObject.activeSelf)
+                        throw new InvalidOperationException("Improved Tab UI did not restore the tab");
+                    Call(improvedBar, "Select", restoredTab);
+                    stage = 63;
+                    break;
+                case 63:
+                    if ((string)Read(game, "CharacterTab") != "AmmoGraph" || GameObject.Find(CharacterView) == null)
+                        throw new InvalidOperationException("Improved Tab UI selection did not reach the AmmoGraph controller");
+                    Call(improvedBar, "ToggleWindow");
+                    stage = 64;
+                    break;
+                case 64:
+                    if (!(bool)Read(Field(improvedBar, "_window"), "IsOpen"))
+                        throw new InvalidOperationException("The Improved Tab UI Navigator did not open");
+                    ScreenCapture.CaptureScreenshot("phase45-improved-navigator.png");
+                    stage = 66;
+                    break;
+                case 66:
+                    Call(improvedBar, "ToggleWindow");
+                    Call(improvedBar, "Cycle", 1);
+                    stage = 65;
+                    break;
+                case 65:
+                    if ((string)Read(game, "CharacterTab") == "AmmoGraph" || GameObject.Find(CharacterView) != null)
+                        throw new InvalidOperationException("Improved Tab UI next-tab action did not hide AmmoGraph");
+                    Logger.LogInfo("Phase 4.5 Improved Tab UI reordering, hide/restore, select, navigator and next-tab action passed");
                     ToggleInventory();
                     stage = 0;
                     break;
@@ -440,13 +581,36 @@ public sealed class PackagedCharacterProbe : BaseUnityPlugin
     static void ToggleInventory() => Resources.FindObjectsOfTypeAll<MenuTaskBar>().First(menu => menu.isActiveAndEnabled)
         .TranslateCommand(EFT.InputSystem.ECommand.ToggleInventory);
 
-    static void RequireGear()
+    static bool RequireGear()
     {
         if (GameObject.Find(CharacterView) != null || GameObject.Find("Simulator selector") != null || VisibleInspect().Length != 0)
             throw new InvalidOperationException("Addon UI is visible in native Gear");
         var context = ItemUiContext.Instance;
-        if (context == null || context.CurrentItemContext != null)
-            throw new InvalidOperationException("The Gear transition had an unexpected native item context");
+        if (context == null) throw new InvalidOperationException("Native Gear has no item UI context");
+        var current = context.CurrentItemContext;
+        if (current != null && !Resources.FindObjectsOfTypeAll<EFT.UI.DragAndDrop.ItemView>().Any(view =>
+            view != null && view.isActiveAndEnabled && ReferenceEquals(view.ItemContext, current) && view.Item?.Owner != null))
+            throw new InvalidOperationException("The Gear transition retained a context without an active live-inventory ItemView");
+        return current != null;
+    }
+
+    void VerifyNativeGearHover()
+    {
+        var context = ItemUiContext.Instance;
+        if (context.CurrentItemContext == null)
+        {
+            var view = Resources.FindObjectsOfTypeAll<EFT.UI.DragAndDrop.ItemView>().First(candidate =>
+                candidate != null && candidate.isActiveAndEnabled && candidate.ItemContext != null && candidate.Item?.Owner != null);
+            var pointer = new PointerEventData(EventSystem.current);
+            view.OnPointerEnter(pointer);
+            try
+            {
+                if (!RequireGear()) throw new InvalidOperationException("Native Gear hover did not register its item context");
+            }
+            finally { view.OnPointerExit(pointer); }
+        }
+        else RequireGear();
+        Logger.LogInfo("Native Gear hover context belongs to an active live-inventory ItemView");
     }
 
     void LogResources(string state)
@@ -461,6 +625,9 @@ public sealed class PackagedCharacterProbe : BaseUnityPlugin
 
     static void Click(GameObject root, string caption) => root.GetComponentsInChildren<Button>(false)
         .First(button => button.name == caption).onClick.Invoke();
+
+    static string NativeSlotText(GameObject inspect, string english, string german) => inspect.GetComponentsInChildren<TMP_Text>()
+        .Select(label => label.text).Single(text => text == english || text == german);
 
     static void RequirePassive(GameObject modal)
     {
@@ -525,7 +692,45 @@ public sealed class PackagedCharacterProbe : BaseUnityPlugin
         }
     }
 
-    void CloseWithPendingIcon(GameObject picker)
+    bool CheckImprovedTab()
+    {
+        if (!EftScreenManager.Instance.TryGetScreen(EEftScreenType.Inventory, out var screen) || !(screen is InventoryScreen inventory) ||
+            !inventory._tabDictionary.TryGetValue((EInventoryTab)0x41474D4F, out var tab)) return false;
+        if (tab.name != "AmmoGraph:AmmoGraph" || !tab.GetComponentsInChildren<Image>(true)
+            .Any(image => image.sprite?.name == "AmmoGraph cartridge"))
+            throw new InvalidOperationException("The AmmoGraph stable name or owned cartridge artwork changed");
+        bool installed = Chainloader.PluginInfos.TryGetValue("com.hj.improvedtabui", out _);
+        if (installed == (improvedMode == "absent"))
+            throw new InvalidOperationException("Improved Tab UI fixture has the wrong installation state");
+        improvedBar = tab.transform.parent.GetComponents<MonoBehaviour>()
+            .FirstOrDefault(component => component != null && component.GetType().FullName == "ImprovedTabUI.UI.TabBar");
+        if (improvedMode == "absent" || improvedMode == "disabled")
+        {
+            if (improvedBar != null) throw new InvalidOperationException("Improved Tab UI was unexpectedly active");
+            Logger.LogInfo("Phase 4.5 native-only tab registration passed with Improved Tab UI " + improvedMode);
+            return true;
+        }
+        if (improvedBar == null) return false;
+        improvedRegistry = Read(improvedBar, "Registry");
+        improvedEntry = ((IEnumerable)Read(improvedRegistry, "Tabs")).Cast<object>()
+            .SingleOrDefault(entry => ReferenceEquals(Field(entry, "Tab"), tab));
+        if (improvedEntry == null) return false;
+        var id = (string)Field(improvedEntry, "Id");
+        var icon = (Sprite)Field(improvedEntry, "Icon");
+        if (!id.StartsWith("Mod: AmmoGraph", StringComparison.Ordinal) || icon == null || icon.name != "AmmoGraph cartridge" ||
+            (string)Field(improvedEntry, "DisplayName") != "AmmoGraph")
+            throw new InvalidOperationException("Improved Tab UI did not discover AmmoGraph identity, label and icon");
+        Logger.LogInfo("Phase 4.5 Improved Tab UI discovered " + id + " with owned cartridge artwork");
+        return true;
+    }
+
+    static object Field(object value, string name) =>
+        value?.GetType().GetField(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)?.GetValue(value);
+
+    static void Call(object value, string name, params object[] arguments) =>
+        value.GetType().GetMethod(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic).Invoke(value, arguments);
+
+    void CloseWithPendingIcon(GameObject picker, object application)
     {
         const BindingFlags instance = BindingFlags.Instance | BindingFlags.NonPublic;
         var thumbnail = picker.GetComponentsInChildren<MonoBehaviour>().Single(view => view.GetType().Name == "EditorThumbnail");
@@ -538,6 +743,8 @@ public sealed class PackagedCharacterProbe : BaseUnityPlugin
         type.GetMethod("Tick", instance).Invoke(art, null);
         if ((int)pending.GetValue(null) != before + 1)
             throw new InvalidOperationException("The selected fixture did not queue an icon request");
+        if (application != null && !(bool)application.GetType().GetMethod("RefreshReference").Invoke(application, null))
+            throw new InvalidOperationException("Reference refresh could not start with the queued icon acquisition");
         Click(picker, "Close");
         if ((int)pending.GetValue(null) != before)
             throw new InvalidOperationException("Closing the picker retained its pending thumbnail request");

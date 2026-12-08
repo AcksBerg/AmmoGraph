@@ -59,10 +59,19 @@ namespace AmmoGraph.Client
                 foreach (var removal in removals) result = EditorDraft.Replace(result, removal.Path, null);
                 if (native.EquipmentIssue(result, false) != null) continue;
                 var outcome = result;
-                var names = removals.SelectMany(removal =>
-                    Descendants(removal.Item).Select(item => native.Describe(item.Template)?.Name ?? item.Template));
-                Confirm(T("Editor.ConflictTitle"), string.Format(textCulture(), T("Editor.ConflictProposal"),
-                    native.Describe(candidate)?.Name ?? candidate, string.Join("\n", names), problem.Text(text)), () =>
+                var names = removals.Select(removal => new
+                {
+                    Item = native.Describe(removal.Item.Template)?.LocalizedName ?? T("Editor.UnknownEquipment"),
+                    Slot = SlotAt(baseline.Equipment, removal.Path)?.Name ?? T("Editor.AttachmentSlot")
+                }).ToArray();
+                string itemName = native.Describe(candidate)?.LocalizedName ?? T("Editor.UnknownEquipment");
+                string message = names.Length == 1
+                    ? string.Format(textCulture(), T("Editor.ConflictProposal"), itemName, names[0].Item, names[0].Slot)
+                    : string.Format(textCulture(), T("Editor.ConflictMultiple"), itemName,
+                        string.Join("\n", names.Select(name => string.Format(textCulture(), T("Editor.ConflictEntry"), name.Item, name.Slot))));
+                var detail = problem.Detail ?? problem.Key;
+                RuntimeDiagnostics.Current?.Event("Protection conflict: " + detail.Substring(0, Math.Min(detail.Length, 280)));
+                Confirm(T("Editor.ConflictTitle"), message, () =>
                 {
                     if (!ReferenceEquals(Draft, baseline) || native.EquipmentIssue(outcome, false) != null)
                     {

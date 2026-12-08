@@ -131,6 +131,17 @@ internal static class AssemblyChecks
         Calls(artAssets.Methods.Single(method => method.Name == "Badge"), "Load");
         var thumbnail = addon.GetType("AmmoGraph.Client.EditorThumbnail");
         Require(!thumbnail.Methods.Any(method => method.Name == "Update"), "Virtual thumbnails have no frame polling");
+        Calls(thumbnail.Methods.Single(method => method.Name == "VisibilityChanged"), "ScheduleVisibility");
+        Require(!References(thumbnail.Methods.Single(method => method.Name == "VisibilityChanged")).Any(call =>
+            call.Name == "Show" || call.Name == "Disconnect" || call.Name == "Connect" || call.Name == "set_enabled"),
+            "Cull callbacks only record visibility while Unity enumerates graphics");
+        Calls(art.Methods.Single(method => method.Name == "Tick"), "ApplyVisibility");
+        Require(!Methods(addon.GetType("AmmoGraph.Client.ContinuousRows")).SelectMany(References).Any(call => call.Name == "PerformClipping"),
+            "Virtual rows use the normal Unity canvas clipping pass");
+        Require(addon.GetType("AmmoGraph.Client.TabOverflow") == null && addon.GetType("AmmoGraph.Client.TabBarWheel") == null,
+            "The Character tab uses the native layout without a second overflow manager");
+        Require(!Methods(addon.GetType("AmmoGraph.Client.NativeAmmoTable")).SelectMany(References).Any(call => call.Name == "Hover" || call.Name == "set_Changed"),
+            "Table rows no longer publish graph hover");
         Calls(editorData.Methods.Single(method => method.Name == "MagazineIssue"), "get_MaxCount", "CheckMagazineCompatibility");
         Calls(editorData.Methods.Single(method => method.Name == "CheckMagazineCompatibility"), "CheckCompatibility");
         Calls(preview.Methods.Single(method => method.Name == "Inspect"), "CreateScene", "GetPhysicsScene",

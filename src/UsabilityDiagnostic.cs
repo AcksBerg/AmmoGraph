@@ -486,6 +486,16 @@ namespace AmmoGraph.Client
                     case 1:
                         if (view == null || !view.Active || !view.HasCatalog || view.PlotCount == 0) return;
                         var plot = view.ProbeRoot.GetComponentInChildren<NativeScatterPlot>();
+                        var pointer = new PointerEventData(EventSystem.current) { position = view.ProbePoint(Ammo) };
+                        plot.OnPointerMove(pointer);
+                        Check(view.ProbeTooltip.gameObject.activeSelf, "plot marker opens the graph tooltip");
+                        plot.OnPointerExit(pointer);
+                        Check(!view.ProbeTooltip.gameObject.activeSelf, "leaving the plot clears the graph tooltip");
+                        var tableRows = view.ProbeRoot.GetComponentsInChildren<ScrollRect>()
+                            .Single(scroll => scroll.name == "Ammunition rows");
+                        var tableRow = tableRows.content.GetComponentInChildren<Button>();
+                        Check(tableRow != null && ExecuteEvents.Execute(tableRow.gameObject, pointer, ExecuteEvents.pointerEnterHandler) &&
+                            !view.ProbeTooltip.gameObject.activeSelf, "table row hover does not open the graph tooltip");
                         Check(plot.ProbeLabelConsistency(), "exact overlap picker count, white badge and measured full and truncated names");
                         Capture("graph");
                         view.OpenSettings(GraphSettings.Columns);
@@ -501,6 +511,7 @@ namespace AmmoGraph.Client
                             var choice = options.content.GetComponentsInChildren<Button>(false).LastOrDefault(button => button.interactable);
                             Check(choice != null, "visible setting in " + category);
                             Click(choice);
+                            Canvas.ForceUpdateCanvases();
                             var viewport = options.viewport.rect;
                             Check(options.content.GetComponentsInChildren<Image>(false).All(image =>
                             {

@@ -1,6 +1,6 @@
 # AmmoGraph.Client runtime diagnostics
 
-The 0.4.4 production archive supports diagnostics through the existing BepInEx plugin configuration. Exit EFT before replacing the DLL. Keep any earlier DLL outside the plugins directory. The same workspace and plugin GUID are used. Diagnostic modes require no launcher arguments.
+The 0.4.5 production archive supports diagnostics through the existing BepInEx plugin configuration. Exit EFT before replacing the DLL. Keep any earlier DLL outside the plugins directory. The same workspace and plugin GUID are used. Diagnostic modes require no launcher arguments.
 
 Open AmmoGraph.Client in BepInEx Configuration Manager, or edit `BepInEx/config/com.acksberg.ammograph.client.cfg` with EFT closed. All diagnostic settings apply on the next full game restart. The production build defaults to Full with all four logging switches off. The opt-in diagnostic build defaults those switches to true. Existing saved values take precedence. The legacy `-ammograph-lifecycle` flag still enables lifecycle logging.
 
@@ -13,6 +13,10 @@ EnableResourceTracking = false
 EnableIconDiagnostics = false
 DiagnosticStartupMode = BootstrapOnly
 ```
+
+## Character transitions
+
+Lifecycle logging includes bounded Character samples at AmmoGraph selection and hide. The counts cover native `ItemView` wrappers found under the sampled Character hierarchy, their active state and invalid Unity wrappers. They can be aligned with timestamps from another plugin’s stack trace. Identifying a specific foreign stale reference still requires its method, object ownership and reproduction sequence.
 
 ## Historical D1 shutdown comparison
 

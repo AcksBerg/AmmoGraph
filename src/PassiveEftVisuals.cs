@@ -17,6 +17,7 @@ namespace AmmoGraph.Client
         {
             internal Image Frame, Caption, Row, Selector, ConditionTrack, ConditionFill;
             internal Sprite[] Pattern;
+            internal Sprite Weight;
         }
 
         internal static Artwork Load(WindowKind kind)
@@ -39,7 +40,11 @@ namespace AmmoGraph.Client
                 var specification = Get(window, "_itemSpecificationPanel");
                 var slot = (Component)Get(specification, "_modSlotViewPrefab");
                 var condition = Get(specification, "_charDurability");
-                return new Artwork { Frame = frame, Caption = caption, Row = FindFrame(slot.transform),
+                var labels = Get(specification, "_itemLabels");
+                var weight = Get(labels, "_weightText") as Component;
+                var weightSprite = weight == null ? null : weight.transform.parent.GetComponentsInChildren<Image>(true)
+                    .FirstOrDefault(image => image.sprite != null)?.sprite;
+                return new Artwork { Frame = frame, Caption = caption, Row = FindFrame(slot.transform), Weight = weightSprite,
                     ConditionTrack = condition == null ? null : Get(condition, "Border") as Image,
                     ConditionFill = condition == null ? null : Get(condition, "Current") as Image };
             }

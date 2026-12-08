@@ -101,6 +101,8 @@ namespace AmmoGraph.Client
                 native = null;
                 protectionArtwork = null;
                 protectionSkin = null;
+                candidates.Clear();
+                characteristicsCache = new System.Runtime.CompilerServices.ConditionalWeakTable<EquipmentSpec, ProtectionCharacteristics>();
                 art.Clear();
                 catalogFailed = rootScanFailed = targetFailed = targetsLoaded = false;
                 zones = Array.Empty<HitZoneDescriptor>();
@@ -452,6 +454,7 @@ namespace AmmoGraph.Client
 
         void ClearTip()
         {
+            ClearProtectionTip();
             if (tip != null) tip.gameObject.SetActive(false);
         }
 
@@ -509,6 +512,7 @@ namespace AmmoGraph.Client
 
         RectTransform PushPopup(string name, float left, float bottom, float right, float top)
         {
+            ClearProtectionTip();
             if (modal != null)
             {
                 parents.Push(modal);

@@ -382,8 +382,7 @@ namespace AmmoGraph.Client
 
         void RefreshHover()
         {
-            var focused = rendered.FindIndex(point => point.Datum.Ammo.VariantId == focus);
-            Vector2? anchor = focused >= 0 ? rendered[focused].Position : pointer;
+            Vector2? anchor = pointer;
             var options = !dragging && anchor.HasValue && bounds.Contains(anchor.Value)
                 ? PointsAt(anchor.Value).OrderByDescending(item => item.Datum.Ammo.VariantId == focus).ToArray()
                 : Array.Empty<PlotPoint>();

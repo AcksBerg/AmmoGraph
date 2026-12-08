@@ -25,7 +25,6 @@ namespace AmmoGraph.Client
         readonly List<Row> pool = new List<Row>();
         Entry[] entries = Array.Empty<Entry>();
         ScrollRect scroll;
-        RectMask2D mask;
         float height, lastOffset = -1, lastHeight = -1;
         bool updating;
         GameObject selectedField;
@@ -36,7 +35,6 @@ namespace AmmoGraph.Client
             GraphUi.AddVerticalScrollbar(scroll);
             var result = scroll.gameObject.AddComponent<ContinuousRows>();
             result.scroll = scroll;
-            result.mask = scroll.viewport.GetComponent<RectMask2D>();
             result.height = rowHeight;
             return result;
         }
@@ -124,7 +122,6 @@ namespace AmmoGraph.Client
                     }
                     row.Root.gameObject.SetActive(true);
                 }
-                mask.PerformClipping();
             }
             finally { updating = false; }
         }

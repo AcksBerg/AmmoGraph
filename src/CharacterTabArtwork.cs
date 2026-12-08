@@ -8,14 +8,6 @@ namespace AmmoGraph.Client
 {
     internal sealed class CharacterTabArtwork : IDisposable
     {
-        sealed class Edge
-        {
-            internal Sprite Original, Applied;
-            internal bool ForeignOverride;
-        }
-
-        readonly Dictionary<Image, Edge> assigned = new Dictionary<Image, Edge>();
-        readonly Dictionary<Sprite, Sprite> terminal = new Dictionary<Sprite, Sprite>();
         Texture2D texture;
         Sprite cartridge;
 
@@ -29,61 +21,6 @@ namespace AmmoGraph.Client
                 image.color = image.transform.parent.name == "Selected"
                     ? new Color32(40, 45, 46, 255) : new Color32(207, 206, 189, 255);
             }
-        }
-
-        internal void Sync(Tab[] tabs)
-        {
-            var last = tabs.LastOrDefault(tab => tab != null && tab.gameObject.activeSelf);
-            var target = last == null ? Array.Empty<Image>() : last.GetComponentsInChildren<Image>(true);
-            var managed = new HashSet<Image>(target.Where(image => assigned.ContainsKey(image) || IsEdge(image.sprite)));
-            foreach (var pair in assigned.ToArray())
-            {
-                if (pair.Key == null)
-                {
-                    assigned.Remove(pair.Key);
-                    continue;
-                }
-                var edge = pair.Value;
-                if (edge.Applied != null && pair.Key.sprite != edge.Applied)
-                {
-                    edge.Applied = null;
-                    edge.ForeignOverride = true;
-                }
-                if (!managed.Contains(pair.Key) && edge.Applied != null)
-                {
-                    pair.Key.sprite = edge.Original;
-                    edge.Applied = null;
-                }
-            }
-            foreach (var image in managed)
-            {
-                if (!assigned.TryGetValue(image, out var edge))
-                    assigned[image] = edge = new Edge { Original = image.sprite };
-                if (edge.ForeignOverride || edge.Applied != null || image.sprite != edge.Original) continue;
-                edge.Applied = Terminal(edge.Original);
-                if (edge.Applied != null) image.sprite = edge.Applied;
-            }
-        }
-
-        static bool IsEdge(Sprite sprite) => sprite != null && (sprite.name == "tab_mask" ||
-            sprite.name == "tab_idle_outline" || sprite.name == "tab_hover_outline" || sprite.name == "tab_selected_outline");
-
-        Sprite Terminal(Sprite source)
-        {
-            if (source == null) return null;
-            if (terminal.TryGetValue(source, out var sprite)) return sprite;
-            var border = source.border;
-            if (border.z <= 0 || source.packed && (source.packingRotation != SpritePackingRotation.None ||
-                source.packingMode != SpritePackingMode.Rectangle))
-                return terminal[source] = null;
-            var rect = source.textureRect;
-            if (rect.width - border.z <= border.x) return terminal[source] = null;
-            rect.width -= border.z;
-            border.z = 0;
-            sprite = Sprite.Create(source.texture, rect, new Vector2(.5f, .5f), source.pixelsPerUnit, 0, SpriteMeshType.FullRect, border);
-            sprite.name = source.name + " (AmmoGraph straight edge)";
-            terminal[source] = sprite;
-            return sprite;
         }
 
         Sprite Cartridge()
@@ -135,10 +72,6 @@ namespace AmmoGraph.Client
 
         public void Dispose()
         {
-            foreach (var pair in assigned)
-                if (pair.Key != null && pair.Value.Applied != null && pair.Key.sprite == pair.Value.Applied)
-                    pair.Key.sprite = pair.Value.Original;
-            foreach (var sprite in terminal.Values) if (sprite != null) UnityEngine.Object.Destroy(sprite);
             if (cartridge != null) UnityEngine.Object.Destroy(cartridge);
             if (texture != null) UnityEngine.Object.Destroy(texture);
         }

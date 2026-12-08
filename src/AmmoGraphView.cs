@@ -212,7 +212,7 @@ namespace AmmoGraph.Client
             GraphUi.Anchor(Rect(columnsButton), 1, 1, 1, 1, -153, -38, 0, -5);
             var tableRoot = GraphUi.Rect("Table content", tablePanel);
             GraphUi.Anchor(tableRoot, 0, 0, 1, 1, 0, 0, 0, -43);
-            table = new NativeAmmoTable(tableRoot, Ui, Select, ammo => Hover(ammo == null ? Array.Empty<ReferenceAmmo>() : new[] { ammo }), Sort);
+            table = new NativeAmmoTable(tableRoot, Ui, Select, Sort);
         }
 
         static RectTransform Rect(Component component) => (RectTransform)component.transform;

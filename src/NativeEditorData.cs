@@ -20,7 +20,7 @@ namespace AmmoGraph.Client
         internal readonly string Id, Name, ShortName, Caliber;
         internal readonly int ArmorClass, Durability, Projectiles;
         internal readonly string Material, LocalizedName, LocalizedShortName;
-        internal readonly bool Supported, IsArmorPlate;
+        internal readonly bool Supported;
 
         internal EditorItem(ItemTemplate template, bool supported)
         {
@@ -36,8 +36,6 @@ namespace AmmoGraph.Client
             Caliber = (template as AmmoTemplate)?.Caliber;
             Projectiles = (template as AmmoTemplate)?.ProjectileCount ?? 0;
             Supported = supported;
-            IsArmorPlate = JsonTypes.TypeTable.TryGetValue(NativeEditorData.ConstructorKey(template) ?? "", out var itemType) &&
-                typeof(ArmorPlate).IsAssignableFrom(itemType);
         }
     }
 

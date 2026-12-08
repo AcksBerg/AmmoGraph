@@ -15,7 +15,7 @@ namespace AmmoGraph.Client
         readonly RectTransform root, header, headerCells;
         readonly ScrollRect scroll;
         readonly List<TableRow> pool = new List<TableRow>();
-        readonly Action<ReferenceAmmo> select, hover;
+        readonly Action<ReferenceAmmo> select;
         readonly Action<string> sort;
         ReferenceAmmo[] items = Array.Empty<ReferenceAmmo>();
         string[] columns = Array.Empty<string>();
@@ -30,12 +30,11 @@ namespace AmmoGraph.Client
         internal int Count => items.Length;
         internal float VerticalPosition => scroll.verticalNormalizedPosition;
 
-        internal NativeAmmoTable(RectTransform root, GraphUi ui, Action<ReferenceAmmo> select, Action<ReferenceAmmo> hover, Action<string> sort)
+        internal NativeAmmoTable(RectTransform root, GraphUi ui, Action<ReferenceAmmo> select, Action<string> sort)
         {
             this.root = root;
             this.ui = ui;
             this.select = select;
-            this.hover = hover;
             this.sort = sort;
             GraphUi.Paint(root, GraphUi.Panel);
             header = GraphUi.Rect("Table headings", root);
@@ -150,7 +149,7 @@ namespace AmmoGraph.Client
             viewportHeight = height;
             int count = Mathf.Min(items.Length - start, Mathf.CeilToInt(height / RowHeight) + 2);
             while (pool.Count < count)
-                pool.Add(new TableRow(scroll.content, ui, select, hover));
+                pool.Add(new TableRow(scroll.content, ui, select));
             for (int i = 0; i < pool.Count; i++)
             {
                 var row = pool[i];
@@ -167,13 +166,11 @@ namespace AmmoGraph.Client
             ReferenceAmmo item;
             internal readonly RectTransform Root;
 
-            internal TableRow(Transform parent, GraphUi ui, Action<ReferenceAmmo> select, Action<ReferenceAmmo> hover)
+            internal TableRow(Transform parent, GraphUi ui, Action<ReferenceAmmo> select)
             {
                 var button = ui.Button(parent, "", () => select(item));
                 Root = (RectTransform)button.transform;
                 fill = button.GetComponent<Image>();
-                var events = button.gameObject.AddComponent<GraphHover>();
-                events.Changed = over => hover(over ? item : null);
             }
 
             internal void Bind(GraphUi ui, ReferenceAmmo ammo, int index, string[] columns, float[] widths, float width,
