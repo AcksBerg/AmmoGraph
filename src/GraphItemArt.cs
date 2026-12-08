@@ -43,10 +43,12 @@ namespace AmmoGraph.Client
             internal readonly HashSet<EditorThumbnail> Consumers = new HashSet<EditorThumbnail>();
             internal Sprite Sprite;
             internal Texture2D Texture;
+            internal NativeItemArt Art;
             internal string Path;
+            internal Func<Item> Create;
             internal CancellationTokenSource Cancellation;
             internal Task<byte[]> Read;
-            internal bool Pending => Path != null;
+            internal bool Pending;
             internal Entry(int id) { Id = id; }
         }
 
@@ -100,9 +102,15 @@ namespace AmmoGraph.Client
                 foreach (var entry in entries.Values)
                 {
                     if (outstanding >= MaximumReads || Volatile.Read(ref diskReads) >= MaximumReads) break;
-                    if (!entry.Pending || entry.Read != null) continue;
+                    if (entry.Path == null || entry.Read != null) continue;
                     Start(entry);
                     outstanding++;
+                }
+                if (!NativeItemArt.Busy)
+                {
+                    var next = entries.Values.Where(entry => entry.Pending && entry.Path == null && entry.Cancellation == null)
+                        .OrderByDescending(entry => entry.Age).FirstOrDefault();
+                    if (next != null) AcquireNative(next);
                 }
             }
         }
@@ -139,19 +147,28 @@ namespace AmmoGraph.Client
                     entries.Remove(oldest.Key);
                     Report(IconObservation.Eviction);
                 }
-                entries.Add(hash.Value, entry = new Entry(hash.Value));
+                entries.Add(hash.Value, entry = new Entry(hash.Value) { Create = DetachedFactory(view), Pending = true });
+                Pending++;
                 if (creator.TryGetIconPath(hash.Value, out var path) && !string.IsNullOrEmpty(path))
-                {
                     entry.Path = path;
-                    Pending++;
-                }
                 else Report(IconObservation.DiskMiss);
             }
             entry.Age = ++age;
             entry.Consumers.Add(view);
             connected.Add(view, entry);
-            if (entry.Sprite != null) Report(IconObservation.DiskMemoryHit);
+            if (entry.Sprite != null)
+                Report(entry.Art == null ? IconObservation.DiskMemoryHit : IconObservation.NativeMemoryHit);
             view.Show(entry.Sprite);
+        }
+
+        static Func<Item> DetachedFactory(EditorThumbnail view)
+        {
+            var spec = view.Configuration;
+            var create = view.Create;
+            string template = view.Template;
+            return spec == null
+                ? (Func<Item>)(() => NativeBallisticsAdapter.CreateDetached(Singleton<ItemFactory>.Instance, template))
+                : () => new VirtualEquipmentBuilder(create, false).CreatePresentation(spec);
         }
 
         int? Resolve(EditorThumbnail view)
@@ -238,7 +255,10 @@ namespace AmmoGraph.Client
 
         static void Publish(Entry entry, byte[] png)
         {
-            Complete(entry);
+            entry.Cancellation.Dispose();
+            entry.Cancellation = null;
+            entry.Path = null;
+            entry.Read = null;
             if (png != null)
             {
                 var texture = new Texture2D(2, 2, TextureFormat.RGBA32, false);
@@ -247,22 +267,65 @@ namespace AmmoGraph.Client
                     if (ImageConversion.LoadImage(texture, png, true))
                     {
                         entry.Sprite = IconCreatorBase<Item, ItemIcon>.CreateSprite(texture);
-                        entry.Texture = texture;
-                        OwnedSprites++;
-                        Report(IconObservation.DiskHit);
+                        if (entry.Sprite != null)
+                        {
+                            entry.Texture = texture;
+                            OwnedSprites++;
+                            Report(IconObservation.DiskHit);
+                        }
                     }
                 }
                 catch (Exception issue) when (!(issue is OutOfMemoryException)) { }
                 finally { if (entry.Texture == null) UnityEngine.Object.Destroy(texture); }
             }
             if (entry.Sprite == null) Report(IconObservation.DiskFailure);
+            else
+            {
+                Complete(entry);
+                Show(entry);
+            }
+        }
+
+        static async void AcquireNative(Entry entry)
+        {
+            using (var cancellation = new CancellationTokenSource())
+            {
+                entry.Cancellation = cancellation;
+                NativeItemArt art = null;
+                try
+                {
+                    art = await NativeItemArt.Acquire(entry.Id, entry.Create, cancellation.Token);
+                    if (!entry.Pending || cancellation.IsCancellationRequested) return;
+                    entry.Art = art;
+                    entry.Sprite = art?.Sprite;
+                    if (art?.Texture != null) OwnedSprites++;
+                    art = null;
+                    Show(entry);
+                }
+                catch (OperationCanceledException) { }
+                catch (Exception issue) when (!(issue is OutOfMemoryException))
+                {
+                    Report(IconObservation.NativeFailure);
+                    RuntimeDiagnostics.Current?.Event("Icon acquisition failure " + issue.GetType().Name);
+                }
+                finally
+                {
+                    art?.Dispose();
+                    if (ReferenceEquals(entry.Cancellation, cancellation)) entry.Cancellation = null;
+                    if (entry.Pending) Complete(entry);
+                }
+            }
+        }
+
+        static void Show(Entry entry)
+        {
             foreach (var view in entry.Consumers) if (view != null) view.Show(entry.Sprite);
         }
 
         static void Complete(Entry entry)
         {
-            entry.Cancellation?.Dispose();
-            entry.Cancellation = null;
+            entry.Pending = false;
+            entry.Create = null;
             entry.Read = null;
             entry.Path = null;
             Pending--;
@@ -271,19 +334,32 @@ namespace AmmoGraph.Client
         static void Finish(Entry entry)
         {
             if (!entry.Pending) return;
-            entry.Cancellation?.Cancel();
+            var cancellation = entry.Cancellation;
+            bool disk = entry.Path != null;
             Complete(entry);
+            entry.Cancellation = null;
+            try { cancellation?.Cancel(); }
+            catch (AggregateException issue)
+            {
+                RuntimeDiagnostics.Current?.Event("Icon cancellation failure " + issue.GetBaseException().GetType().Name);
+            }
+            // The async native acquisition owns its source until its continuation settles.
+            finally { if (disk) cancellation?.Dispose(); }
             Report(IconObservation.Cancelled);
         }
 
         static void Release(Entry entry)
         {
             Finish(entry);
-            if (entry.Texture == null) return;
+            if (entry.Texture == null && entry.Art == null) return;
             foreach (var view in entry.Consumers) if (view != null) view.Show(null);
-            UnityEngine.Object.Destroy(entry.Sprite);
-            UnityEngine.Object.Destroy(entry.Texture);
-            OwnedSprites--;
+            if (entry.Texture != null || entry.Art?.Texture != null) OwnedSprites--;
+            if (entry.Art != null) entry.Art.Dispose();
+            else
+            {
+                UnityEngine.Object.Destroy(entry.Sprite);
+                UnityEngine.Object.Destroy(entry.Texture);
+            }
         }
 
         static void Report(IconObservation outcome) => RuntimeDiagnostics.Current?.Icon(outcome);

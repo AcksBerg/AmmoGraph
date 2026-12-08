@@ -248,9 +248,12 @@ namespace AmmoGraph.Client
             return new EditorFlow(ui, protectionTip);
         }
 
-        void ShowCharacteristicTip(RectTransform owner, ProtectionInspection inspection, ProtectionCharacteristics.Line data)
+        void ShowCharacteristicTip(RectTransform owner, ProtectionInspection inspection, ProtectionCharacteristics.Line data,
+            PointerEventData pointer)
         {
-            if (!ProtectionActive || modal != null || inspections.LastOrDefault() != inspection) return;
+            if (!ProtectionActive || modal != null || !inspections.Contains(inspection) || inspection.Content == null ||
+                !owner.IsChildOf(inspection.Content) ||
+                !ProtectionDetailHover.OwnsPointer(owner, pointer)) return;
             var flow = BeginProtectionTip(owner);
             const float width = 300;
             if (data.ArmorClass)
@@ -683,7 +686,7 @@ namespace AmmoGraph.Client
                 var hoverChevron = EditorSymbol.Put(affordance, EditorSymbol.Kind.Chevron);
                 hoverChevron.raycastTarget = false;
                 var hover = cell.gameObject.AddComponent<ProtectionDetailHover>();
-                hover.Enter = () => ShowCharacteristicTip(cell, inspection, data);
+                hover.Enter = pointer => ShowCharacteristicTip(cell, inspection, data, pointer);
                 hover.Exit = () => ClearProtectionTip(cell);
                 return;
             }
@@ -829,8 +832,15 @@ namespace AmmoGraph.Client
 
     internal sealed class ProtectionDetailHover : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler
     {
-        internal Action Enter, Exit;
-        public void OnPointerEnter(PointerEventData pointer) => Enter?.Invoke();
+        internal Action<PointerEventData> Enter;
+        internal Action Exit;
+        internal static bool OwnsPointer(RectTransform owner, PointerEventData pointer)
+        {
+            var hit = pointer.pointerCurrentRaycast.gameObject;
+            return hit != null && hit.transform.IsChildOf(owner);
+        }
+
+        public void OnPointerEnter(PointerEventData pointer) => Enter?.Invoke(pointer);
         public void OnPointerExit(PointerEventData pointer) => Exit?.Invoke();
         void OnDisable() => Exit?.Invoke();
     }

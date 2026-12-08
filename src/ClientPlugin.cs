@@ -5,7 +5,7 @@ using System.Diagnostics;
 
 namespace AmmoGraph.Client
 {
-    [BepInPlugin("com.acksberg.ammograph.client", "AmmoGraph.Client", "0.4.6")]
+    [BepInPlugin("com.acksberg.ammograph.client", "AmmoGraph.Client", "0.4.7")]
     public sealed class ClientPlugin : BaseUnityPlugin
     {
         static DiagnosticSettings startupSettings;

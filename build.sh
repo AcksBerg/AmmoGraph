@@ -35,7 +35,7 @@ mcs -nostdlib -langversion:7.2 -target:library -optimize+ -warnaserror \
     -r:"$managed/mscorlib.dll" -r:"$managed/System.dll" -r:"$managed/System.Core.dll" -r:"$managed/System.Net.Http.dll" \
     -r:"$managed/netstandard.dll" -r:"$managed/DissonanceVoip.dll" -r:"$managed/ItemComponent.Types.dll" -r:"$managed/ItemTemplate.Types.dll" \
     -r:"$managed/Assembly-CSharp.dll" \
-    -r:"$managed/Comfort.dll" \
+    -r:"$managed/Comfort.dll" -r:"$managed/DOTween.dll" \
     -r:"$managed/Newtonsoft.Json.dll" \
     -r:"$managed/UnityEngine.dll" -r:"$managed/Sirenix.Serialization.dll" \
     -r:"$managed/UnityEngine.CoreModule.dll" -r:"$managed/UnityEngine.UI.dll" -r:"$managed/Unity.TextMeshPro.dll" -r:"$managed/UnityEngine.TextRenderingModule.dll" -r:"$managed/UnityEngine.UIModule.dll" \

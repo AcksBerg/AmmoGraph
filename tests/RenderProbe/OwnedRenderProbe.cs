@@ -272,7 +272,7 @@ public sealed class OwnedRenderProbe : BaseUnityPlugin
         }
     }
 
-    static Item Detached(object catalog, string slot, string template, string replace)
+    internal static Item Detached(object catalog, string slot, string template, string replace, string replacementSlot = null)
     {
         var type = catalog.GetType();
         var create = (Func<string, Item>)Delegate.CreateDelegate(typeof(Func<string, Item>), catalog, type.GetMethod("Create", Internal));
@@ -281,7 +281,7 @@ public sealed class OwnedRenderProbe : BaseUnityPlugin
         var specType = spec.GetType();
         if (replace != null)
         {
-            var partSlot = slot == "Headwear" ? "mod_equipment" : "Front_plate";
+            var partSlot = replacementSlot ?? (slot == "Headwear" ? "mod_equipment" : "Front_plate");
             var children = ((IEnumerable)Property(spec, "Children")).Cast<object>().Where(child =>
                 !string.Equals((string)Property(child, "Slot"), partSlot, StringComparison.OrdinalIgnoreCase)).ToList();
             children.Add(type.GetMethod("Default", Internal).Invoke(catalog, new object[] { partSlot, replace }));

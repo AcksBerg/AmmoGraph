@@ -121,11 +121,23 @@ internal static class AssemblyChecks
         Calls(art.Methods.Single(method => method.Name == "ReadPng"), "Read", "ThrowIfCancellationRequested");
         Calls(art.Methods.Single(method => method.Name == "Publish"), "LoadImage", "CreateSprite", "Show");
         Calls(art.Methods.Single(method => method.Name == "Clear"), "Release");
-        Require(!Methods(art).SelectMany(References).Any(call => call.Name == "LoadItemIcon" ||
+        var nativeArt = addon.GetType("AmmoGraph.Client.NativeItemArt");
+        var iconCapture = addon.GetType("AmmoGraph.Client.NativeIconCapture");
+        var acquisition = nativeArt.NestedTypes.Single(type => type.Name.Contains("<Acquire>")).Methods.Single(method => method.Name == "MoveNext");
+        Calls(acquisition, "CloneVisibleItem", "Retain", "LoadBundles", "CreateItemAsync", "ReturnToPool");
+        Require(Methods(nativeArt).SelectMany(References).Any(call => call.Name == "Release" && call.DeclaringType.Name.StartsWith("TokenBase")),
+            "Native item artwork releases its retained bundle lease");
+        Require(!Methods(art).Concat(Methods(nativeArt)).Concat(Methods(iconCapture)).SelectMany(References).Any(call => call.Name == "LoadItemIcon" ||
             call.Name == "GetItemIcon" || call.Name == "GetItemSpriteAsync" || call.Name == "LoadFromUserCacheAsync" ||
             call.Name == "FillIconWithNewSpriteAsync" || call.Name == "SaveIconAsync" || call.Name == "ClearMemoryCache" ||
             call.Name == "RenderModel" || call.Name == "Write" || call.Name == "EncodeToPNG"),
-            "Virtual item artwork avoids native cache mutation, renderer and file writes");
+            "Virtual item artwork avoids the unscoped native generator, cache mutation and file writes");
+        var capture = iconCapture.Methods.Single(method => method.Name == "Capture");
+        Calls(capture, "PoseModelByPivot", "Replace", "Render", "Restore", "ReleaseTemporary", "CreateSprite");
+        Require(capture.Body.ExceptionHandlers.Any(handler => handler.HandlerType == Mono.Cecil.Cil.ExceptionHandlerType.Finally),
+            "The scoped icon capture unwinds owned targets and render state on failure");
+        var detailHover = addon.GetType("AmmoGraph.Client.ProtectionDetailHover");
+        Calls(detailHover.Methods.Single(method => method.Name == "OwnsPointer"), "get_pointerCurrentRaycast", "IsChildOf");
         var artAssets = addon.GetType("AmmoGraph.Client.ProtectionSlotArt/Assets");
         Calls(artAssets.Methods.Single(method => method.Name == "Empty"), "Load");
         Calls(artAssets.Methods.Single(method => method.Name == "Badge"), "Load");
@@ -153,7 +165,7 @@ internal static class AssemblyChecks
             "Passive artwork does not clone native objects or destroy borrowed resources");
         Calls(protectionInput.Methods.Single(method => method.Name == "IsEditing"), "op_Equality", "GetComponent", "op_Inequality");
         Calls(protection.Methods.Single(method => method.Name == "Read"), "CreatePresentation", "get_TotalWeight", "GetAttributeIcon");
-        var editorCalls = new[] { editor, editorData, preview, art }.SelectMany(Methods).Where(method => method.HasBody)
+        var editorCalls = new[] { editor, editorData, preview, art, nativeArt, iconCapture }.SelectMany(Methods).Where(method => method.HasBody)
             .SelectMany(References).ToArray();
         Require(!editorCalls.Any(call =>
             call.DeclaringType.Name == "ItemView" || call.DeclaringType.Name == "GridView" || call.DeclaringType.Name == "SlotView" ||

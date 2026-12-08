@@ -34,7 +34,12 @@ public sealed class PackagedCharacterProbe : BaseUnityPlugin
     string previous;
     int stage;
     bool resolutionSet;
-    bool editor, restart, passiveWindows, stability, protection44, diskFixture, invalidDiskFixture, steadySamples, followup, protection46;
+    bool editor, restart, passiveWindows, stability, protection44, diskFixture, invalidDiskFixture, steadySamples, followup, protection46, protection47;
+    bool physicalHover;
+    int physicalStep;
+    RectTransform physicalCell;
+    Vector2 physicalPoint;
+    float physicalDeadline;
     string improvedMode;
     MonoBehaviour improvedBar;
     object improvedRegistry, improvedEntry;
@@ -47,7 +52,9 @@ public sealed class PackagedCharacterProbe : BaseUnityPlugin
     {
         var args = Environment.GetCommandLineArgs();
         restart = args.Contains("-ammograph-phase4-package-restart");
-        protection46 = args.Contains("-ammograph-phase46-package");
+        protection47 = args.Contains("-ammograph-phase47-package");
+        physicalHover = protection47 && args.Contains("-ammograph-phase47-physical");
+        protection46 = protection47 || args.Contains("-ammograph-phase46-package");
         followup = protection46 || args.Contains("-ammograph-phase45-package");
         const string improvedOption = "-ammograph-improved-tab=";
         improvedMode = args.FirstOrDefault(arg => arg.StartsWith(improvedOption, StringComparison.Ordinal))?.Substring(improvedOption.Length);
@@ -456,6 +463,7 @@ public sealed class PackagedCharacterProbe : BaseUnityPlugin
                     platePicker = GameObject.Find("Simulator selector");
                     if ((bool)Read(state, "ProtectionTilePicker")) Click(platePicker, "Protection picker layout");
                     platePicker.GetComponentInChildren<TMP_InputField>().text = "656fa99800d62bcd2e024088";
+                    protectionDeadline = Time.unscaledTime + 10;
                     stage = 48;
                     break;
                 case 48:
@@ -465,7 +473,16 @@ public sealed class PackagedCharacterProbe : BaseUnityPlugin
                     bool acquired = candidate.GetComponentsInChildren<Image>().Any(image => image.name == "Choice image" && image.sprite != null);
                     if (diskFixture && !acquired)
                         throw new InvalidOperationException("The read-only stock cache fixture did not produce a visible thumbnail");
-                    if (invalidDiskFixture && acquired)
+                    if (invalidDiskFixture && protection47)
+                    {
+                        if (!acquired && Time.unscaledTime < protectionDeadline) return;
+                        var thumbnail = candidate.GetComponentsInChildren<MonoBehaviour>().Single(view => view.GetType().Name == "EditorThumbnail");
+                        var connected = (IDictionary)Field(Field(thumbnail, "art"), "connected");
+                        if (!acquired || !(Field(Field(connected[thumbnail], "Art"), "Texture") is Texture2D))
+                            throw new InvalidOperationException("The malformed native file did not fall through to scoped generation");
+                        Logger.LogInfo("Phase 4.7 rejected a malformed cache image and displayed the scoped icon");
+                    }
+                    else if (invalidDiskFixture && acquired)
                         throw new InvalidOperationException("The malformed stock cache fixture unexpectedly produced a thumbnail");
                     var texts = candidate.GetComponentsInChildren<TMP_Text>().Select(label => label.text).ToArray();
                     bool displayClass = followup
@@ -527,7 +544,40 @@ public sealed class PackagedCharacterProbe : BaseUnityPlugin
                     platePicker = GameObject.Find("Simulator selector");
                     if (diskFixture || invalidDiskFixture) CloseWithPendingIcon(platePicker, followup ? app : null);
                     else Click(platePicker, "Close");
+                    if (protection47)
+                    {
+                        var carrierWindow = GameObject.Find("Native Inspect");
+                        DoubleClick(carrierWindow.GetComponentsInChildren<Transform>().Single(item => item.name == "Item Front_plate"));
+                        stage = 82;
+                        break;
+                    }
                     Click(GameObject.Find("Native Inspect"), "Close");
+                    ToggleInventory();
+                    stage = 50;
+                    break;
+                case 82:
+                    CheckIndependentHover();
+                    if (physicalHover)
+                    {
+                        PromptPhysicalHover();
+                        stage = 83;
+                        break;
+                    }
+                    stage = 84;
+                    break;
+                case 83:
+                    if (Time.unscaledTime > physicalDeadline)
+                        throw new InvalidOperationException("The physical pointer fixture timed out");
+                    if (Vector2.Distance(Input.mousePosition, physicalPoint) > 5) break;
+                    var owner = (RectTransform)Field(Read(Read(Field(addon, "character"), "View"), "Editor"), "protectionTipOwner");
+                    if (physicalStep < 3 ? owner != physicalCell : owner == physicalCell) break;
+                    if (physicalStep == 2) ScreenCapture.CaptureScreenshot("phase47-independent-hover.png");
+                    Logger.LogInfo("Phase 4.7 physical pointer verified step=" + physicalStep);
+                    if (++physicalStep < 4) PromptPhysicalHover();
+                    else stage = 84;
+                    break;
+                case 84:
+                    foreach (var window in VisibleInspect()) Click(window.gameObject, "Close");
                     ToggleInventory();
                     stage = 50;
                     break;
@@ -711,7 +761,11 @@ public sealed class PackagedCharacterProbe : BaseUnityPlugin
             rect.name == "Native characteristic " + characteristic);
         var scroll = inspect.GetComponentInChildren<ScrollRect>();
         var before = (scroll.viewport.rect.size, scroll.content.rect.size, scroll.content.anchoredPosition);
-        var pointer = new PointerEventData(EventSystem.current);
+        Canvas.ForceUpdateCanvases();
+        var pointer = PointerAt(cell);
+        if (pointer.pointerCurrentRaycast.gameObject == null ||
+            !pointer.pointerCurrentRaycast.gameObject.transform.IsChildOf(cell))
+            throw new InvalidOperationException("The selected characteristic center is clipped or covered");
         ExecuteEvents.Execute(cell.gameObject, pointer, ExecuteEvents.pointerEnterHandler);
         var tip = GameObject.Find("Protection tooltip");
         if (tip == null || tip.transform.IsChildOf(scroll.viewport) || tip.GetComponentsInChildren<Graphic>().Any(graphic => graphic.raycastTarget))
@@ -725,6 +779,90 @@ public sealed class PackagedCharacterProbe : BaseUnityPlugin
             throw new InvalidOperationException("Characteristic tooltip survived pointer exit");
         ExecuteEvents.Execute(cell.gameObject, pointer, ExecuteEvents.pointerEnterHandler);
         return GameObject.Find("Protection tooltip");
+    }
+
+    void CheckIndependentHover()
+    {
+        var windows = VisibleInspect().OrderBy(window => window.GetSiblingIndex()).Cast<RectTransform>().ToArray();
+        if (windows.Length != 2) throw new InvalidOperationException("The fixture did not open a parent and child Inspect");
+        var parent = windows[0];
+        var child = windows[1];
+        var parentCell = ArmorClassCell(parent);
+        var childCell = ArmorClassCell(child);
+        PositionInspectForHover(parent, 8);
+        PositionInspectForHover(child, parent.rect.width + 14);
+        Canvas.ForceUpdateCanvases();
+        CheckCharacteristicPointer(parentCell, true);
+        CheckCharacteristicPointer(childCell, true);
+
+        PositionInspectForHover(child, parent.rect.width - 30);
+        Canvas.ForceUpdateCanvases();
+        CheckCharacteristicPointer(parentCell, true);
+        CheckCharacteristicPointer(childCell, true);
+
+        var offset = parent.InverseTransformPoint(parentCell.TransformPoint(parentCell.rect.center));
+        PositionInspectForHover(child, Mathf.Max(18, offset.x - parent.rect.xMin - 24));
+        Canvas.ForceUpdateCanvases();
+        CheckCharacteristicPointer(parentCell, false);
+        if (parent.GetSiblingIndex() >= child.GetSiblingIndex())
+            throw new InvalidOperationException("Hover changed Inspect focus order");
+        Logger.LogInfo("Phase 4.7 real EventSystem raycasts verified two exposed windows, overlap, occlusion and unchanged focus order");
+    }
+
+    static void PositionInspectForHover(RectTransform window, float left) =>
+        window.anchoredPosition = new Vector2(left - window.rect.xMin, -8 - window.rect.yMax);
+
+    void PromptPhysicalHover()
+    {
+        var windows = VisibleInspect().OrderBy(window => window.GetSiblingIndex()).Cast<RectTransform>().ToArray();
+        var parent = windows[0];
+        var child = windows[1];
+        var parentCell = ArmorClassCell(parent);
+        physicalCell = physicalStep == 1 ? ArmorClassCell(child) : parentCell;
+        PositionInspectForHover(parent, 8);
+        float x = parent.rect.width + 14;
+        if (physicalStep == 2) x = parent.rect.width - 30;
+        if (physicalStep == 3)
+            x = Mathf.Max(18, parent.InverseTransformPoint(parentCell.TransformPoint(parentCell.rect.center)).x - parent.rect.xMin - 24);
+        PositionInspectForHover(child, x);
+        Canvas.ForceUpdateCanvases();
+        physicalPoint = PointerAt(physicalCell).position;
+        physicalDeadline = Time.unscaledTime + 75;
+        Logger.LogInfo($"Phase 4.7 move physical step={physicalStep} x={physicalPoint.x:F0} y_from_top={Screen.height - physicalPoint.y:F0}");
+    }
+
+    static RectTransform ArmorClassCell(RectTransform window)
+    {
+        string name = EItemAttributeId.ArmorClass.GetName().Localized(null);
+        return window.GetComponentsInChildren<RectTransform>().Single(cell => cell.name == "Native characteristic " + name);
+    }
+
+
+    static void CheckCharacteristicPointer(RectTransform cell, bool expected)
+    {
+        var pointer = PointerAt(cell);
+        var hit = pointer.pointerCurrentRaycast.gameObject;
+        if ((hit != null && hit.transform.IsChildOf(cell)) != expected)
+            throw new InvalidOperationException("The fixture did not achieve its expected pointer occlusion");
+        ExecuteEvents.Execute(cell.gameObject, pointer, ExecuteEvents.pointerEnterHandler);
+        if ((GameObject.Find("Protection tooltip") != null) != expected)
+            throw new InvalidOperationException("The hovered control did not respect top-raycast ownership");
+        ExecuteEvents.Execute(cell.gameObject, pointer, ExecuteEvents.pointerExitHandler);
+        if (GameObject.Find("Protection tooltip") != null)
+            throw new InvalidOperationException("A characteristic tooltip survived pointer exit");
+    }
+
+    static PointerEventData PointerAt(RectTransform cell)
+    {
+        var raycaster = cell.GetComponentInParent<GraphicRaycaster>();
+        var pointer = new PointerEventData(EventSystem.current)
+        {
+            position = RectTransformUtility.WorldToScreenPoint(raycaster?.eventCamera, cell.TransformPoint(cell.rect.center))
+        };
+        var hits = new List<RaycastResult>();
+        EventSystem.current.RaycastAll(pointer, hits);
+        if (hits.Count > 0) pointer.pointerCurrentRaycast = hits[0];
+        return pointer;
     }
 
     static void RequirePassive(GameObject modal)

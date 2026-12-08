@@ -9,10 +9,10 @@ namespace AmmoGraph.Client
     {
 #if AMMOGRAPH_RUNTIME_DIAGNOSTICS
         internal const bool DefaultLogging = true;
-        internal const string Build = "0.4.6-Development";
+        internal const string Build = "0.4.7-Development";
 #else
         internal const bool DefaultLogging = false;
-        internal const string Build = "0.4.6";
+        internal const string Build = "0.4.7";
 #endif
         internal readonly DiagnosticStartupMode Mode;
         internal readonly bool Lifecycle, Performance, Resources, Icons;

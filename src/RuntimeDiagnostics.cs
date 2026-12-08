@@ -11,7 +11,7 @@ namespace AmmoGraph.Client
     internal enum DiagnosticWork
     {
         ApplicationTick, CharacterTick, GraphTick, EditorTick, ProtectionRebuild, VirtualRows, RootSlice, RootStep,
-        CatalogFilter, DescribeCandidate, RootSort, ItemFactory, Compatibility, DetachedEquipment, Characteristics, IconLookup, ProtectionArtwork, ProtectionCards,
+        CatalogFilter, DescribeCandidate, RootSort, ItemFactory, Compatibility, DetachedEquipment, Characteristics, IconLookup, ProtectionArtwork, ProtectionCards, IconCapture,
         Count
     }
 
@@ -19,7 +19,8 @@ namespace AmmoGraph.Client
     {
         Hit, CacheMiss, CreatorUnavailable, TemplateUnavailable, RejectedTemplate, HashFailure,
         RaidIcon, SpriteUnavailable, ConfiguredHashDiffers, ConfiguredHashMatches, ConfiguredProbeUnavailable,
-        DiskHit, DiskMemoryHit, DiskMiss, DiskFailure, Cancelled, Eviction, CapacityLimited, Count
+        DiskHit, DiskMemoryHit, DiskMiss, DiskFailure, Cancelled, Eviction, CapacityLimited,
+        Authored, Generated, NativeMemoryHit, NativeFailure, NativeUnsupported, Count
     }
 
     internal sealed class RuntimeDiagnostics : IDisposable
@@ -253,7 +254,9 @@ namespace AmmoGraph.Client
             if (iconCounts != null)
             {
                 report.Append($" addon_icon_pending={GraphItemArt.Pending} addon_icon_reads={GraphItemArt.OutstandingReads}" +
-                    $" addon_icon_owned_sprites={GraphItemArt.OwnedSprites} addon_icon_owned_textures={GraphItemArt.OwnedSprites}");
+                    $" addon_icon_owned_sprites={GraphItemArt.OwnedSprites} addon_icon_owned_textures={GraphItemArt.OwnedSprites}" +
+                    $" addon_icon_native_busy={NativeItemArt.Busy} addon_icon_asset_leases={NativeItemArt.AssetLeases}" +
+                    $" addon_icon_models={NativeItemArt.Models}");
                 for (int i = 0; i < iconCounts.Length; i++)
                     report.Append(FormattableString.Invariant($" icon_{(IconObservation)i}={iconCounts[i]}"));
                 Array.Clear(iconCounts, 0, iconCounts.Length);

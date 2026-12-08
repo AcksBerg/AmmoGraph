@@ -1,6 +1,6 @@
 # AmmoGraph.Client runtime diagnostics
 
-The 0.4.6 production archive supports diagnostics through the existing BepInEx plugin configuration. Exit EFT before replacing the DLL. Keep any earlier DLL outside the plugins directory. The same workspace and plugin GUID are used. Diagnostic modes require no launcher arguments.
+The 0.4.7 production archive supports diagnostics through the existing BepInEx plugin configuration. Exit EFT before replacing the DLL. Keep any earlier DLL outside the plugins directory. The same workspace and plugin GUID are used. Diagnostic modes require no launcher arguments.
 
 Open AmmoGraph.Client in BepInEx Configuration Manager, or edit `BepInEx/config/com.acksberg.ammograph.client.cfg` with EFT closed. All diagnostic settings apply on the next full game restart. The production build defaults to Full with all four logging switches off. The opt-in diagnostic build defaults those switches to true. Existing saved values take precedence. The legacy `-ammograph-lifecycle` flag still enables lifecycle logging.
 
@@ -17,6 +17,10 @@ DiagnosticStartupMode = BootstrapOnly
 ## Character transitions
 
 Lifecycle logging includes bounded Character samples at AmmoGraph selection and hide. The counts cover native `ItemView` wrappers found under the sampled Character hierarchy, their active state and invalid Unity wrappers. They can be aligned with timestamps from another plugin’s stack trace. Identifying a specific foreign stale reference still requires its method, object ownership and reproduction sequence.
+
+## Thumbnail acquisition
+
+`EnableIconDiagnostics` records acquisition latency, pending requests, owned textures and sprites, native model checkouts and EasyAssets leases. `Hit` counts ready EFT memory sprites. `DiskMemoryHit` counts reuse of thumbnails decoded by AmmoGraph from native disk files. `NativeMemoryHit` counts reuse of an authored or scoped-capture result in the current view. With performance logging enabled, `IconCapture` measures synchronous rendering and readback separately from bundle and model acquisition.
 
 ## Historical D1 shutdown comparison
 
