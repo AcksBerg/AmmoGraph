@@ -165,7 +165,9 @@ internal static class AssemblyChecks
         Calls(preset.Methods.Single(method => method.Name == "Import"), "Expand");
         Calls(preset.Methods.Single(method => method.Name == "Expand"), "RequireMainThread", "get_HasRepeatingAmmo", "SetItem", "GetMagTemplate", "ToArray", "Reverse");
         Calls(preset.Methods.Single(method => method.Name == "Move"), "CanMove", "set_TopCount", "set_BottomCount");
-        Calls(preset.Methods.Single(method => method.Name == "MoveDisplayed"), "FlipRepeating", "Move");
+        Calls(editor.Methods.Single(method => method.Name == "MovePatternCell"), "Move");
+        Require(!preset.Methods.Any(method => method.Name == "DisplayIndex" || method.Name == "MoveDisplayed"),
+            "Magazine editing uses native display indices directly");
         var magWindow = game.GetType("EFT.UI.Builds.MagPresetsWindow/CG_LoadMagClickHandler");
         var nativeUi = game.GetType("EFT.UI.ItemUiContext/CG_ApplyMagPreset");
         Calls(magWindow.Methods.Single(method => method.Name == "MoveNext"), "ApplyMagPreset");
@@ -173,6 +175,22 @@ internal static class AssemblyChecks
         Calls(game.GetType("EFT.InventoryLogic.Magazine").Methods.Single(method => method.Name == "FirstRealAmmo"), "get_Last");
         var referenceView = addon.GetType("AmmoGraph.Client.ReferenceTargetPreview");
         Calls(referenceView.Methods.Single(method => method.Name == "Tick"), "HideLostImage", "ChangeEquipment", "Draw");
+        var surfaceSelection = addon.GetType("AmmoGraph.Client.ReferenceSurface");
+        Calls(surfaceSelection.Methods.Single(method => method.Name == "VerifiedVertices"),
+            "GetBonesPerVertex", "GetAllBoneWeights");
+        var gpu = addon.GetType("AmmoGraph.Client.ReferenceGpuMesh");
+        Calls(gpu.Methods.Single(method => method.Name == "CopyPositions"),
+            "GetVertexBuffer", "GetIndexBuffer", "GetSubMesh", "SetIndices");
+        Calls(gpu.Methods.Single(method => method.Name == "Read"), "Request", "WaitForCompletion", "Dispose");
+        var referenceRender = addon.GetType("AmmoGraph.Client.ReferenceCameraRender");
+        Calls(referenceRender.Methods.Single(method => method.Name == "RayForTexel"),
+            "get_HasImage", "Floor", "ViewportPointToRay");
+        var depth = addon.GetType("AmmoGraph.Client.ReferenceDepthProbe");
+        Calls(depth.Methods.Single(method => method.Name == "Compare"),
+            "GetTemporary", "AddCommandBuffer", "ReadPixels", "RemoveCommandBuffer", "ReleaseTemporary", "Destroy");
+        Require(Methods(gpu).SelectMany(References).All(call =>
+            call.Name != "UploadMeshData" && call.Name != "set_vertexBufferTarget" && call.Name != "set_indexBufferTarget"),
+            "GPU surface acquisition does not modify native shared mesh data or buffer flags");
         Calls(editor.Methods.Single(method => method.Name == "VisorActions"), "CreatePresentation", "FindVisors");
         Calls(editor.Methods.Single(method => method.Name == "ApplyVisorAction"), "VisorActions", "Toggle");
         Require(!editor.Methods.Any(method => method.Name == "DrawLegacyProjection"),

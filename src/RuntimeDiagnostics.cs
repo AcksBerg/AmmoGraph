@@ -42,7 +42,8 @@ namespace AmmoGraph.Client
         readonly List<AsyncOperation> previewUnloads = new List<AsyncOperation>();
         readonly List<ReferenceTargetPreview> characterPreviews = new List<ReferenceTargetPreview>(1);
         int referenceDrained, referenceFailedDrains, slotCheckouts, slotReturns, referenceRenders, referenceRenderAttempts;
-        double referenceRenderMs, referenceRenderPeakMs;
+        double referenceRenderMs, referenceRenderPeakMs, referenceDepthMs;
+        int referenceDepthChecks;
         readonly List<Transform> ownedTransforms = new List<Transform>();
         Process process;
         StreamWriter journal;
@@ -133,6 +134,28 @@ namespace AmmoGraph.Client
         }
 
         internal bool SamplesEnabled => settings.Performance || settings.Resources || settings.Icons;
+        readonly Dictionary<string, float> pickFailures = new Dictionary<string, float>(32);
+        internal bool TraceReferencePicks => settings.Lifecycle && lifecycleLines < MaximumLifecycleLines;
+
+        internal void ReferencePickRejected(ReferencePickReport report, string configuration, Vector2? uv = null, float? yaw = null)
+        {
+            if (!TraceReferencePicks) return;
+            var renderer = report.UnknownRenderer ?? report.Surface?.Renderer;
+            string key = report.Reason + "|" + configuration + "|" + renderer?.name;
+            float now = Time.unscaledTime;
+            if (pickFailures.TryGetValue(key, out float last) && now - last < 5f) return;
+            if (pickFailures.Count >= 64 && !pickFailures.ContainsKey(key))
+            {
+                string oldest = pickFailures.OrderBy(entry => entry.Value).First().Key;
+                pickFailures.Remove(oldest);
+            }
+            pickFailures[key] = now;
+            var mesh = renderer is SkinnedMeshRenderer skin ? skin.sharedMesh : renderer?.GetComponent<MeshFilter>()?.sharedMesh;
+            string detail = report.UnknownRenderer != null ? ReferenceSurface.Describe(renderer, mesh) :
+                report.Surface?.Diagnostics(report.Triangle) ?? "";
+            Event(FormattableString.Invariant($"reference_pick rejected reason={report.Reason} depth={report.Depth} uv={uv?.ToString("F5")} yaw={yaw:F1} equipment=[{configuration}] visual_m={report.VisualDistance:F4} native_m={report.BodyDistance:F4} native_shape=[{report.Body}] other_shape=[{report.OtherBody}] {detail}"));
+        }
+
         internal bool TrackResources => settings.Resources;
         internal bool TraceIcons => settings.Icons;
         internal static Scope Measure(DiagnosticWork metric)
@@ -236,6 +259,8 @@ namespace AmmoGraph.Client
             slotCheckouts += preview.SlotCheckouts;
             slotReturns += preview.SlotReturns;
             referenceRenders += preview.DrawCount;
+            referenceDepthChecks += preview.DepthChecks;
+            referenceDepthMs += preview.DepthMilliseconds;
             referenceRenderAttempts += preview.DrawAttempts;
             referenceRenderMs += preview.TotalDrawMilliseconds;
             referenceRenderPeakMs = Math.Max(referenceRenderPeakMs, preview.PeakDrawMilliseconds);
@@ -288,6 +313,8 @@ namespace AmmoGraph.Client
                     $" preview_slot_pool_returns={slotReturns + characterPreviews.Sum(preview => preview.SlotReturns)}" +
                     $" preview_geometry_proxies={characterPreviews.Sum(preview => preview.GeometryProxies)} preview_owned_meshes={characterPreviews.Sum(preview => preview.OwnedMeshes)}" +
                     $" preview_renders={referenceRenders + characterPreviews.Sum(preview => preview.DrawCount)}" +
+                    $" preview_depth_checks={referenceDepthChecks + characterPreviews.Sum(preview => preview.DepthChecks)}" +
+                    FormattableString.Invariant($" preview_depth_ms={referenceDepthMs + characterPreviews.Sum(preview => preview.DepthMilliseconds):F3}") +
                     $" preview_render_attempts={referenceRenderAttempts + characterPreviews.Sum(preview => preview.DrawAttempts)}" +
                     FormattableString.Invariant($" preview_render_ms={referenceRenderMs + characterPreviews.Sum(preview => preview.TotalDrawMilliseconds):F3} preview_render_peak_ms={Math.Max(referenceRenderPeakMs, characterPreviews.Select(preview => preview.PeakDrawMilliseconds).DefaultIfEmpty().Max()):F3}") +
                     " other_mod_resources=unavailable");

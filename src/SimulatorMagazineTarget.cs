@@ -307,7 +307,7 @@ namespace AmmoGraph.Client
             {
                 if (index == pattern.TopStart - 1 && pattern.TopCount > 0 || index == pattern.BottomCount - 1 && pattern.BottomCount > 0)
                     flow.Row(2, new Color32(76, 80, 72, 255)).gameObject.name = "Native composition boundary";
-                DrawLoadingCell(flow, pattern, NativeMagazinePresetImport.DisplayIndex(pattern, index), validLoop);
+                DrawLoadingCell(flow, pattern, index, validLoop);
             }
         }
 
@@ -362,7 +362,7 @@ namespace AmmoGraph.Client
                 if (ammo != null)
                     input.Tooltip = over =>
                     {
-                        if (over && input.OwnsInput()) ShowMagazineAmmoTip(cell, ammo);
+                        if (over && input.OwnsInput()) ShowMagazineAmmoTip(cell, ammo, loadingCell: true);
                         else ClearProtectionTip(cell);
                     };
                 var minus = Button(row, .61f, .68f, "−", () => SetPatternCount(index, group.Count - 1));
@@ -378,8 +378,8 @@ namespace AmmoGraph.Client
             up.gameObject.name = "Native move up";
             down.gameObject.name = "Native move down";
             bool editable = CanEditMagazine() && !LegacyLoad(Draft);
-            up.interactable = editable && NativeMagazinePresetImport.CanMove(pattern, NativeMagazinePresetImport.DisplayIndex(pattern, index), true);
-            down.interactable = editable && NativeMagazinePresetImport.CanMove(pattern, NativeMagazinePresetImport.DisplayIndex(pattern, index), false);
+            up.interactable = editable && NativeMagazinePresetImport.CanMove(pattern, index, true);
+            down.interactable = editable && NativeMagazinePresetImport.CanMove(pattern, index, false);
             up.GetComponentInChildren<TMP_Text>().color = up.interactable ? GraphUi.Ink : GraphUi.Muted;
             down.GetComponentInChildren<TMP_Text>().color = down.interactable ? GraphUi.Ink : GraphUi.Muted;
         }
@@ -416,7 +416,7 @@ namespace AmmoGraph.Client
         void MovePatternCell(int index, bool up)
         {
             var before = DisplayPattern;
-            var next = NativeMagazinePresetImport.MoveDisplayed(before, index, up);
+            var next = NativeMagazinePresetImport.Move(before, index, up);
             if (!ReferenceEquals(next, before)) ApplyNativePattern(Draft.MagazineTemplate, next);
         }
 

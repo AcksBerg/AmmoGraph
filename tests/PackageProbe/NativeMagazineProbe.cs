@@ -204,22 +204,21 @@ public sealed class NativeMagazineProbe : BaseUnityPlugin
         Check(InvalidRows() == 0 && Order.Length == 30 && Order.All(round => round == Pso), "selecting one repeating cartridge fills the stock magazine");
         ScreenCapture.CaptureScreenshot("phase49-valid.png");
         yield return Frame;
-        yield return PickCell(3, Luger);
-        yield return Frame;
-        Click(Cell(3), "Native move up");
-        yield return Frame;
-        Check(Read(Cells.ElementAt(2), "Template") as string == Luger && Read(Cells.ElementAt(3), "Template") as string == Pso,
-            "arrow inside Repeating swaps the two visually adjacent cells");
-        Click(Cell(2), "Native move down");
+        yield return PickCell(1, Luger);
         yield return Frame;
         Click(Cell(1), "Native move up");
         yield return Frame;
+        Check(Read(Cells.ElementAt(2), "Template") as string == Luger && Read(Cells.ElementAt(1), "Template") as string == Pso,
+            "arrow inside Repeating swaps the two visually adjacent native indices");
+        Click(Cell(2), "Native move down");
+        yield return Frame;
+        Click(Cell(3), "Native move up");
+        yield return Frame;
         Check((int)Read(Pattern, "TopCount") == 2 && (int)Read(Pattern, "BottomCount") == 1 &&
-            Read(Cells.ElementAt(1), "Template") as string == Pso && Read(Cells.ElementAt(2), "Template") as string == Luger,
-            "arrow changes the native partition and retains the remaining displayed row order");
+            Read(Cells.ElementAt(2), "Template") as string == Pso, "arrow changes the native boundary without moving cartridge cells");
         ScreenCapture.CaptureScreenshot("phase49-boundaries.png");
         yield return Frame;
-        Click(Cell(2), "Native move down");
+        Click(Cell(1), "Native move down");
         yield return Frame;
         Check((int)Read(Pattern, "BottomCount") == 2 && Order.Length == 30, "bottom grew while one repeating cell remained");
         yield return PickCell(2, null);
@@ -231,12 +230,12 @@ public sealed class NativeMagazineProbe : BaseUnityPlugin
         yield return Frame;
         var beforePreset = Draft;
         var presets = GameObject.Find("Simulator preset selection");
-        Check(presets != null && GameObject.Find("Native close preset icon").GetComponent<Image>().sprite.name == "PresetListCloseNormal",
+        Check(presets != null && GameObject.Find("Native close preset icon").GetComponent<Image>().sprite.name == "PresetListOpenNormal",
             "preset dropdown uses the directional native icon");
         Check(presets.GetComponentsInChildren<TMP_Text>().All(label => label.text != "Off-caliber fixture"), "presets filter the native caliber");
         Click(presets.transform, "Magazine choice Asymmetric fixture");
         yield return Frame;
-        Check(ReferenceEquals(beforePreset, Draft) && GameObject.Find("Native open preset icon").GetComponent<Image>().sprite.name == "PresetListOpenNormal",
+        Check(ReferenceEquals(beforePreset, Draft) && GameObject.Find("Native open preset icon").GetComponent<Image>().sprite.name == "PresetListCloseNormal",
             "preset preview preserved the draft and returned the button to closed artwork");
         Click(GameObject.Find(Confirmation).transform, "Confirm");
         yield return Frame;

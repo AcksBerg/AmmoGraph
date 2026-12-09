@@ -132,7 +132,7 @@ namespace AmmoGraph.Client
             }
         }
 
-        void ShowMagazineAmmoTip(RectTransform owner, ReferenceAmmo ammo)
+        void ShowMagazineAmmoTip(RectTransform owner, ReferenceAmmo ammo, bool loadingCell = false)
         {
             if (reference == null) return;
             var content = reference.AmmoTooltip(ammo, application.State.Graph, text);
@@ -144,7 +144,8 @@ namespace AmmoGraph.Client
             float height = tooltip.GetPreferredValues(content, width - 18, 4096).y + 16;
             GraphUi.Anchor(tooltip.rectTransform, 0, 0, 1, 1, 9, 5, -9, -6);
             var bounds = PopupBounds(owner);
-            float x = bounds.xMax + width + 6 < root.rect.width ? bounds.xMax + 6 : bounds.xMin - width - 6;
+            float x = loadingCell ? bounds.center.x :
+                bounds.xMax + width + 6 < root.rect.width ? bounds.xMax + 6 : bounds.xMin - width - 6;
             PlaceWindow(protectionTip, new Vector2(x, bounds.yMin), width, height);
         }
 

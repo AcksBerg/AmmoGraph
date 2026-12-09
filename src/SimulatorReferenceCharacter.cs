@@ -30,6 +30,7 @@ namespace AmmoGraph.Client
                     if (application.State.SetReferenceYaw(characterPreview.Yaw)) application.QueueGraphSave();
                 };
                 input.Select = SelectReferenceCharacter;
+                input.Reject = () => characterPreview?.ReportInputRejection(modal == null ? (ReferencePickReason?)null : ReferencePickReason.Input);
             }
             else referenceImage.transform.SetParent(space, false);
             GraphUi.Anchor(referenceImage.rectTransform, 0, 0, 1, 1, 5, 5, -5, -5);
@@ -111,12 +112,18 @@ namespace AmmoGraph.Client
         internal Func<bool> OwnsInput;
         internal Action<float> Move;
         internal Action<PointerEventData> Select;
+        internal Action Reject;
         int pointer;
         bool pressed, dragging, click;
 
         public void OnPointerDown(PointerEventData value)
         {
-            if (value.button != PointerEventData.InputButton.Left || pressed || !OwnsPoint(value)) return;
+            if (value.button != PointerEventData.InputButton.Left || pressed) return;
+            if (!OwnsPoint(value))
+            {
+                if (value.pointerCurrentRaycast.gameObject == gameObject) Reject?.Invoke();
+                return;
+            }
             pointer = value.pointerId;
             pressed = true;
             dragging = click = false;

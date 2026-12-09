@@ -60,8 +60,10 @@ namespace AmmoGraph.Client
                 Pattern = new[] { (Sprite)Get(cell, "_topIcon"), (Sprite)Get(cell, "_loopIcon"), (Sprite)Get(cell, "_bottomIcon") },
                 EmptyMagazine = FirstArtwork(((GameObject)Get(window, "_emptyIcon")).transform),
                 PresetFrame = FirstArtwork(((GameObject)Get(window, "_presetsContainer")).transform),
-                PresetOpen = PresetIcon((Component)Get(window, "_hideListButton")),
-                PresetClosed = PresetIcon((Component)Get(window, "_showListButton")),
+                // Use directional artwork. The borrowed icons indicate the native list transition,
+                // whose direction is opposite to the addon selector’s right-hand placement.
+                PresetOpen = PresetIcon((Component)Get(window, "_showListButton")),
+                PresetClosed = PresetIcon((Component)Get(window, "_hideListButton")),
                 InvalidLoop = FirstArtwork(((GameObject)Get(Get(editor, "_loopGroup"), "Blocker")).transform),
                 Increment = ((Button)Get(cell, "_incrementButton")).image,
                 Decrement = ((Button)Get(cell, "_decrementButton")).image

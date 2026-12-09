@@ -135,6 +135,7 @@ namespace AmmoGraph.Client
             {
                 if (!renderer.enabled || renderer.forceRenderingOff || ignored.Contains(renderer)) continue;
                 Mesh mesh;
+                bool hasSourceUvs = true;
                 if (renderer is SkinnedMeshRenderer skin)
                 {
                     if (skin.sharedMesh == null) continue;
@@ -145,18 +146,24 @@ namespace AmmoGraph.Client
                 else if (renderer is MeshRenderer) mesh = renderer.GetComponent<MeshFilter>()?.sharedMesh;
                 else { unknown.Add(renderer); continue; }
                 if (mesh == null) continue;
-                if (!mesh.isReadable) { unknown.Add(renderer); continue; }
+                if (!mesh.isReadable)
+                {
+                    mesh = ReferenceSurface.CanRecoverRigid(renderer, bones) ? ReferenceGpuMesh.CopyPositions(mesh) : null;
+                    if (mesh == null) { unknown.Add(renderer); continue; }
+                    baked.Add(mesh);
+                    hasSourceUvs = false;
+                }
                 var node = Node(renderer.name, visualRoot.transform);
                 node.layer = PickLayer;
                 node.transform.SetPositionAndRotation(renderer.transform.position, renderer.transform.rotation);
                 node.transform.localScale = renderer.transform.lossyScale;
                 var proxy = node.AddComponent<MeshCollider>();
                 proxy.sharedMesh = mesh;
-                surfaces.Add(proxy, new ReferenceSurface(renderer, mesh, bones));
+                surfaces.Add(proxy, new ReferenceSurface(renderer, mesh, bones, hasSourceUvs));
             }
         }
 
-        internal PreciseTargetSelection Pick(Ray ray, InventoryEquipment equipment, string revision, out string zone)
+        internal PreciseTargetSelection Pick(Ray ray, InventoryEquipment equipment, string revision, out string zone, ReferencePickReport report = null, Func<Vector3, ReferenceDepth> depth = null)
         {
             zone = null;
             VerifyPose();
@@ -165,11 +172,35 @@ namespace AmmoGraph.Client
             foreach (var pair in shapes)
                 pair.Key.gameObject.SetActive(pair.Value.Plate == 0 || (mask & pair.Value.Plate) == pair.Value.Plate);
             var ordered = Query(ray, BallisticsCalculatorConstants.HitMask | (1 << PickLayer));
-            if (ordered == null || !TryVisible(ray, ordered, out var surface)) return null;
+            if (ordered == null)
+            {
+                if (report != null) report.Reason = ReferencePickReason.QueryCapacity;
+                return null;
+            }
             var body = ordered.FirstOrDefault(hit => shapes.TryGetValue(hit.collider, out var shape) && shape.Plate == 0);
-            if (body.collider == null || body.distance + .12f < surface.distance || body.distance > surface.distance + .25f ||
-                ordered.Any(hit => hit.collider != body.collider && shapes.TryGetValue(hit.collider, out var other) && other.Plate == 0 &&
-                    Mathf.Abs(hit.distance - body.distance) < .0005f)) return null;
+            if (report != null && body.collider != null)
+            {
+                report.Body = shapes[body.collider].Identity;
+                report.BodyDistance = body.distance;
+            }
+            if (!TryVisible(ray, ordered, out var surface, report, depth)) return null;
+            if (body.collider == null || body.distance + .12f < surface.distance || body.distance > surface.distance + .25f)
+            {
+                if (report != null) report.Reason = body.collider == null ? ReferencePickReason.NoBody : ReferencePickReason.Correspondence;
+                return null;
+            }
+            var otherBody = ordered.FirstOrDefault(hit => hit.collider != body.collider &&
+                shapes.TryGetValue(hit.collider, out var other) && other.Plate == 0 &&
+                Mathf.Abs(hit.distance - body.distance) < .0005f);
+            if (otherBody.collider != null)
+            {
+                if (report != null)
+                {
+                    report.Reason = ReferencePickReason.AmbiguousBody;
+                    report.OtherBody = shapes[otherBody.collider].Identity;
+                }
+                return null;
+            }
             var confirmed = shapes[body.collider];
             zone = confirmed.Zone;
             return new PreciseTargetSelection(PreciseTargetSelection.CurrentVersion, NativeHitZoneCatalog.Pose, catalog.GeometryDigest,
@@ -178,14 +209,14 @@ namespace AmmoGraph.Client
                 Point(poser.transform.InverseTransformPoint(surface.point)), revision);
         }
 
-        internal bool CanShow(Camera camera, TargetPoint anchor, out Vector3 viewport)
+        internal bool CanShow(Camera camera, TargetPoint anchor, out Vector3 viewport, Func<Vector2, Ray> rayForPixel, Func<Vector3, ReferenceDepth> depth = null)
         {
             var point = poser.transform.TransformPoint(new Vector3(anchor.X, anchor.Y, anchor.Z));
             viewport = camera.WorldToViewportPoint(point);
             if (viewport.z <= 0 || viewport.x <= 0 || viewport.x >= 1 || viewport.y <= 0 || viewport.y >= 1) return false;
-            var ray = camera.ViewportPointToRay(viewport);
+            var ray = rayForPixel(viewport);
             var ordered = Query(ray, 1 << PickLayer);
-            return ordered != null && TryVisible(ray, ordered, out var hit) && Vector3.Distance(hit.point, point) <= .006f;
+            return ordered != null && TryVisible(ray, ordered, out var hit, null, depth) && Vector3.Distance(hit.point, point) <= .006f;
         }
 
         RaycastHit[] Query(Ray ray, int mask)
@@ -195,20 +226,53 @@ namespace AmmoGraph.Client
             return count == hits.Length ? null : hits.Take(count).OrderBy(hit => hit.distance).ToArray();
         }
 
-        bool TryVisible(Ray ray, RaycastHit[] ordered, out RaycastHit visible)
+        bool TryVisible(Ray ray, RaycastHit[] ordered, out RaycastHit visible, ReferencePickReport report = null, Func<Vector3, ReferenceDepth> depth = null)
         {
+            visible = default;
+            if (report != null) report.Reason = ReferencePickReason.NoVisibleMesh;
+            bool needsDepth = false;
+            int samples = 0;
             foreach (var hit in ordered)
             {
                 if (!surfaces.TryGetValue(hit.collider, out var surface)) continue;
-                var result = surface.Inspect(hit);
+                var result = surface.Inspect(hit, out var reason);
                 if (result == ReferenceSurfaceHit.Invisible) continue;
-                if (result == ReferenceSurfaceHit.Unavailable || unknown.Any(renderer => renderer != null && renderer.enabled &&
+                if (report != null)
+                {
+                    report.Surface = surface;
+                    report.Triangle = hit.triangleIndex;
+                    report.VisualDistance = hit.distance;
+                    report.Reason = reason;
+                }
+                if (result == ReferenceSurfaceHit.Unavailable) return false;
+                if (needsDepth || result == ReferenceSurfaceHit.NeedsDepth)
+                {
+                    if (report != null) report.Reason = ReferencePickReason.Depth;
+                    if (depth == null || ++samples > 3) return false;
+                    var match = depth(hit.point);
+                    if (report != null) report.Depth = match;
+                    if (match == ReferenceDepth.Behind)
+                    {
+                        needsDepth = true;
+                        continue;
+                    }
+                    if (match != ReferenceDepth.AtSurface) return false;
+                }
+                var occluder = unknown.FirstOrDefault(renderer => renderer != null && renderer.enabled &&
                     renderer.gameObject.activeInHierarchy && !renderer.forceRenderingOff &&
-                    renderer.bounds.IntersectRay(ray, out float distance) && distance <= hit.distance)) break;
+                    renderer.bounds.IntersectRay(ray, out float distance) && distance <= hit.distance);
+                if (occluder != null)
+                {
+                    if (report != null)
+                    {
+                        report.UnknownRenderer = occluder;
+                        report.Reason = ReferencePickReason.UnknownOccluder;
+                    }
+                    return false;
+                }
                 visible = hit;
                 return true;
             }
-            visible = default;
             return false;
         }
 

@@ -1,6 +1,6 @@
 # AmmoGraph.Client
 
-An independent BepInEx addon for [AmmoGraph](https://github.com/AcksBerg/AmmoGraph) and SPT. Version 0.4.11 uses the interactive native Reference Target by default on the supported client. The simulator retains the five-cell native magazine pattern with adjustable Top, Repeating and Bottom sections. It selects a compatible magazine automatically, expands valid patterns to its effective capacity, and imports the editable pattern from saved game presets. Existing partial firing orders remain available until explicitly replaced. Equipment pickers open beside their owning cards, and condition edits retain their artwork. Diagnostics ship with logging disabled. [Runtime diagnostics](docs/runtime-diagnostics.md)
+An independent BepInEx addon for [AmmoGraph](https://github.com/AcksBerg/AmmoGraph) and SPT. Version 0.4.12 uses the interactive native Reference Target by default on the supported client. The simulator retains the five-cell native magazine pattern with adjustable Top, Repeating and Bottom sections. It selects a compatible magazine automatically, expands valid patterns to its effective capacity, and imports the editable pattern from saved game presets. Existing partial firing orders remain available until explicitly replaced. Equipment pickers open beside their owning cards, and condition edits retain their artwork. Diagnostics ship with logging disabled. [Runtime diagnostics](docs/runtime-diagnostics.md)
 
 Open **Ballistics Simulator** to configure virtual protection, review the expanded firing order, and choose a native hit zone and approach. The same tab also includes the ammunition graph, comparison table, and saved preferences. Running simulations and inspecting results from the player-facing UI are planned for Phase 5.
 
@@ -8,7 +8,7 @@ Open **Ballistics Simulator** to configure virtual protection, review the expand
 
 Open **Character → AmmoGraph → Ballistics Simulator**. Click the character to select an impact point or drag horizontally to rotate. Rotation is saved as a display preference and preserves the confirmed ray. The simulator shows an unavailable state if the preview cannot initialize safely. Older zone-based drafts require a new point selection. Saved history remains readable.
 
-In the Magazine editor, Repeating rows are displayed in loading priority. Imported presets retain their native cell values and actual feed order.
+The Magazine editor shows Repeating rows in the same order as the native EFT preset window. Existing patterns and imported presets retain their native cell values and actual feed order.
 
 AmmoGraph uses EFT's native Character tab layout. [Hj’s Improved Tab UI](https://sp-mod.com/mod/3412/hjs-improved-tab-ui) is an optional recommendation for tab ordering, visibility, navigation and overflow. Install it separately if you want those features.
 

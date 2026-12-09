@@ -68,22 +68,6 @@ namespace AmmoGraph.Client
             return new NativeMagazinePattern(cells, preset.TopCount, preset.BottomCount);
         }
 
-        // EFT stores the repeating cells in loading priority, while its stock window displays
-        // them in the reverse order. Show priority top-to-bottom without changing saved preset cells.
-        internal static int DisplayIndex(NativeMagazinePattern pattern, int visualIndex) =>
-            pattern.Section(visualIndex) == 1 ? pattern.BottomCount + pattern.TopStart - 1 - visualIndex : visualIndex;
-
-        static NativeMagazinePattern FlipRepeating(NativeMagazinePattern pattern) => new NativeMagazinePattern(
-            Enumerable.Range(0, NativeMagazinePattern.CellCount).Select(index => pattern.Cells[DisplayIndex(pattern, index)]),
-            pattern.TopCount, pattern.BottomCount);
-
-        internal static NativeMagazinePattern MoveDisplayed(NativeMagazinePattern pattern, int index, bool up)
-        {
-            if (!CanMove(pattern, DisplayIndex(pattern, index), up)) return pattern;
-            var reordered = Move(FlipRepeating(pattern), DisplayIndex(pattern, index), up);
-            return FlipRepeating(reordered);
-        }
-
         internal MagazineImport Import(NativeEditorData native, string template) => Expand(native, template, Caliber, Pattern());
 
         internal static MagazineImport Expand(NativeEditorData native, string template, string caliber, NativeMagazinePattern pattern)

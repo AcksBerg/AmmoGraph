@@ -21,6 +21,8 @@ namespace AmmoGraph.Client
         bool drawing, disposed;
 
         internal double LastMilliseconds { get; private set; }
+        internal int DepthChecks { get; private set; }
+        internal double DepthMilliseconds { get; private set; }
         internal RenderTexture Target => target;
 
         internal ReferenceCameraRender(Camera camera, RawImage image, GameObject content, Light[] lights,
@@ -57,6 +59,48 @@ namespace AmmoGraph.Client
                 LastMilliseconds = 0;
                 return false;
             }
+            return Render(render, target, true);
+        }
+
+        internal Ray RayForTexel(Vector2 viewport)
+        {
+            // Use the rendered pixel center for both visual and native geometry. The confirmed
+            // ray is still the exact ray through that pixel and stays fixed after selection.
+            if (HasImage)
+                viewport = new Vector2((Mathf.Floor(viewport.x * target.width) + .5f) / target.width,
+                    (Mathf.Floor(viewport.y * target.height) + .5f) / target.height);
+            return camera.ViewportPointToRay(viewport);
+        }
+
+        internal ReferenceDepth ProbeDepth(Vector3 point)
+        {
+            if (disposed || drawing || !HasImage || content == null || !content.activeSelf)
+                return ReferenceDepth.Unavailable;
+            long started = Stopwatch.GetTimestamp();
+            try
+            {
+                return ReferenceDepthProbe.Compare(camera, target, point, output =>
+                {
+                    var oldTarget = camera.targetTexture;
+                    try
+                    {
+                        camera.targetTexture = output;
+                        return Render(camera.Render, output, false);
+                    }
+                    finally { if (camera.targetTexture == output) camera.targetTexture = oldTarget; }
+                });
+            }
+            catch (Exception error) when (error is InvalidOperationException || error is ArgumentException ||
+                error is NotSupportedException || error is UnityException) { return ReferenceDepth.Unavailable; }
+            finally
+            {
+                DepthChecks++;
+                DepthMilliseconds += RuntimeDiagnostics.Elapsed(started);
+            }
+        }
+
+        bool Render(Action render, RenderTexture output, bool publish)
+        {
             bool foreign = false;
             var elapsed = Stopwatch.StartNew();
             var before = RenderTexture.active;
@@ -70,7 +114,7 @@ namespace AmmoGraph.Client
                 SetLights(false);
                 if ((other.cullingMask & camera.cullingMask) != 0 && content != null)
                     content.SetActive(false);
-                if (RenderTexture.active == target) RenderTexture.active = before;
+                if (RenderTexture.active == output) RenderTexture.active = before;
             };
             // Suspend our state before existing CameraImage callbacks prepare a nested foreign camera.
             Camera.onPreCull = suspend + Camera.onPreCull;
@@ -78,12 +122,12 @@ namespace AmmoGraph.Client
             {
                 SetLights(true);
                 render();
-                if (!foreign) Publish(target);
+                if (!foreign && publish) Publish(target);
                 return !foreign;
             }
             catch
             {
-                Publish(null);
+                if (publish) Publish(null);
                 throw;
             }
             finally
@@ -92,9 +136,9 @@ namespace AmmoGraph.Client
                 state.Dispose();
                 SetLights(false);
                 if (foreign) Publish(null);
-                if (RenderTexture.active == target) RenderTexture.active = before;
+                if (RenderTexture.active == output) RenderTexture.active = before;
                 drawing = false;
-                LastMilliseconds = elapsed.Elapsed.TotalMilliseconds;
+                if (publish) LastMilliseconds = elapsed.Elapsed.TotalMilliseconds;
             }
         }
 

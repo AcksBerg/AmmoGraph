@@ -44,7 +44,8 @@ namespace AmmoGraph.Client
         Vector3 pivot;
         Vector2 drawnSize;
         string appliedRevision, publishedRevision;
-        bool dirty, disposed, quitting;
+        bool dirty, disposed, quitting, markerCheckPending;
+        float markerStableAt;
         internal bool Ready => !disposed && geometry != null && applied == desired && work?.IsCompleted == true &&
             appliedRevision == publishedRevision && rendering.HasImage;
         internal float Yaw => rotation.CurrentYaw;
@@ -62,6 +63,8 @@ namespace AmmoGraph.Client
         internal int Cameras => camera != null ? 1 : 0;
         internal int Lights => ownedLights.Count(light => light != null);
         internal int RenderTextures => rendering.Target != null ? 1 : 0;
+        internal int DepthChecks => rendering.DepthChecks;
+        internal double DepthMilliseconds => rendering.DepthMilliseconds;
         internal int PendingLoads => work?.IsCompleted == false ? 1 : 0;
         internal int DependencyLeases => model.DependencyLeases;
         internal int SlotCheckouts => model.SlotCheckouts;
@@ -229,6 +232,7 @@ namespace AmmoGraph.Client
             var size = image.rectTransform.rect.size;
             if (!dirty && drawnSize == size)
             {
+                if (markerCheckPending && Time.unscaledTime >= markerStableAt) RefreshMarker();
                 if (DrawCount > 0 && !rendering.HasImage && !host.activeSelf)
                     Fail(new NotSupportedException("A foreign camera overlaps the reference preview"));
                 return;
@@ -311,6 +315,7 @@ namespace AmmoGraph.Client
         {
             if (!Ready) return;
             rotation.Rotate(delta);
+            markerStableAt = Time.unscaledTime + .15f;
             Center();
             dirty = true;
         }
@@ -318,22 +323,82 @@ namespace AmmoGraph.Client
         internal PreciseTargetSelection Pick(PointerEventData pointer, out string zone)
         {
             zone = null;
-            if (!Ready || image.texture == null || pointer.pointerCurrentRaycast.gameObject != image.gameObject) return null;
-            if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(image.rectTransform, pointer.position, pointer.pressEventCamera,
-                out var local) || !image.rectTransform.rect.Contains(local)) return null;
+            if (!Ready || image.texture == null)
+            {
+                ReportInputRejection();
+                return null;
+            }
+            if (pointer.pointerCurrentRaycast.gameObject != image.gameObject ||
+                !RectTransformUtility.ScreenPointToLocalPointInRectangle(image.rectTransform, pointer.position, pointer.pressEventCamera,
+                    out var local) || !image.rectTransform.rect.Contains(local))
+            {
+                ReportInputRejection(ReferencePickReason.Input);
+                return null;
+            }
             var uv = Rect.PointToNormalized(image.rectTransform.rect, local);
-            try { return geometry.Pick(camera.ViewportPointToRay(uv), BuildEquipment(desired), appliedRevision, out zone); }
-            catch (Exception error) { Fail(error); return null; }
+            var reporter = RuntimeDiagnostics.Current;
+            var report = reporter?.TraceReferencePicks == true ? new ReferencePickReport() : null;
+            try
+            {
+                var picked = geometry.Pick(rendering.RayForTexel(uv), BuildEquipment(desired), appliedRevision, out zone, report, rendering.ProbeDepth);
+                if (picked == null && report != null) reporter.ReferencePickRejected(report, DescribeEquipment(report), uv, Yaw);
+                return picked;
+            }
+            catch (Exception error)
+            {
+                if (report != null)
+                {
+                    report.Reason = ReferencePickReason.Pose;
+                    reporter.ReferencePickRejected(report, DescribeEquipment(report), uv, Yaw);
+                }
+                Fail(error);
+                return null;
+            }
+        }
+
+        internal void ReportInputRejection(ReferencePickReason? reason = null)
+        {
+            var reporter = RuntimeDiagnostics.Current;
+            if (reporter?.TraceReferencePicks != true) return;
+            var report = new ReferencePickReport { Reason = reason ?? (appliedRevision != publishedRevision ||
+                applied != null && applied != desired ? ReferencePickReason.Revision : ReferencePickReason.Readiness) };
+            reporter.ReferencePickRejected(report, DescribeEquipment(report), yaw: Yaw);
+        }
+
+        string DescribeEquipment(ReferencePickReport report)
+        {
+            var renderer = report.UnknownRenderer ?? report.Surface?.Renderer;
+            var body = loader.PlayerBody;
+            var items = equipment.GetAllItems().Where(item => item.CurrentAddress?.Container is Slot);
+            if (renderer != null && body != null)
+            {
+                foreach (var spec in desired.Equipment)
+                {
+                    var modelSlot = body.SlotViews.GetByKey((EquipmentSlot)Enum.Parse(typeof(EquipmentSlot), spec.Slot));
+                    if (modelSlot?.Model == null || !renderer.transform.IsChildOf(modelSlot.Model.transform)) continue;
+                    items = items.Where(item => ArmorState.SlotPath(item).Split('/')[0] == spec.Slot);
+                    break;
+                }
+            }
+            return string.Join(",", items.Take(24).Select(item => ArmorState.SlotPath(item) + "=" + item.StringTemplateId));
         }
 
         void RefreshMarker()
         {
             var target = desired.PreciseTarget;
             Vector3 viewport = default;
+            markerCheckPending = false;
             bool visible = target != null && desired.TargetMatchesEquipment && target.GeometryDigest == editor.Adapter().GetCatalog().GeometryDigest &&
-                geometry.CanShow(camera, target.MarkerAnchor, out viewport);
+                geometry.CanShow(camera, target.MarkerAnchor, out viewport, rendering.RayForTexel, MarkerDepth);
             marker.gameObject.SetActive(visible);
             if (visible) marker.rectTransform.anchorMin = marker.rectTransform.anchorMax = new Vector2(viewport.x, viewport.y);
+        }
+
+        ReferenceDepth MarkerDepth(Vector3 point)
+        {
+            if (Time.unscaledTime >= markerStableAt) return rendering.ProbeDepth(point);
+            markerCheckPending = true;
+            return ReferenceDepth.Unavailable;
         }
 
         void Fail(Exception error)

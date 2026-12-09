@@ -1,6 +1,6 @@
 # AmmoGraph.Client runtime diagnostics
 
-The 0.4.11 archive supports diagnostics through the existing BepInEx plugin configuration. Exit EFT before replacing the DLL. Keep any earlier DLL outside the plugins directory. The same workspace and plugin GUID are used. Diagnostic modes require no launcher arguments.
+The 0.4.12 archive supports diagnostics through the existing BepInEx plugin configuration. Exit EFT before replacing the DLL. Keep any earlier DLL outside the plugins directory. The same workspace and plugin GUID are used. Diagnostic modes require no launcher arguments.
 
 Open AmmoGraph.Client in BepInEx Configuration Manager, or edit `BepInEx/config/com.acksberg.ammograph.client.cfg` with EFT closed. All diagnostic settings apply on the next full game restart. The production build defaults to Full with all four logging switches off. The opt-in diagnostic build defaults those switches to true. Existing saved values take precedence. The legacy `-ammograph-lifecycle` flag still enables lifecycle logging.
 
@@ -61,3 +61,5 @@ For a Linux-side cross-check, run `python3 tools/sample-eft-linux.py <linux-pid>
 Resource samples report owned preview instances, scenes, pending scene unloads, cameras, lights, render textures, geometry proxies and baked meshes. Pending model work and the tracked root model dependency lease are counted separately. Slot pool checkout and return totals come from handoff and return boundaries already scoped to addon-owned bodies. Render attempts, completed renders and their cumulative and peak synchronous durations are measured independently of model loading.
 
 The logical close and completed drain are separate lifecycle records. A successful drain has no scene or tracked dependency lease. Transitive native leases and foreign plugin resources report `unavailable`. Pending graphics destruction is counted as a release request. An isolated coverage-only scene contributes to the scene and unload counters without creating a camera or a texture.
+
+With lifecycle logging enabled, deliberate Reference Target selection failures record the rejection boundary and available surface, material and native contact details. Equivalent failures are rate-limited. No hover or idle-frame records are emitted for this purpose. Resource samples report synchronous optical depth checks separately from published renders. A depth check uses scoped working resources which are relinquished before it returns. Owned rigid query meshes contribute to the existing owned mesh count.
