@@ -5,7 +5,7 @@ using System.Diagnostics;
 
 namespace AmmoGraph.Client
 {
-    [BepInPlugin("com.acksberg.ammograph.client", "AmmoGraph.Client", "0.4.9")]
+    [BepInPlugin("com.acksberg.ammograph.client", "AmmoGraph.Client", DiagnosticSettings.ReleaseVersion)]
     public sealed class ClientPlugin : BaseUnityPlugin
     {
         static DiagnosticSettings startupSettings;
@@ -62,6 +62,8 @@ namespace AmmoGraph.Client
 #endif
             Application = new ClientApplication(directory, settings.ObserveGame, settings.Reference, settings.Character);
             if (!settings.Character) return;
+            ReferenceTargetPreview.Enabled = Config.Bind("Experimental", "EnableNativeReferenceTarget", false,
+                "Enable the experimental interactive Reference Target for local user acceptance. Restart EFT to apply.").Value;
             try { character = new CharacterTabs(Application, Logger.LogInfo); }
             catch (Exception error) { Logger.LogError(error); }
         }

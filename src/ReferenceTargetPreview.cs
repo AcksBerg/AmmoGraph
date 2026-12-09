@@ -19,7 +19,6 @@ namespace AmmoGraph.Client
 {
     internal sealed class ReferenceTargetPreview : IDisposable
     {
-        // The mounted fixture opts in locally until the package's complete ownership checks pass.
         internal static bool Enabled { get; set; }
         static Task draining;
         readonly NativeEditorData editor;

@@ -11,6 +11,7 @@ namespace AmmoGraph.Client
             ["Editor.ZoneList"] = new[] { "Hit-zone list", "Trefferzonenliste" },
             ["Editor.LegacyTarget"] = new[] { "Legacy target", "Klassisches Ziel" },
             ["Editor.ReferenceUnavailable"] = new[] { "Character preview unavailable", "Charaktervorschau nicht verfügbar" },
+            ["Editor.ReferenceSavedPoint"] = new[] { "Saved precise point retained until you choose a legacy target.", "Der gespeicherte Trefferpunkt bleibt erhalten, bis du ein klassisches Ziel wählst." },
             ["Editor.ReferencePointUnavailable"] = new[] { "Impact point unavailable. Select a visible point.", "Trefferpunkt nicht verfügbar. Wähle einen sichtbaren Punkt." },
             ["Editor.ReferenceClick"] = new[] { "Click to select an impact point", "Klicke auf einen Trefferpunkt" },
             ["Editor.ReferenceLoading"] = new[] { "Loading character…", "Charakter wird geladen…" },

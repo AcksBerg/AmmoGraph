@@ -114,6 +114,7 @@ namespace AmmoGraph.Client
                 zones = Array.Empty<HitZoneDescriptor>();
                 observed = null;
                 CloseAllModals();
+                CloseReferenceCharacter();
                 dirty = true;
             }
             if (native == null && !catalogFailed && application.NativeAvailabilityIssue == null)
@@ -285,7 +286,11 @@ namespace AmmoGraph.Client
                 magazineHeight = DrawPanel(magazinePanel, flow => { DrawLocalIssue(flow, 1); if (native != null) DrawMagazine(flow); });
             if (dirty || targetDirty)
             {
-                if (referenceImage != null) referenceImage.transform.SetParent(root, false);
+                if (referenceImage != null)
+                {
+                    if (native != null && ShowReferenceCharacter) referenceImage.transform.SetParent(root, false);
+                    else CloseReferenceCharacter();
+                }
                 DrawPanel(targetScroll.content, flow => { DrawLocalIssue(flow, 2); if (native != null) DrawTarget(flow); });
             }
             EditorFlow.Place(gearPanel, 0, 1, 0, gearHeight);
@@ -500,6 +505,7 @@ namespace AmmoGraph.Client
 
         RectTransform PushPopup(string name, float left, float bottom, float right, float top)
         {
+            InterruptReferenceGesture();
             ClearProtectionTip();
             if (modal != null)
             {

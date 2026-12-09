@@ -7,12 +7,13 @@ namespace AmmoGraph.Client
 
     internal sealed class DiagnosticSettings
     {
+        internal const string ReleaseVersion = "0.4.10";
 #if AMMOGRAPH_RUNTIME_DIAGNOSTICS
         internal const bool DefaultLogging = true;
-        internal const string Build = "0.4.9-Development";
+        internal const string Build = ReleaseVersion + "-Development";
 #else
         internal const bool DefaultLogging = false;
-        internal const string Build = "0.4.9";
+        internal const string Build = ReleaseVersion;
 #endif
         internal readonly DiagnosticStartupMode Mode;
         internal readonly bool Lifecycle, Performance, Resources, Icons;

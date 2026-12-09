@@ -554,14 +554,20 @@ namespace AmmoGraph.Client
         void DrawTarget(EditorFlow flow)
         {
             flow.Text(T("Editor.Target"), 42, 23, GraphUi.Accent);
-            if (ReferenceTargetPreview.Enabled) DrawReferenceCharacter(flow);
-            else DrawLegacyProjection(flow);
+            if (ShowReferenceCharacter) DrawReferenceCharacter(flow);
+            else
+            {
+                if (ReferenceTargetPreview.Enabled) flow.Text(T("Editor.ReferenceUnavailable"), 27, 15, GraphUi.Muted);
+                if (Draft.TargetKind == TargetSelectionKind.Precise) flow.Text(T("Editor.ReferenceSavedPoint"), 34, 15, GraphUi.Muted);
+                DrawLegacyProjection(flow);
+            }
             var active = selectedZone();
             DrawTargetOptions(flow, active);
         }
 
         void DrawLegacyProjection(EditorFlow flow)
         {
+            bool legacy = Draft.TargetKind == TargetSelectionKind.Legacy;
             flow.Text(T("Editor.Pose"), 27, 15, GraphUi.Muted);
             var direction = flow.Row(34, GraphUi.Background);
             var isSide = Draft.Approach == ImpactApproach.Left || Draft.Approach == ImpactApproach.Right;
@@ -571,15 +577,15 @@ namespace AmmoGraph.Client
                 var approach = approaches[i];
                 var button = Button(direction, i / 4f, (i + 1) / 4f, T(i == 2 ? "Editor.Side" : "Editor." + approach),
                     () => SetTarget(Draft.HitZone, approach, Draft.PelletHitPercent));
-                if (i == 2 ? isSide : approach == Draft.Approach) button.image.color = GraphUi.Selected;
+                if (legacy && (i == 2 ? isSide : approach == Draft.Approach)) button.image.color = GraphUi.Selected;
             }
             if (isSide)
             {
                 var side = flow.Row(29);
                 Button(side, 0, .5f, T("Editor.Left"), () => SetTarget(Draft.HitZone, ImpactApproach.Left, Draft.PelletHitPercent))
-                    .image.color = Draft.Approach == ImpactApproach.Left ? GraphUi.Selected : GraphUi.Field;
+                    .image.color = legacy && Draft.Approach == ImpactApproach.Left ? GraphUi.Selected : GraphUi.Field;
                 Button(side, .5f, 1, T("Editor.Right"), () => SetTarget(Draft.HitZone, ImpactApproach.Right, Draft.PelletHitPercent))
-                    .image.color = Draft.Approach == ImpactApproach.Right ? GraphUi.Selected : GraphUi.Field;
+                    .image.color = legacy && Draft.Approach == ImpactApproach.Right ? GraphUi.Selected : GraphUi.Field;
             }
             var view = flow.Row(35, GraphUi.Background);
             Button(view, 0, .33f, T("Editor.TorsoView"), () => SetHeadDetail(false))
@@ -587,7 +593,7 @@ namespace AmmoGraph.Client
             Button(view, .33f, .66f, T("Editor.HeadDetail"), () => SetHeadDetail(true))
                 .image.color = HeadDetail ? GraphUi.Selected : GraphUi.Field;
             Button(view, .66f, 1, T("Editor.ZoneList"), () => OpenZonePicker(null));
-            var active = selectedZone();
+            var active = legacy ? selectedZone() : null;
             if (zones.Count != 0)
             {
                 float height = Mathf.Clamp(targetScroll.viewport.rect.height - (isSide ? 225 : 195), 255, 540);
@@ -610,7 +616,7 @@ namespace AmmoGraph.Client
                 };
                 describe(null);
                 graphic.gameObject.AddComponent<HitZoneProjection>().Bind(native.Adapter().GetCatalog(), Draft.Approach, HeadDetail,
-                    Draft.HitZone, id => SetTarget(id, Draft.Approach, Draft.PelletHitPercent), describe);
+                    active?.Id, id => SetTarget(id, Draft.Approach, Draft.PelletHitPercent), describe);
             }
         }
 

@@ -13,6 +13,7 @@ namespace AmmoGraph.Client
         TextMeshProUGUI referenceStatus;
         ReferenceTargetPreview characterPreview;
         bool referenceUnavailable, legacyTargetOpen, referenceClickRejected;
+        bool ShowReferenceCharacter => ReferenceTargetPreview.Enabled && !referenceUnavailable && application.NativeAvailabilityIssue == null;
 
         void DrawReferenceCharacter(EditorFlow flow)
         {
@@ -21,6 +22,7 @@ namespace AmmoGraph.Client
             {
                 referenceImage = GraphUi.Rect("Native reference character", space).gameObject.AddComponent<RawImage>();
                 var input = referenceImage.gameObject.AddComponent<ReferenceCharacterPointer>();
+                input.OwnsInput = () => modal == null && characterPreview?.Ready == true;
                 input.Move = delta => characterPreview?.Rotate(delta);
                 input.Select = SelectReferenceCharacter;
             }
@@ -39,21 +41,31 @@ namespace AmmoGraph.Client
 
         void TickReferenceCharacter()
         {
-            if (!ReferenceTargetPreview.Enabled || referenceImage == null || native == null) return;
-            if (characterPreview == null && !referenceUnavailable && ReferenceTargetPreview.CanOpen && application.NativeAvailabilityIssue == null)
+            if (referenceImage == null) return;
+            if (!ShowReferenceCharacter || native == null)
+            {
+                CloseReferenceCharacter();
+                targetDirty = true;
+                return;
+            }
+            if (characterPreview == null && ReferenceTargetPreview.CanOpen)
             {
                 try { characterPreview = new ReferenceTargetPreview(native, Draft, referenceImage, log); }
                 catch (Exception issue)
                 {
-                    referenceUnavailable = true;
-                    log?.Invoke("Reference target unavailable · " + issue.Message);
+                    FallBackToLegacyReference(issue.Message);
+                    return;
                 }
             }
             characterPreview?.Tick(Draft);
+            if (characterPreview?.Issue is string unavailable)
+            {
+                FallBackToLegacyReference(unavailable);
+                return;
+            }
             if (referenceStatus == null) return;
             var selected = selectedZone();
-            if (referenceUnavailable || characterPreview?.Issue != null) referenceStatus.text = T("Editor.ReferenceUnavailable");
-            else if (referenceClickRejected) referenceStatus.text = T("Editor.ReferencePointUnavailable");
+            if (referenceClickRejected) referenceStatus.text = T("Editor.ReferencePointUnavailable");
             else if (Draft.TargetKind == TargetSelectionKind.Precise && !Draft.TargetMatchesEquipment)
                 referenceStatus.text = T("Editor.ReferencePointUnavailable");
             else if (selected != null) referenceStatus.text = Draft.TargetKind == TargetSelectionKind.Legacy
@@ -63,11 +75,24 @@ namespace AmmoGraph.Client
 
         void SelectReferenceCharacter(PointerEventData pointer)
         {
-            if (characterPreview == null || modal != null || inspections.Count != 0) return;
+            if (characterPreview == null || modal != null) return;
             var pick = characterPreview.Pick(pointer, out string zone);
             referenceClickRejected = pick == null;
             if (pick == null) return;
             Commit(EditorDraft.WithPreciseTarget(Draft, zone, pick));
+        }
+
+        void InterruptReferenceGesture()
+        {
+            if (referenceImage != null) referenceImage.GetComponent<ReferenceCharacterPointer>().CancelGesture();
+        }
+
+        void FallBackToLegacyReference(string reason)
+        {
+            if (characterPreview?.Issue == null) log?.Invoke("Reference target unavailable · " + reason);
+            CloseReferenceCharacter();
+            referenceUnavailable = true;
+            targetDirty = true;
         }
 
         void CloseReferenceCharacter()
@@ -82,8 +107,9 @@ namespace AmmoGraph.Client
     }
 
     internal sealed class ReferenceCharacterPointer : MonoBehaviour, IPointerDownHandler, IPointerUpHandler, IPointerClickHandler,
-        IBeginDragHandler, IDragHandler, IEndDragHandler, IPointerExitHandler
+        IBeginDragHandler, IDragHandler, IEndDragHandler, IPointerExitHandler, ICancelHandler
     {
+        internal Func<bool> OwnsInput;
         internal Action<float> Move;
         internal Action<PointerEventData> Select;
         int pointer;
@@ -91,29 +117,40 @@ namespace AmmoGraph.Client
 
         public void OnPointerDown(PointerEventData value)
         {
-            if (value.button != PointerEventData.InputButton.Left || pressed || value.pointerCurrentRaycast.gameObject != gameObject) return;
+            if (value.button != PointerEventData.InputButton.Left || pressed || !OwnsPoint(value)) return;
             pointer = value.pointerId;
             pressed = true;
             dragging = click = false;
         }
         public void OnPointerUp(PointerEventData value)
         {
-            if (value.pointerId != pointer || value.button != PointerEventData.InputButton.Left) return;
-            click = pressed && !dragging;
-            pressed = false;
+            if (!Matches(value)) return;
+            click = pressed && !dragging && OwnsPoint(value);
+            pressed = dragging = false;
         }
         public void OnPointerClick(PointerEventData value)
         {
-            if (!click || value.pointerId != pointer || value.button != PointerEventData.InputButton.Left) return;
+            if (!click || !Matches(value)) return;
             click = false;
-            Select?.Invoke(value);
+            if (OwnsPoint(value)) Select?.Invoke(value);
         }
-        public void OnBeginDrag(PointerEventData value) { if (pressed && value.pointerId == pointer) dragging = true; }
-        public void OnDrag(PointerEventData value) { if (pressed && dragging && value.pointerId == pointer) Move?.Invoke(value.delta.x); }
-        public void OnEndDrag(PointerEventData value) { if (value.pointerId == pointer) pressed = dragging = click = false; }
+        public void OnBeginDrag(PointerEventData value) { if (pressed && Matches(value)) dragging = true; }
+        public void OnDrag(PointerEventData value)
+        {
+            if (pressed && dragging && Matches(value) && OwnsInput?.Invoke() == true) Move?.Invoke(value.delta.x);
+        }
+        public void OnEndDrag(PointerEventData value) { if (Matches(value)) CancelGesture(); }
         public void OnPointerExit(PointerEventData value)
         {
             if (value.pointerId == pointer && !dragging) pressed = click = false;
         }
+
+        public void OnCancel(BaseEventData value) => CancelGesture();
+        void OnDisable() => CancelGesture();
+        void OnApplicationFocus(bool focused) { if (!focused) CancelGesture(); }
+        internal void CancelGesture() => pressed = dragging = click = false;
+
+        bool Matches(PointerEventData value) => value.pointerId == pointer && value.button == PointerEventData.InputButton.Left;
+        bool OwnsPoint(PointerEventData value) => OwnsInput?.Invoke() == true && value.pointerCurrentRaycast.gameObject == gameObject;
     }
 }

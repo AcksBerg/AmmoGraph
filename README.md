@@ -1,8 +1,21 @@
 # AmmoGraph.Client
 
-An independent BepInEx addon for [AmmoGraph](https://github.com/AcksBerg/AmmoGraph) and SPT. Version 0.4.9 uses one five-cell native magazine pattern with adjustable Top, Repeating and Bottom sections. It selects a compatible magazine automatically, expands valid patterns to its effective capacity, and imports the editable pattern from saved game presets. Existing partial firing orders remain available until explicitly replaced. Equipment pickers open beside their owning cards, and condition edits retain their artwork. Diagnostics ship with logging disabled. [Runtime diagnostics](docs/runtime-diagnostics.md)
+An independent BepInEx addon for [AmmoGraph](https://github.com/AcksBerg/AmmoGraph) and SPT. Version 0.4.10 is a local user-acceptance candidate with an opt-in experimental Reference Target. The simulator retains the five-cell native magazine pattern with adjustable Top, Repeating and Bottom sections. It selects a compatible magazine automatically, expands valid patterns to its effective capacity, and imports the editable pattern from saved game presets. Existing partial firing orders remain available until explicitly replaced. Equipment pickers open beside their owning cards, and condition edits retain their artwork. Diagnostics ship with logging disabled. [Runtime diagnostics](docs/runtime-diagnostics.md)
 
 Open **Ballistics Simulator** to configure virtual protection, review the expanded firing order, and choose a native hit zone and approach. The same tab also includes the ammunition graph, comparison table, and saved preferences. Running simulations and inspecting results from the player-facing UI are planned for Phase 5.
+
+## Experimental Reference Target
+
+The legacy target is the default. To try the interactive character, launch EFT once to generate the configuration, then exit. In `BepInEx/config/com.acksberg.ammograph.client.cfg`, set the following entry and restart EFT.
+
+```ini
+[Experimental]
+EnableNativeReferenceTarget = true
+```
+
+Open **Character → AmmoGraph → Ballistics Simulator**. Click the character to select a point, or drag horizontally to rotate. Rotation preserves your confirmed point. An Inspect window blocks picking over its own area, and a modal picker blocks the preview until it closes. Use **Legacy target** if you prefer the zone and approach controls. Set the option to `false` and restart to return to the original panel.
+
+The candidate was tested with Unity pointer events in the mounted simulator. Stable OS-level click and drag remain part of local user acceptance because the disposable Wine environment moved the pointer outside the viewport during a press. Unverified surfaces remain unavailable, and a preview that cannot initialize returns to the legacy panel.
 
 AmmoGraph uses EFT's native Character tab layout. [Hj’s Improved Tab UI](https://sp-mod.com/mod/3412/hjs-improved-tab-ui) is an optional recommendation for tab ordering, visibility, navigation and overflow. Install it separately if you want those features.
 
