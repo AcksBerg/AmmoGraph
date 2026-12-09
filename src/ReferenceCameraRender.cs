@@ -28,6 +28,7 @@ namespace AmmoGraph.Client
         {
             this.camera = camera;
             this.image = image;
+            Publish(null);
             this.content = content;
             this.lights = lights;
             this.depth = depth;
@@ -44,14 +45,18 @@ namespace AmmoGraph.Client
         {
             if (drawing || other == camera || content == null || !content.activeSelf || (other.cullingMask & camera.cullingMask) == 0) return;
             content.SetActive(false);
-            image.texture = null;
+            Publish(null);
         }
 
         internal bool Draw() => Draw(camera.Render);
 
         internal bool Draw(Action render)
         {
-            if (disposed || drawing || !image.isActiveAndEnabled || !EnsureTarget()) return false;
+            if (disposed || drawing || !image.isActiveAndEnabled || !EnsureTarget())
+            {
+                LastMilliseconds = 0;
+                return false;
+            }
             bool foreign = false;
             var elapsed = Stopwatch.StartNew();
             var before = RenderTexture.active;
@@ -73,12 +78,12 @@ namespace AmmoGraph.Client
             {
                 SetLights(true);
                 render();
-                if (!foreign) image.texture = target;
+                if (!foreign) Publish(target);
                 return !foreign;
             }
             catch
             {
-                image.texture = null;
+                Publish(null);
                 throw;
             }
             finally
@@ -86,11 +91,27 @@ namespace AmmoGraph.Client
                 Camera.onPreCull -= suspend;
                 state.Dispose();
                 SetLights(false);
-                if (foreign) image.texture = null;
+                if (foreign) Publish(null);
                 if (RenderTexture.active == target) RenderTexture.active = before;
                 drawing = false;
                 LastMilliseconds = elapsed.Elapsed.TotalMilliseconds;
             }
+        }
+
+        void Publish(RenderTexture texture)
+        {
+            if (image == null) return;
+            image.texture = texture;
+            image.color = texture != null ? Color.white : Color.clear;
+        }
+
+        internal bool HasImage => target != null && target.IsCreated() && image != null && image.texture == target;
+
+        internal bool HideLostImage()
+        {
+            if (image == null || ReferenceEquals(image.texture, null) || HasImage) return false;
+            Publish(null);
+            return true;
         }
 
         bool EnsureTarget()
@@ -123,7 +144,7 @@ namespace AmmoGraph.Client
         {
             if (target == null) return;
             if (camera != null && camera.targetTexture == target) camera.targetTexture = null;
-            if (image != null && image.texture == target) image.texture = null;
+            if (image != null && image.texture == target) Publish(null);
             target.Release();
             Object.Destroy(target);
             target = null;

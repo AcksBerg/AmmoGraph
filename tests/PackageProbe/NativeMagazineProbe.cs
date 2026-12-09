@@ -204,21 +204,22 @@ public sealed class NativeMagazineProbe : BaseUnityPlugin
         Check(InvalidRows() == 0 && Order.Length == 30 && Order.All(round => round == Pso), "selecting one repeating cartridge fills the stock magazine");
         ScreenCapture.CaptureScreenshot("phase49-valid.png");
         yield return Frame;
-        yield return PickCell(1, Luger);
-        yield return Frame;
-        Click(Cell(1), "Native move up");
-        yield return Frame;
-        Check(Read(Cells.ElementAt(2), "Template") as string == Luger && Read(Cells.ElementAt(1), "Template") as string == Pso,
-            "arrow inside a section swapped the two cells");
-        Click(Cell(2), "Native move down");
+        yield return PickCell(3, Luger);
         yield return Frame;
         Click(Cell(3), "Native move up");
         yield return Frame;
+        Check(Read(Cells.ElementAt(2), "Template") as string == Luger && Read(Cells.ElementAt(3), "Template") as string == Pso,
+            "arrow inside Repeating swaps the two visually adjacent cells");
+        Click(Cell(2), "Native move down");
+        yield return Frame;
+        Click(Cell(1), "Native move up");
+        yield return Frame;
         Check((int)Read(Pattern, "TopCount") == 2 && (int)Read(Pattern, "BottomCount") == 1 &&
-            Read(Cells.ElementAt(2), "Template") as string == Pso, "arrow changes the native boundary without moving cartridge cells");
+            Read(Cells.ElementAt(1), "Template") as string == Pso && Read(Cells.ElementAt(2), "Template") as string == Luger,
+            "arrow changes the native partition and retains the remaining displayed row order");
         ScreenCapture.CaptureScreenshot("phase49-boundaries.png");
         yield return Frame;
-        Click(Cell(1), "Native move down");
+        Click(Cell(2), "Native move down");
         yield return Frame;
         Check((int)Read(Pattern, "BottomCount") == 2 && Order.Length == 30, "bottom grew while one repeating cell remained");
         yield return PickCell(2, null);
@@ -253,8 +254,11 @@ public sealed class NativeMagazineProbe : BaseUnityPlugin
         var completed = Draft;
         Call(view, "SetPatternCount", 4, 500d);
         yield return Frame;
-        Check(Order.Length == 0 && (int)Read(Cells.ElementAt(4), "Count") == 500,
-            "fixed sections above capacity remained editable with no firing order");
+        int capacity = modded ? 37 : 21;
+        Check(Order.Length == capacity && (int)Read(Cells.ElementAt(4), "Count") == 500 &&
+            Order.Take(capacity - 2).All(round => round == "56d59d3ad2720bdb418b4577") &&
+            Order.Skip(capacity - 2).All(round => round == Pso),
+            "EFT truncates the oversized Top group after inserting the two Bottom cartridges");
         Call(view, "Commit", completed);
         var assembly = completed.GetType().Assembly;
         var import = Activator.CreateInstance(assembly.GetType("AmmoGraph.Client.MagazineImport"),

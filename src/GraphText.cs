@@ -22,7 +22,7 @@ namespace AmmoGraph.Client
             ["Graph.Labels"] = new[] { "Ammunition labels", "Munitionsnamen" },
             ["Graph.Table"] = new[] { "Ammunition table", "Munitionstabelle" },
             ["Graph.Saving"] = new[] { "Saving settings…", "Einstellungen werden gespeichert…" },
-            ["Graph.ReferenceExplanation"] = new[] { "Reference Shots to Kill are server statistics. Scroll to zoom, drag to pan, and click a point to select ammunition.", "Referenzwerte für Schüsse bis zum Tod stammen vom Server. Scrollen zoomt, Ziehen verschiebt und ein Klick wählt Munition." },
+            ["Graph.ReferenceExplanation"] = new[] { "Scroll to zoom, drag to pan, and click a point to select ammunition.", "Scrollen zoomt, Ziehen verschiebt und ein Klick wählt Munition." },
             ["Graph.ReferenceShort"] = new[] { "Comparison uses AmmoGraph server data.", "Der Vergleich verwendet AmmoGraph-Serverdaten." },
             ["Graph.XAxis"] = new[] { "Horizontal axis", "Horizontale Achse" },
             ["Graph.YAxis"] = new[] { "Vertical axis", "Vertikale Achse" },

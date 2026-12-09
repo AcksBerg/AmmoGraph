@@ -26,6 +26,7 @@ namespace AmmoGraph.Client
         readonly PlayerVisualRepresentation visual;
         DependencyGraph<IEasyBundle>.Token retained;
         readonly PlayerModelLoader loader;
+        readonly bool measure;
         readonly CancellationTokenSource shutdown = new CancellationTokenSource();
         TaskCompletionSource<bool> bundleHandoff;
         Task nativeBundles, loading, closing;
@@ -39,10 +40,15 @@ namespace AmmoGraph.Client
         internal int RecoveredSlotCheckouts => slotsOwned?.UnpublishedReturns ?? 0;
         internal int RecoveredSlotReturns => slotsOwned?.CompletedReturns ?? 0;
 
-        internal ReferenceModelLoad(PlayerModelLoader loader, PlayerVisualRepresentation visual)
+        internal int SlotCheckouts => slotsOwned?.Checkouts ?? 0;
+        internal int SlotReturns => slotsOwned?.Returns ?? 0;
+        internal int DependencyLeases => !cleared && (retained != null || Transferred) ? 1 : 0;
+
+        internal ReferenceModelLoad(PlayerModelLoader loader, PlayerVisualRepresentation visual, bool measure = false)
         {
             this.loader = loader;
             this.visual = visual;
+            this.measure = measure;
         }
 
         internal Task Load(Transform host, int layer)
@@ -59,7 +65,7 @@ namespace AmmoGraph.Client
             if (starting != null || Acquired != 0 || loader.ModelPlayerPoser != null || AssignedToken?.GetValue(loader) != null)
                 throw new InvalidOperationException("Reference model load requires a fresh native loader");
             var moveNext = VerifyBoundary();
-            slotsOwned = new ReferenceSlotOwnership(loader);
+            slotsOwned = new ReferenceSlotOwnership(loader, measure);
             registration = new ReferencePoseRegistration(loader);
             var harmony = new Harmony(PatchId);
             try

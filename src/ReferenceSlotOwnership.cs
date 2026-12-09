@@ -16,14 +16,18 @@ namespace AmmoGraph.Client
         static readonly FieldInfo BodyField = AccessTools.Field(typeof(PlayerBody.SlotView), "_playerBody");
         static readonly FieldInfo ModelField = AccessTools.Field(typeof(PlayerBody.SlotView), "_model");
         readonly PlayerModelLoader loader;
+        readonly bool measure;
         Exception retryableReturn;
 
         internal int UnpublishedReturns { get; private set; }
         internal int CompletedReturns { get; private set; }
+        internal int Checkouts { get; private set; }
+        internal int Returns { get; private set; }
 
-        internal ReferenceSlotOwnership(PlayerModelLoader loader)
+        internal ReferenceSlotOwnership(PlayerModelLoader loader, bool measure = false)
         {
             this.loader = loader;
+            this.measure = measure;
             var create = AccessTools.Method(typeof(PlayerBody.SlotView), nameof(PlayerBody.SlotView.CreateAndParent));
             var destroy = AccessTools.Method(typeof(PlayerBody.SlotView), nameof(PlayerBody.SlotView.DestroyCurrentModel));
             Verify(create, destroy);
@@ -33,7 +37,8 @@ namespace AmmoGraph.Client
                 try
                 {
                     harmony.Patch(create, finalizer: new HarmonyMethod(AccessTools.Method(typeof(ReferenceSlotOwnership), nameof(EndHandoff))));
-                    harmony.Patch(destroy, finalizer: new HarmonyMethod(AccessTools.Method(typeof(ReferenceSlotOwnership), nameof(EndReturn))));
+                    harmony.Patch(destroy, prefix: new HarmonyMethod(AccessTools.Method(typeof(ReferenceSlotOwnership), nameof(BeginReturn))),
+                        finalizer: new HarmonyMethod(AccessTools.Method(typeof(ReferenceSlotOwnership), nameof(EndReturn))));
                 }
                 catch
                 {
@@ -70,18 +75,36 @@ namespace AmmoGraph.Client
 
         static void EndHandoff(PlayerBody.SlotView __instance, PlayerBody __0, GameObject __1, Exception __exception)
         {
-            if (__exception == null || __1 == null || ReferenceEquals(__instance.Model, __1)) return;
+            if (__1 == null) return;
             var owner = FindOwner(__0);
             if (owner == null || !ReferenceEquals(BodyField.GetValue(__instance), __0)) return;
+            bool measured = owner.measure && __1.GetComponent<AssetPoolObject>() != null;
+            if (measured) owner.Checkouts++;
+            if (__exception == null || ReferenceEquals(__instance.Model, __1)) return;
             AssetPoolObject.ReturnToPool(__1, true);
             owner.UnpublishedReturns++;
+            if (measured) owner.Returns++;
         }
 
-        static void EndReturn(PlayerBody.SlotView __instance, Exception __exception)
+        static void BeginReturn(PlayerBody.SlotView __instance, out GameObject __state)
         {
-            if (__exception == null) return;
+            __state = null;
+            var owner = FindOwner((PlayerBody)BodyField.GetValue(__instance));
+            if (owner?.measure != true) return;
+            var model = __instance.Model;
+            if (model != null && model.GetComponent<AssetPoolObject>() != null) __state = model;
+        }
+
+        static void EndReturn(PlayerBody.SlotView __instance, GameObject __state, Exception __exception)
+        {
+            if (__exception == null && ReferenceEquals(__state, null)) return;
             var owner = FindOwner((PlayerBody)BodyField.GetValue(__instance));
             if (owner == null) return;
+            if (__exception == null)
+            {
+                if (!ReferenceEquals(__instance.Model, __state)) owner.Returns++;
+                return;
+            }
             var model = __instance.Model;
             if (ReferenceEquals(model, null)) return;
             if (model != null && model.GetComponent<AssetPoolObject>()?.IsInPool != true) return;
@@ -89,6 +112,7 @@ namespace AmmoGraph.Client
             ModelField.SetValue(__instance, null);
             owner.retryableReturn = __exception;
             owner.CompletedReturns++;
+            if (ReferenceEquals(model, __state)) owner.Returns++;
         }
 
         internal bool TakeRetry(Exception failure)

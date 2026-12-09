@@ -165,6 +165,18 @@ internal static class AssemblyChecks
         Calls(preset.Methods.Single(method => method.Name == "Import"), "Expand");
         Calls(preset.Methods.Single(method => method.Name == "Expand"), "RequireMainThread", "get_HasRepeatingAmmo", "SetItem", "GetMagTemplate", "ToArray", "Reverse");
         Calls(preset.Methods.Single(method => method.Name == "Move"), "CanMove", "set_TopCount", "set_BottomCount");
+        Calls(preset.Methods.Single(method => method.Name == "MoveDisplayed"), "FlipRepeating", "Move");
+        var magWindow = game.GetType("EFT.UI.Builds.MagPresetsWindow/CG_LoadMagClickHandler");
+        var nativeUi = game.GetType("EFT.UI.ItemUiContext/CG_ApplyMagPreset");
+        Calls(magWindow.Methods.Single(method => method.Name == "MoveNext"), "ApplyMagPreset");
+        Calls(nativeUi.Methods.Single(method => method.Name == "MoveNext"), "Apply", "FlushOperationQueue");
+        Calls(game.GetType("EFT.InventoryLogic.Magazine").Methods.Single(method => method.Name == "FirstRealAmmo"), "get_Last");
+        var referenceView = addon.GetType("AmmoGraph.Client.ReferenceTargetPreview");
+        Calls(referenceView.Methods.Single(method => method.Name == "Tick"), "HideLostImage", "ChangeEquipment", "Draw");
+        Calls(editor.Methods.Single(method => method.Name == "VisorActions"), "CreatePresentation", "FindVisors");
+        Calls(editor.Methods.Single(method => method.Name == "ApplyVisorAction"), "VisorActions", "Toggle");
+        Require(!editor.Methods.Any(method => method.Name == "DrawLegacyProjection"),
+            "normal editor omits the legacy reference projection");
         Calls(editor.Methods.Single(method => method.Name == "PopupBounds"), "GetWorldCorners", "FromRoot");
         var place = passive.Methods.Single(method => method.Name == "Place");
         Calls(place, "Rect", "AddComponent", "set_sprite", "set_material", "set_type", "set_raycastTarget");

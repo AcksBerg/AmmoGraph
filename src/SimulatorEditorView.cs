@@ -36,7 +36,6 @@ namespace AmmoGraph.Client
         bool coverageRequested;
         NativeProtectionPreview coverage;
         IReadOnlyList<HitZoneDescriptor> zones = Array.Empty<HitZoneDescriptor>();
-        IReadOnlyDictionary<string,float> health = new Dictionary<string,float>();
         bool dirty = true, catalogFailed, targetFailed, targetsLoaded, disposed;
         ClientText text;
         internal SimulationRequest Draft => application.State.Simulation.Draft ?? EditorDraft.Empty;
@@ -65,6 +64,11 @@ namespace AmmoGraph.Client
             content = GraphUi.Scroll(root, "Protection and magazine", false, true);
             targetScroll = GraphUi.Scroll(root, "Reference target scroll", false, true);
             GraphUi.AddVerticalScrollbar(content);
+            content.onValueChanged.AddListener(_ =>
+            {
+                if (protectionTipOwner != null && protectionTipOwner.IsChildOf(magazinePanel)) ClearProtectionTip();
+                CloseFiringOrder();
+            });
             GraphUi.AddVerticalScrollbar(targetScroll);
             gearPanel = GraphUi.Rect("Protection panel", content.content);
             magazinePanel = GraphUi.Rect("Native Magazine Presets", content.content);
@@ -165,7 +169,6 @@ namespace AmmoGraph.Client
                 try
                 {
                     zones = native.Zones();
-                    health = NativeProtectionPreview.NeutralHealth();
                     targetsLoaded = true;
                     log?.Invoke(FormattableString.Invariant($"Phase 4 editor target {zones.Count} zones in {timer.Elapsed.TotalMilliseconds:F1} ms"));
                 }
@@ -219,6 +222,7 @@ namespace AmmoGraph.Client
             if (dirty || gearDirty || magazineDirty || targetDirty)
                 using (RuntimeDiagnostics.Measure(DiagnosticWork.ProtectionRebuild)) Render();
             TickReferenceCharacter();
+            TickFiringOrder();
             art.Tick();
         }
 
@@ -243,6 +247,7 @@ namespace AmmoGraph.Client
 
         internal void Commit(SimulationRequest request)
         {
+            CloseFiringOrder();
             if (inputIssue != null) RefreshIssuePanel();
             inputIssue = null;
             application.State.Simulation.SetDraft(request);
@@ -276,14 +281,15 @@ namespace AmmoGraph.Client
             if (dirty || gearDirty)
                 KeepProtectionArt(gearPanel, () => gearHeight = DrawPanel(gearPanel, flow =>
                 {
-                    if (native?.RootsReady == true) DrawEquipment(flow);
-                    else flow.Text(serviceIssue?.Text(text) ?? T(native == null ?
-                        application.NativeAvailabilityIssue ?? "Editor.Unknown" : "Editor.CatalogLoading"), 44);
+                    DrawEquipment(flow);
                     if (equipmentIssue != null) flow.Text(equipmentIssue.Text(text), 42, 15, GraphUi.Negative);
                     DrawLocalIssue(flow, 0);
                 }));
             if (dirty || magazineDirty)
+            {
+                CloseFiringOrder();
                 magazineHeight = DrawPanel(magazinePanel, flow => { DrawLocalIssue(flow, 1); if (native != null) DrawMagazine(flow); });
+            }
             if (dirty || targetDirty)
             {
                 if (referenceImage != null)
@@ -291,7 +297,7 @@ namespace AmmoGraph.Client
                     if (native != null && ShowReferenceCharacter) referenceImage.transform.SetParent(root, false);
                     else CloseReferenceCharacter();
                 }
-                DrawPanel(targetScroll.content, flow => { DrawLocalIssue(flow, 2); if (native != null) DrawTarget(flow); });
+                DrawPanel(targetScroll.content, flow => { DrawLocalIssue(flow, 2); DrawTarget(flow); });
             }
             EditorFlow.Place(gearPanel, 0, 1, 0, gearHeight);
             EditorFlow.Place(magazinePanel, 0, 1, gearHeight + 8, magazineHeight);
@@ -447,6 +453,7 @@ namespace AmmoGraph.Client
 
         void ClearTip()
         {
+            CloseFiringOrder();
             ClearProtectionTip();
             if (tip != null) tip.gameObject.SetActive(false);
         }
@@ -506,6 +513,7 @@ namespace AmmoGraph.Client
         RectTransform PushPopup(string name, float left, float bottom, float right, float top)
         {
             InterruptReferenceGesture();
+            CloseFiringOrder();
             ClearProtectionTip();
             if (modal != null)
             {

@@ -88,13 +88,18 @@ namespace AmmoGraph.Client
 
         void DrawEquipment(EditorFlow flow)
         {
-            var slots = native.Roots();
-            flow.Text(T("Editor.Roots"), 34, 20, GraphUi.Accent);
+            bool ready = native?.RootsReady == true;
+            var slots = native?.Roots() ?? Array.Empty<EditorSlot>();
+            var heading = flow.Row(34);
+            RowLabel(heading, 0, ready ? 1 : .40f, T("Editor.Roots"), 20, GraphUi.Accent);
+            if (!ready) RowLabel(heading, .40f, 1, serviceIssue?.Text(text) ?? T(native == null ?
+                application.NativeAvailabilityIssue ?? "Editor.Unknown" : "Editor.CatalogLoading"), 14, GraphUi.Muted);
             using (RuntimeDiagnostics.Measure(DiagnosticWork.ProtectionCards))
             {
                 DrawGearRow(flow, slots, TopGear);
                 DrawGearRow(flow, slots, BottomGear);
             }
+            if (!ready) return;
             foreach (var piece in Draft.Equipment.Where(item => !slots.Any(slot => slot.Id == item.Slot)))
             {
                 var row = flow.Row(49);
@@ -109,11 +114,27 @@ namespace AmmoGraph.Client
             for (int i = 0; i < ids.Length; i++)
             {
                 var slot = slots.FirstOrDefault(value => value.Id == ids[i]);
-                if (slot == null) continue;
-                var card = GraphUi.Rect("Equipment slot " + slot.Id, row);
+                var card = GraphUi.Rect("Equipment slot " + ids[i], row);
                 GraphUi.Anchor(card, i / 3f, 0, (i + 1) / 3f, 1, 4, 3, -4, 0);
-                DrawProtectionCard(card, slot, new[] { slot.Id }, false);
+                if (slot != null) DrawProtectionCard(card, slot, new[] { slot.Id }, false);
+                else DrawLoadingGearCard(card, ids[i]);
             }
+        }
+
+        void DrawLoadingGearCard(RectTransform card, string slot)
+        {
+            var artwork = CommonSlotArt();
+            var tile = GraphUi.Rect("Pending item " + slot, card);
+            GraphUi.Anchor(tile, 0, 0, 1, 1, 0, 0, 0, -26);
+            var background = artwork.Background;
+            CopySprite(tile, background, background == null ? (Color)GearBackground : Color.white);
+            var header = GraphUi.Rect("Pending slot header", card);
+            GraphUi.Anchor(header, 0, 1, 1, 1, 0, -26, 0, 0);
+            if (PassiveEftVisuals.Place(artwork.Header, header, "Native idle slot header") == null)
+                GraphUi.Paint(header, GearBackground);
+            string caption = NativeEditorData.Localize(slot.ToUpperInvariant(), null) ??
+                NativeEditorData.Localize(slot, T("Editor.Root." + slot));
+            RowLabel(header, 0, 1, caption.ToUpper(textCulture()), 14, GraphUi.Muted);
         }
 
         void DrawProtectionCard(RectTransform card, EditorSlot slot, string[] path, bool attachment)
@@ -551,17 +572,102 @@ namespace AmmoGraph.Client
             return EditorFlow.Rect(button);
         }
 
+        sealed class VisorAction
+        {
+            internal string[] Path;
+            internal EquipmentSpec Item;
+            internal bool Lower;
+        }
+
+        VisorAction[] VisorActions(string[] path)
+        {
+            var spec = EditorDraft.At(Draft.Equipment, path);
+            if (spec == null) return Array.Empty<VisorAction>();
+            try
+            {
+                var item = new VirtualEquipmentBuilder(native.Create, false).CreatePresentation(spec);
+                return FindVisors(item, spec, path).ToArray();
+            }
+            catch (Exception error) when (!(error is OutOfMemoryException))
+            {
+                RuntimeDiagnostics.Current?.Event("Protection context unavailable: " + error.GetType().Name);
+                return Array.Empty<VisorAction>();
+            }
+        }
+
+        static IEnumerable<VisorAction> FindVisors(Item item, EquipmentSpec spec, string[] path)
+        {
+            var shield = item.GetItemComponent<FaceShieldComponent>();
+            var toggle = item.GetItemComponent<TogglableComponent>();
+            if (item.Owner != null || item.StringTemplateId != spec.Template)
+                throw new InvalidOperationException("Protection action requires the expected detached item");
+            if (toggle != null && ReferenceEquals(shield?.Togglable, toggle))
+                yield return new VisorAction { Path = path, Item = spec, Lower = !toggle.On };
+            if (!(item is CompoundItem compound)) yield break;
+            foreach (var child in spec.Children)
+            {
+                var installed = compound.Slots.SingleOrDefault(slot => slot.ID == child.Slot)?.ContainedItem;
+                if (installed == null) continue;
+                foreach (var action in FindVisors(installed, child, path.Concat(new[] { child.Slot }).ToArray()))
+                    yield return action;
+            }
+        }
+
+        void ApplyVisorAction(VisorAction expected)
+        {
+            var actual = VisorActions(expected.Path).SingleOrDefault(action => action.Path.SequenceEqual(expected.Path));
+            if (actual == null || !ReferenceEquals(actual.Item, expected.Item) || actual.Lower != expected.Lower)
+            {
+                Error(new EditorIssue("Editor.ConflictChanged"));
+                return;
+            }
+            Toggle(actual.Path, actual.Lower);
+        }
+
         void OpenEquipmentActions(string[] path, EditorSlot slot, PointerEventData pointer)
         {
             RectTransformUtility.ScreenPointToLocalPointInRectangle(root, pointer.position, pointer.pressEventCamera, out var local);
-            var menu = ProtectionPopup("Virtual equipment actions", null, 191, slot.Locked || slot.Required ? 38 : 72,
+            bool removable = !slot.Locked && !slot.Required;
+            var actions = VisorActions(path);
+            int count = 1 + (removable ? 1 : 0) + actions.Length;
+            float height = 6 + 34 * count;
+            float room = Mathf.Max(40, root.rect.height - 12);
+            var menu = ProtectionPopup("Virtual equipment actions", null, actions.Length > 0 ? 315 : 191, Mathf.Min(room, height),
                 new Vector2(local.x - root.rect.xMin, root.rect.yMax - local.y));
             if (menu == null) return;
-            var inspect = ui.Button(menu, T("Editor.Inspect"), () => { CloseModal(); Inspect(path); }, 15, false);
-            EditorFlow.Place(EditorFlow.Rect(inspect), .02f, .98f, 3, 31);
-            if (slot.Locked || slot.Required) return;
-            var remove = ui.Button(menu, T("Editor.Remove"), () => { CloseModal(); Remove(path); }, 15, false);
-            EditorFlow.Place(EditorFlow.Rect(remove), .02f, .98f, 37, 31);
+            var panel = menu;
+            if (height > room)
+            {
+                var scroll = GraphUi.Scroll(menu, "Virtual equipment actions scroll", false, true);
+                GraphUi.Anchor(EditorFlow.Rect(scroll), 0, 0, 1, 1, 3, 3, -3, -3);
+                GraphUi.AddVerticalScrollbar(scroll);
+                panel = scroll.content;
+                panel.sizeDelta = new Vector2(0, height);
+            }
+            var flow = new EditorFlow(ui, panel);
+            AddEquipmentAction(flow, T("Editor.Inspect"), () => Inspect(path));
+            foreach (var action in actions)
+            {
+                string name = native.Describe(action.Item.Template)?.LocalizedName ?? T("Editor.UnknownEquipment");
+                string caption = T(action.Lower ? "Editor.LowerVisor" : "Editor.RaiseVisor") + " · " + name;
+                string detail = null;
+                if (actions.Count(other => other.Item.Template == action.Item.Template) > 1)
+                {
+                    var route = Enumerable.Range(path.Length, action.Path.Length - path.Length + 1)
+                        .Select(length => SlotAt(Draft.Equipment, action.Path.Take(length).ToArray())?.Name ?? T("Editor.AttachmentSlot"));
+                    caption += " · " + string.Join(" / ", route);
+                    detail = caption;
+                }
+                AddEquipmentAction(flow, caption, () => ApplyVisorAction(action), detail);
+            }
+            if (removable) AddEquipmentAction(flow, T("Editor.Remove"), () => Remove(path));
+        }
+
+        void AddEquipmentAction(EditorFlow flow, string caption, Action action, string detail = null)
+        {
+            var button = Button(flow.Row(29), .02f, .98f, caption, () => { CloseModal(); action(); }, detail);
+            var label = button.GetComponentInChildren<TMP_Text>();
+            label.overflowMode = TextOverflowModes.Ellipsis;
         }
 
         internal void Inspect(string[] path) => InspectFrom(path, null);

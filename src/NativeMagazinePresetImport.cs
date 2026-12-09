@@ -68,6 +68,22 @@ namespace AmmoGraph.Client
             return new NativeMagazinePattern(cells, preset.TopCount, preset.BottomCount);
         }
 
+        // EFT stores the repeating cells in loading priority, while its stock window displays
+        // them in the reverse order. Show priority top-to-bottom without changing saved preset cells.
+        internal static int DisplayIndex(NativeMagazinePattern pattern, int visualIndex) =>
+            pattern.Section(visualIndex) == 1 ? pattern.BottomCount + pattern.TopStart - 1 - visualIndex : visualIndex;
+
+        static NativeMagazinePattern FlipRepeating(NativeMagazinePattern pattern) => new NativeMagazinePattern(
+            Enumerable.Range(0, NativeMagazinePattern.CellCount).Select(index => pattern.Cells[DisplayIndex(pattern, index)]),
+            pattern.TopCount, pattern.BottomCount);
+
+        internal static NativeMagazinePattern MoveDisplayed(NativeMagazinePattern pattern, int index, bool up)
+        {
+            if (!CanMove(pattern, DisplayIndex(pattern, index), up)) return pattern;
+            var reordered = Move(FlipRepeating(pattern), DisplayIndex(pattern, index), up);
+            return FlipRepeating(reordered);
+        }
+
         internal MagazineImport Import(NativeEditorData native, string template) => Expand(native, template, Caliber, Pattern());
 
         internal static MagazineImport Expand(NativeEditorData native, string template, string caliber, NativeMagazinePattern pattern)
@@ -79,9 +95,6 @@ namespace AmmoGraph.Client
                 string.IsNullOrEmpty(caliber))
                 throw Invalid("Editor.PresetIncompatible");
             if (!pattern.HasRepeatingAmmo) throw Invalid("Editor.PatternEmptyLoop");
-            int fixedCount = pattern.Cells.Take(pattern.BottomCount).Concat(pattern.Cells.Skip(pattern.TopStart))
-                .Sum(cell => cell?.Count ?? 0);
-            if (fixedCount > magazine.MaxCount) throw Invalid("Editor.PatternFixedCount");
 
             var compatible = native.CompatibleCartridges(template);
             var preset = DetachedPreset(pattern);
@@ -104,6 +117,7 @@ namespace AmmoGraph.Client
             var load = groups.SelectMany(group => Enumerable.Repeat(group.Template, group.Count)).ToArray();
             if (load.Length != magazine.MaxCount || magazine.Cartridges.Count != 0 || !load.All(compatible.Contains))
                 throw Invalid("Editor.PresetIncompatible");
+            // Native Apply inserts the planner sequence into StackSlot; FirstRealAmmo feeds its last stack.
             Array.Reverse(load);
             return new MagazineImport(template, magazine.MaxCount, load);
         }

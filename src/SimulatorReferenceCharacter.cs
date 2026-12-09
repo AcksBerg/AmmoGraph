@@ -1,5 +1,4 @@
 using System;
-using System.Linq;
 using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -12,8 +11,8 @@ namespace AmmoGraph.Client
         RawImage referenceImage;
         TextMeshProUGUI referenceStatus;
         ReferenceTargetPreview characterPreview;
-        bool referenceUnavailable, legacyTargetOpen, referenceClickRejected;
-        bool ShowReferenceCharacter => ReferenceTargetPreview.Enabled && !referenceUnavailable && application.NativeAvailabilityIssue == null;
+        bool referenceUnavailable, referenceClickRejected;
+        bool ShowReferenceCharacter => !referenceUnavailable && application.NativeAvailabilityIssue == null;
 
         void DrawReferenceCharacter(EditorFlow flow)
         {
@@ -21,22 +20,21 @@ namespace AmmoGraph.Client
             if (referenceImage == null)
             {
                 referenceImage = GraphUi.Rect("Native reference character", space).gameObject.AddComponent<RawImage>();
+                referenceImage.color = Color.clear;
                 var input = referenceImage.gameObject.AddComponent<ReferenceCharacterPointer>();
                 input.OwnsInput = () => modal == null && characterPreview?.Ready == true;
-                input.Move = delta => characterPreview?.Rotate(delta);
+                input.Move = delta =>
+                {
+                    if (characterPreview?.Ready != true) return;
+                    characterPreview.Rotate(delta);
+                    if (application.State.SetReferenceYaw(characterPreview.Yaw)) application.QueueGraphSave();
+                };
                 input.Select = SelectReferenceCharacter;
             }
             else referenceImage.transform.SetParent(space, false);
             GraphUi.Anchor(referenceImage.rectTransform, 0, 0, 1, 1, 5, 5, -5, -5);
             var display = flow.Row(33, GraphUi.Background);
-            referenceStatus = RowLabel(display, 0, .66f, "", 16, GraphUi.Ink);
-            Button(display, .68f, 1, T("Editor.LegacyTarget"), () => { legacyTargetOpen = !legacyTargetOpen; targetDirty = true; });
-            if (!legacyTargetOpen) return;
-            var legacy = flow.Row(34, GraphUi.Background);
-            Button(legacy, 0, .5f, T("Editor.ZoneList"), () => OpenZonePicker(null));
-            Button(legacy, .51f, 1, T("Editor." + Draft.Approach), () => OpenChoices(T("Editor.LegacyTarget"),
-                Enum.GetValues(typeof(ImpactApproach)).Cast<ImpactApproach>().Select(direction => new EditorChoice(
-                    T("Editor." + direction), null, () => { CloseModal(); SetTarget(Draft.HitZone, direction, Draft.PelletHitPercent); })).ToArray()));
+            referenceStatus = RowLabel(display, 0, 1, "", 16, GraphUi.Ink);
         }
 
         void TickReferenceCharacter()
@@ -50,17 +48,17 @@ namespace AmmoGraph.Client
             }
             if (characterPreview == null && ReferenceTargetPreview.CanOpen)
             {
-                try { characterPreview = new ReferenceTargetPreview(native, Draft, referenceImage, log); }
+                try { characterPreview = new ReferenceTargetPreview(native, Draft, referenceImage, log, application.State.ReferenceYaw); }
                 catch (Exception issue)
                 {
-                    FallBackToLegacyReference(issue.Message);
+                    MarkReferenceUnavailable(issue.Message);
                     return;
                 }
             }
             characterPreview?.Tick(Draft);
             if (characterPreview?.Issue is string unavailable)
             {
-                FallBackToLegacyReference(unavailable);
+                MarkReferenceUnavailable(unavailable);
                 return;
             }
             if (referenceStatus == null) return;
@@ -68,8 +66,9 @@ namespace AmmoGraph.Client
             if (referenceClickRejected) referenceStatus.text = T("Editor.ReferencePointUnavailable");
             else if (Draft.TargetKind == TargetSelectionKind.Precise && !Draft.TargetMatchesEquipment)
                 referenceStatus.text = T("Editor.ReferencePointUnavailable");
-            else if (selected != null) referenceStatus.text = Draft.TargetKind == TargetSelectionKind.Legacy
-                ? T("Editor.LegacyTarget") + " · " + ZoneName(selected) : ZoneName(selected);
+            else if (selected != null && Draft.TargetKind == TargetSelectionKind.Precise) referenceStatus.text = ZoneName(selected);
+            else if (Draft.TargetKind == TargetSelectionKind.Legacy && selected != null && characterPreview?.Ready == true)
+                referenceStatus.text = T("Editor.ReferenceSavedPoint");
             else referenceStatus.text = T(characterPreview?.Ready == true ? "Editor.ReferenceClick" : "Editor.ReferenceLoading");
         }
 
@@ -87,7 +86,7 @@ namespace AmmoGraph.Client
             if (referenceImage != null) referenceImage.GetComponent<ReferenceCharacterPointer>().CancelGesture();
         }
 
-        void FallBackToLegacyReference(string reason)
+        void MarkReferenceUnavailable(string reason)
         {
             if (characterPreview?.Issue == null) log?.Invoke("Reference target unavailable · " + reason);
             CloseReferenceCharacter();
@@ -102,7 +101,7 @@ namespace AmmoGraph.Client
             if (referenceImage != null) UnityEngine.Object.Destroy(referenceImage.gameObject);
             referenceImage = null;
             referenceStatus = null;
-            referenceUnavailable = referenceClickRejected = legacyTargetOpen = false;
+            referenceUnavailable = referenceClickRejected = false;
         }
     }
 

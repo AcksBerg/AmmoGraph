@@ -19,7 +19,6 @@ namespace AmmoGraph.Client
 {
     internal sealed class ReferenceTargetPreview : IDisposable
     {
-        internal static bool Enabled { get; set; }
         static Task draining;
         readonly NativeEditorData editor;
         readonly Action<string> log;
@@ -29,8 +28,12 @@ namespace AmmoGraph.Client
         readonly Image marker;
         readonly Camera camera;
         readonly ReferenceCameraRender rendering;
+        readonly Light[] ownedLights;
+        readonly RuntimeDiagnostics diagnostics;
+        AsyncOperation unload;
         readonly PlayerModelLoader loader = new PlayerModelLoader();
         readonly XCoordRotation rotation;
+        readonly float? initialYaw;
         readonly VirtualEquipmentBuilder builder;
         readonly ReferenceModelLoad model;
         readonly InventoryEquipment equipment;
@@ -40,18 +43,39 @@ namespace AmmoGraph.Client
         Task work;
         Vector3 pivot;
         Vector2 drawnSize;
-        string appliedRevision;
+        string appliedRevision, publishedRevision;
         bool dirty, disposed, quitting;
-        internal bool Ready => !disposed && geometry != null && applied == desired && work?.IsCompleted == true;
+        internal bool Ready => !disposed && geometry != null && applied == desired && work?.IsCompleted == true &&
+            appliedRevision == publishedRevision && rendering.HasImage;
+        internal float Yaw => rotation.CurrentYaw;
         internal string Issue { get; private set; }
         internal RawImage Image => image;
         internal static bool CanOpen => draining == null || draining.IsCompleted;
         internal int DrawCount { get; private set; }
         internal double PeakDrawMilliseconds { get; private set; }
         internal double GeometryMilliseconds { get; private set; }
+        internal double TotalDrawMilliseconds { get; private set; }
+        internal int DrawAttempts { get; private set; }
+        internal bool IsClosing => disposed;
+        internal bool OwnsScene => scene.IsValid() && scene.isLoaded;
+        internal bool Unloading => unload != null && !unload.isDone;
+        internal int Cameras => camera != null ? 1 : 0;
+        internal int Lights => ownedLights.Count(light => light != null);
+        internal int RenderTextures => rendering.Target != null ? 1 : 0;
+        internal int PendingLoads => work?.IsCompleted == false ? 1 : 0;
+        internal int DependencyLeases => model.DependencyLeases;
+        internal int SlotCheckouts => model.SlotCheckouts;
+        internal int SlotReturns => model.SlotReturns;
+        internal int GeometryProxies => geometry == null ? 0 : geometry.ShapeCount + geometry.SurfaceCount;
+        internal int OwnedMeshes => geometry?.BakedMeshCount ?? 0;
 
         internal ReferenceTargetPreview(NativeEditorData editor, SimulationRequest draft, RawImage image, Action<string> log)
+            : this(editor, draft, image, log, null) { }
+
+        internal ReferenceTargetPreview(NativeEditorData editor, SimulationRequest draft, RawImage image, Action<string> log, float? yaw)
         {
+            initialYaw = yaw;
+            diagnostics = RuntimeDiagnostics.Current?.TrackResources == true ? RuntimeDiagnostics.Current : null;
             this.editor = editor;
             this.log = log;
             this.image = image;
@@ -75,7 +99,7 @@ namespace AmmoGraph.Client
             var side = profile.Info.Side;
             builder = new VirtualEquipmentBuilder(editor.Create, false);
             equipment = BuildEquipment(draft);
-            model = new ReferenceModelLoad(loader, new PlayerVisualRepresentation(new JsonType.PlayerInfo { Side = side }, customization, equipment));
+            model = new ReferenceModelLoad(loader, new PlayerVisualRepresentation(new JsonType.PlayerInfo { Side = side }, customization, equipment), diagnostics != null);
 
             scene = SceneManager.CreateScene("AmmoGraph reference target", new CreateSceneParameters(LocalPhysicsMode.Physics3D));
             host = Root("AmmoGraph reference target model");
@@ -94,8 +118,8 @@ namespace AmmoGraph.Client
             var center = host.transform.position + Vector3.up * .93f;
             float distance = 1.15f / Mathf.Tan(camera.fieldOfView * Mathf.Deg2Rad * .5f);
             camera.transform.SetPositionAndRotation(center - sourceCamera.transform.forward * distance, sourceCamera.transform.rotation);
-            var lights = nativeLights.Where(source => source != null).Select(source => CopyLight(source, sourcePosition, layer)).ToArray();
-            rendering = new ReferenceCameraRender(camera, image, host, lights, imageSettings.TextureDepth, imageSettings.Antialiasing,
+            ownedLights = nativeLights.Where(source => source != null).Select(source => CopyLight(source, sourcePosition, layer)).ToArray();
+            rendering = new ReferenceCameraRender(camera, image, host, ownedLights, imageSettings.TextureDepth, imageSettings.Antialiasing,
                 imageSettings.TextureFormat, imageSettings.RenderTextureReadWrite);
             rotation = host.AddComponent<XCoordRotation>();
             AccessTools.Field(typeof(XCoordRotation), "_rotationSpeed").SetValue(rotation, Read<float>(nativeRotation, "_rotationSpeed"));
@@ -108,6 +132,7 @@ namespace AmmoGraph.Client
             Application.quitting += Quit;
             desired = draft;
             work = Load(layer, draft);
+            diagnostics?.ReferenceOpened(this);
         }
 
         static T Read<T>(object instance, string name) => instance == null ? default :
@@ -139,7 +164,7 @@ namespace AmmoGraph.Client
             light.spotAngle = source.spotAngle;
             light.innerSpotAngle = source.innerSpotAngle;
             light.color = source.color;
-            light.intensity = source.intensity;
+            light.intensity = source.intensity * 1.08f;
             light.renderMode = source.renderMode;
             light.shadows = source.shadows;
             light.shadowStrength = source.shadowStrength;
@@ -171,6 +196,7 @@ namespace AmmoGraph.Client
                     throw new NotSupportedException("Native loader did not publish an owned character");
                 pivot = poser.transform.position;
                 rotation.Init(poser.transform);
+                if (initialYaw is float yaw) rotation.SetRotation(yaw);
                 model.Show(host);
                 var elapsed = Stopwatch.StartNew();
                 geometry = new ReferenceTargetGeometry(poser, editor.Adapter().GetCatalog());
@@ -187,13 +213,13 @@ namespace AmmoGraph.Client
         {
             if (disposed || Issue != null || !image.isActiveAndEnabled) return;
             desired = request;
+            if (rendering.HideLostImage()) dirty = true;
             if (work?.IsCompleted != true || geometry == null) return;
             if (applied != desired)
             {
                 string revision = PreciseTargetSelection.VisualRevision(desired.Equipment);
                 if (revision != appliedRevision)
                 {
-                    image.texture = null;
                     marker.gameObject.SetActive(false);
                     work = ChangeEquipment(desired);
                     return;
@@ -201,19 +227,33 @@ namespace AmmoGraph.Client
                 MarkApplied(desired);
             }
             var size = image.rectTransform.rect.size;
-            if (!dirty && drawnSize == size) return;
+            if (!dirty && drawnSize == size)
+            {
+                if (DrawCount > 0 && !rendering.HasImage && !host.activeSelf)
+                    Fail(new NotSupportedException("A foreign camera overlaps the reference preview"));
+                return;
+            }
             drawnSize = size;
             dirty = false;
             try
             {
                 if (!host.activeSelf) model.Show(host);
-                if (rendering.Draw())
+                bool completed = rendering.Draw();
+                DrawAttempts++;
+                TotalDrawMilliseconds += rendering.LastMilliseconds;
+                PeakDrawMilliseconds = Math.Max(PeakDrawMilliseconds, rendering.LastMilliseconds);
+                if (completed)
                 {
+                    publishedRevision = appliedRevision;
                     DrawCount++;
-                    PeakDrawMilliseconds = Math.Max(PeakDrawMilliseconds, rendering.LastMilliseconds);
                     RefreshMarker();
                 }
-                else marker.gameObject.SetActive(false);
+                else
+                {
+                    marker.gameObject.SetActive(false);
+                    if (size.x >= 1 && size.y >= 1)
+                        Fail(new NotSupportedException("The owned reference render could not publish"));
+                }
             }
             catch (Exception error) { Fail(error); }
         }
@@ -310,6 +350,7 @@ namespace AmmoGraph.Client
             host.SetActive(false);
             rendering.Dispose();
             marker.gameObject.SetActive(false);
+            diagnostics?.ReferenceClosing(this);
             draining = Drain();
         }
 
@@ -321,10 +362,11 @@ namespace AmmoGraph.Client
             {
                 if (work != null) await work;
                 geometry?.Dispose();
+                geometry = null;
                 await model.Close();
                 if (!quitting && scene.IsValid() && scene.isLoaded)
                 {
-                    var unload = SceneManager.UnloadSceneAsync(scene);
+                    unload = SceneManager.UnloadSceneAsync(scene);
                     if (unload != null && !unload.isDone)
                     {
                         var done = new TaskCompletionSource<bool>();
@@ -334,7 +376,11 @@ namespace AmmoGraph.Client
                 }
             }
             catch (Exception error) { log?.Invoke("Reference target cleanup failed · " + error.Message); }
-            finally { Application.quitting -= Quit; }
+            finally
+            {
+                Application.quitting -= Quit;
+                diagnostics?.ReferenceDrained(this);
+            }
         }
 
         void Quit()

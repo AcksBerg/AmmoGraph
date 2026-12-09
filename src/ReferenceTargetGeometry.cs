@@ -26,6 +26,8 @@ namespace AmmoGraph.Client
         internal Vector3 AxisOffset { get; private set; }
         internal int BoneCount => bones.Count;
         internal int ShapeCount => shapes.Count;
+        internal int SurfaceCount => surfaces.Count;
+        internal int BakedMeshCount => baked.Count;
 
         internal ReferenceTargetGeometry(MenuPlayerPoser poser, NativeHitZoneCatalog catalog)
         {

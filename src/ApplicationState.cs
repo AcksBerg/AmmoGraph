@@ -99,6 +99,7 @@ namespace AmmoGraph.Client
         public GraphPreferences Graph { get; set; } = new GraphPreferences();
         public bool ProtectionTilePicker { get; set; }
         public string SimulatorCaliber { get; set; }
+        public float? ReferenceYaw { get; set; }
         public bool SimulatorHeadDetail { get; set; }
         public bool SimulatorRightSide { get; set; }
         public SimulationRequest Draft { get; set; }
@@ -114,6 +115,7 @@ namespace AmmoGraph.Client
         public SimulationApplicationService Simulation { get; }
         internal bool ProtectionTilePicker { get; set; }
         internal string SimulatorCaliber { get; set; }
+        internal float? ReferenceYaw { get; private set; }
         internal bool SimulatorHeadDetail { get; set; }
         internal bool SimulatorRightSide { get; set; }
         public IReadOnlyList<SimulationPreset> Presets => presets.AsReadOnly();
@@ -129,6 +131,7 @@ namespace AmmoGraph.Client
             Graph = workspace.Graph;
             ProtectionTilePicker = workspace.ProtectionTilePicker;
             SimulatorCaliber = workspace.SimulatorCaliber;
+            SetReferenceYaw(workspace.ReferenceYaw);
             SimulatorHeadDetail = workspace.SimulatorHeadDetail;
             SimulatorRightSide = workspace.SimulatorRightSide;
             Simulation = simulation;
@@ -184,11 +187,26 @@ namespace AmmoGraph.Client
             return request;
         }
 
+        internal bool SetReferenceYaw(float? yaw)
+        {
+            float? normalized = null;
+            if (yaw is float value && !float.IsInfinity(value) && !float.IsNaN(value))
+            {
+                value %= 360f;
+                if (value < 0) value += 360f;
+                normalized = value < 360f ? value : 0f;
+            }
+            if (ReferenceYaw == normalized) return false;
+            ReferenceYaw = normalized;
+            return true;
+        }
+
         public LocalWorkspace Snapshot() => new LocalWorkspace
         {
             Graph = Graph.Copy(),
             ProtectionTilePicker = ProtectionTilePicker,
             SimulatorCaliber = SimulatorCaliber,
+            ReferenceYaw = ReferenceYaw,
             SimulatorHeadDetail = SimulatorHeadDetail,
             SimulatorRightSide = SimulatorRightSide,
             Draft = Simulation.Draft,

@@ -16,7 +16,7 @@ namespace AmmoGraph.Client
         internal sealed class Artwork
         {
             internal Image Frame, Caption, Row, Selector, ConditionTrack, ConditionFill, EmptyMagazine, PresetFrame,
-                PresetOpen, PresetClosed, Increment, Decrement, MoveUp, MoveDown, InvalidLoop;
+                PresetOpen, PresetClosed, Increment, Decrement, InvalidLoop;
             internal Sprite[] Pattern;
             internal Sprite Weight;
         }
@@ -63,8 +63,6 @@ namespace AmmoGraph.Client
                 PresetOpen = PresetIcon((Component)Get(window, "_hideListButton")),
                 PresetClosed = PresetIcon((Component)Get(window, "_showListButton")),
                 InvalidLoop = FirstArtwork(((GameObject)Get(Get(editor, "_loopGroup"), "Blocker")).transform),
-                MoveUp = ((Button)Get(cell, "_moveUpButton")).image,
-                MoveDown = ((Button)Get(cell, "_moveDownButton")).image,
                 Increment = ((Button)Get(cell, "_incrementButton")).image,
                 Decrement = ((Button)Get(cell, "_decrementButton")).image
             };

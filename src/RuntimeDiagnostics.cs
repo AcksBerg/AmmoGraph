@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Text;
 using UnityEngine;
 
@@ -39,6 +40,9 @@ namespace AmmoGraph.Client
         readonly WorkValue[] operations;
         readonly int[] iconCounts;
         readonly List<AsyncOperation> previewUnloads = new List<AsyncOperation>();
+        readonly List<ReferenceTargetPreview> characterPreviews = new List<ReferenceTargetPreview>(1);
+        int referenceDrained, referenceFailedDrains, slotCheckouts, slotReturns, referenceRenders, referenceRenderAttempts;
+        double referenceRenderMs, referenceRenderPeakMs;
         readonly List<Transform> ownedTransforms = new List<Transform>();
         Process process;
         StreamWriter journal;
@@ -217,6 +221,31 @@ namespace AmmoGraph.Client
             else owner.previewCountIncomplete = true;
         }
 
+        internal void ReferenceOpened(ReferenceTargetPreview preview)
+        {
+            characterPreviews.Add(preview);
+            Event("reference_preview opened");
+        }
+
+        internal void ReferenceClosing(ReferenceTargetPreview preview) =>
+            Event($"reference_preview logical_close loads={preview.PendingLoads} leases={preview.DependencyLeases}");
+
+        internal void ReferenceDrained(ReferenceTargetPreview preview)
+        {
+            if (!characterPreviews.Remove(preview)) return;
+            slotCheckouts += preview.SlotCheckouts;
+            slotReturns += preview.SlotReturns;
+            referenceRenders += preview.DrawCount;
+            referenceRenderAttempts += preview.DrawAttempts;
+            referenceRenderMs += preview.TotalDrawMilliseconds;
+            referenceRenderPeakMs = Math.Max(referenceRenderPeakMs, preview.PeakDrawMilliseconds);
+            bool drained = !preview.OwnsScene && !preview.Unloading && preview.DependencyLeases == 0;
+            if (drained) referenceDrained++;
+            else referenceFailedDrains++;
+            Event($"reference_preview drain_finished drained={drained} scenes={(preview.OwnsScene ? 1 : 0)}" +
+                $" leases={preview.DependencyLeases} checkouts={preview.SlotCheckouts} returns={preview.SlotReturns}");
+        }
+
         bool previewCountIncomplete;
 
         internal void Frame(ClientApplication app, CharacterTabs tabs)
@@ -248,8 +277,20 @@ namespace AmmoGraph.Client
                 report.Append($" owned_ui_objects={ownedObjects} character_lease={(tabs?.Attached == true ? 1 : 0)}" +
                     $" reference_pending={app?.PendingReferenceRequests ?? 0} workspace_writes_pending={app?.PendingWorkspaceWrites ?? 0}" +
                     $" {tabs?.View?.Editor?.LifecycleState ?? "Inspect windows=0, popup=False, parent popups=0"}" +
-                    $" preview_scenes={previewActive} preview_unloads={previewUnloads.Count} preview_unload_count_incomplete={previewCountIncomplete}" +
-                    " preview_cameras=0 preview_render_textures=0 other_mod_resources=unavailable");
+                    $" preview_instances={characterPreviews.Count(preview => !preview.IsClosing)}" +
+                    $" preview_draining={characterPreviews.Count(preview => preview.IsClosing)} preview_drained={referenceDrained} preview_failed_drains={referenceFailedDrains}" +
+                    $" preview_scenes={previewActive + characterPreviews.Count(preview => preview.OwnsScene)}" +
+                    $" preview_unloads={previewUnloads.Count + characterPreviews.Count(preview => preview.Unloading)} preview_unload_count_incomplete={previewCountIncomplete || referenceFailedDrains > 0}" +
+                    $" preview_cameras={characterPreviews.Sum(preview => preview.Cameras)} preview_lights={characterPreviews.Sum(preview => preview.Lights)}" +
+                    $" preview_render_textures={characterPreviews.Sum(preview => preview.RenderTextures)} preview_pending_loads={characterPreviews.Sum(preview => preview.PendingLoads)}" +
+                    $" preview_dependency_leases={characterPreviews.Sum(preview => preview.DependencyLeases)} preview_transitive_leases=unavailable" +
+                    $" preview_slot_pool_checkouts={slotCheckouts + characterPreviews.Sum(preview => preview.SlotCheckouts)}" +
+                    $" preview_slot_pool_returns={slotReturns + characterPreviews.Sum(preview => preview.SlotReturns)}" +
+                    $" preview_geometry_proxies={characterPreviews.Sum(preview => preview.GeometryProxies)} preview_owned_meshes={characterPreviews.Sum(preview => preview.OwnedMeshes)}" +
+                    $" preview_renders={referenceRenders + characterPreviews.Sum(preview => preview.DrawCount)}" +
+                    $" preview_render_attempts={referenceRenderAttempts + characterPreviews.Sum(preview => preview.DrawAttempts)}" +
+                    FormattableString.Invariant($" preview_render_ms={referenceRenderMs + characterPreviews.Sum(preview => preview.TotalDrawMilliseconds):F3} preview_render_peak_ms={Math.Max(referenceRenderPeakMs, characterPreviews.Select(preview => preview.PeakDrawMilliseconds).DefaultIfEmpty().Max()):F3}") +
+                    " other_mod_resources=unavailable");
             }
             if (iconCounts != null)
             {
@@ -341,6 +382,7 @@ namespace AmmoGraph.Client
             CloseJournal();
             process?.Dispose();
             previewUnloads.Clear();
+            characterPreviews.Clear();
         }
     }
 }

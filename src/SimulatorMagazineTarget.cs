@@ -13,7 +13,8 @@ namespace AmmoGraph.Client
     internal sealed partial class SimulatorEditorView
     {
         static readonly string[] PatternNames = { "Editor.Top", "Editor.Repeating", "Editor.Bottom" };
-        RectTransform presetModal;
+        RectTransform presetModal, firingPopup, firingOwner;
+        float firingDismissAt;
         Dictionary<string, EditorItem[]> magazineCatalog;
         ReferenceAmmo[] allowedRounds;
         SimulationRequest reconciledMagazine;
@@ -248,9 +249,9 @@ namespace AmmoGraph.Client
             presetOwner = SelectorControl(presets);
             presets.interactable = CanEditMagazine();
             GraphUi.Anchor(presetOwner, 0, 0, .48f, 1, 2, 1, -3, -1);
-            GraphUi.Anchor(presets.GetComponentInChildren<TMP_Text>().rectTransform, 0, 0, 1, 1, 48, 0, -3, 0);
+            GraphUi.Anchor(presets.GetComponentInChildren<TMP_Text>().rectTransform, 0, 0, 1, 1);
             var icon = GraphUi.Rect("Preset icon and arrow", presetOwner);
-            GraphUi.Anchor(icon, 0, 0, 0, 1, 2, 2, 47, -2);
+            GraphUi.Anchor(icon, 1, 0, 1, 1, -47, 2, -2, -2);
             var state = controls.gameObject.AddComponent<SimulatorPresetButton>();
             state.Open = () => presetModal != null && selectorCard == presetOwner && modal == presetModal;
             state.Button = presets;
@@ -259,10 +260,24 @@ namespace AmmoGraph.Client
             if (state.OpenArt != null) state.OpenArt.preserveAspect = true;
             if (state.ClosedArt != null) state.ClosedArt.preserveAspect = true;
             state.Refresh();
-            RectTransform orderOwner = null;
-            var order = Button(controls, .48f, 1, T("Editor.Order"), () => ShowFiringOrder(orderOwner));
-            orderOwner = EditorFlow.Rect(order);
-            order.interactable = Draft.FiringOrder.Count != 0;
+            var orderOwner = GraphUi.Rect("Explicit firing order", controls);
+            GraphUi.Anchor(orderOwner, .48f, 0, 1, 1, 2, 1, -3, -1);
+            GraphUi.Paint(orderOwner, GraphUi.Field, true);
+            var order = ui.Label(orderOwner, T("Editor.Order"), 14, TextAlignmentOptions.Center);
+            GraphUi.Anchor(order.rectTransform, 0, 0, 1, 1, 3, 0, -22, 0);
+            var chevron = GraphUi.Rect("Firing order chevron", orderOwner);
+            GraphUi.Anchor(chevron, 1, 0, 1, 1, -22, 0, -4, 0);
+            EditorSymbol.Put(chevron, EditorSymbol.Kind.Chevron);
+            if (Draft.FiringOrder.Count == 0) order.color = GraphUi.Muted;
+            else
+            {
+                var hover = orderOwner.gameObject.AddComponent<ProtectionDetailHover>();
+                hover.Enter = pointer =>
+                {
+                    if (modal == null && ProtectionDetailHover.OwnsPointer(orderOwner, pointer)) ShowFiringOrder(orderOwner);
+                };
+                hover.Exit = () => { if (firingOwner == orderOwner) firingDismissAt = Time.unscaledTime + .24f; };
+            }
         }
 
         string MagazineCount()
@@ -292,7 +307,7 @@ namespace AmmoGraph.Client
             {
                 if (index == pattern.TopStart - 1 && pattern.TopCount > 0 || index == pattern.BottomCount - 1 && pattern.BottomCount > 0)
                     flow.Row(2, new Color32(76, 80, 72, 255)).gameObject.name = "Native composition boundary";
-                DrawLoadingCell(flow, pattern, index, validLoop);
+                DrawLoadingCell(flow, pattern, NativeMagazinePresetImport.DisplayIndex(pattern, index), validLoop);
             }
         }
 
@@ -336,6 +351,20 @@ namespace AmmoGraph.Client
                 var label = RowLabel(cell, 0, 1, native.Describe(group.Template)?.ShortName ?? group.Template, 14, GraphUi.Ink);
                 GraphUi.Anchor(label.rectTransform, 0, 0, 1, 1, 44, 0, -3, 0);
                 label.overflowMode = TextOverflowModes.Ellipsis;
+                var input = pick.gameObject.AddComponent<ProtectionCardInput>();
+                input.OwnsInput = () => Active && modal == null && pick.interactable;
+                input.Delete = () =>
+                {
+                    if (ReferenceEquals(DisplayPattern.Cells[index], group)) SetPatternCell(index, null);
+                };
+                var ammo = reference?.Reference.Data.Ammunition.FirstOrDefault(entry =>
+                    entry.Variant != "pellet" && entry.TemplateId == group.Template);
+                if (ammo != null)
+                    input.Tooltip = over =>
+                    {
+                        if (over && input.OwnsInput()) ShowMagazineAmmoTip(cell, ammo);
+                        else ClearProtectionTip(cell);
+                    };
                 var minus = Button(row, .61f, .68f, "−", () => SetPatternCount(index, group.Count - 1));
                 PutControlIcon(minus, magazineArt.Decrement, "Native count decrement");
                 minus.interactable = group.Count > 1;
@@ -349,20 +378,18 @@ namespace AmmoGraph.Client
             up.gameObject.name = "Native move up";
             down.gameObject.name = "Native move down";
             bool editable = CanEditMagazine() && !LegacyLoad(Draft);
-            up.interactable = editable && NativeMagazinePresetImport.CanMove(pattern, index, true);
-            down.interactable = editable && NativeMagazinePresetImport.CanMove(pattern, index, false);
-            PutControlIcon(up, magazineArt.MoveUp, "Native up artwork", true);
-            PutControlIcon(down, magazineArt.MoveDown, "Native down artwork", true);
+            up.interactable = editable && NativeMagazinePresetImport.CanMove(pattern, NativeMagazinePresetImport.DisplayIndex(pattern, index), true);
+            down.interactable = editable && NativeMagazinePresetImport.CanMove(pattern, NativeMagazinePresetImport.DisplayIndex(pattern, index), false);
+            up.GetComponentInChildren<TMP_Text>().color = up.interactable ? GraphUi.Ink : GraphUi.Muted;
+            down.GetComponentInChildren<TMP_Text>().color = down.interactable ? GraphUi.Ink : GraphUi.Muted;
         }
 
-        static void PutControlIcon(Button button, Image source, string name, bool readableArrow = false)
+        static void PutControlIcon(Button button, Image source, string name)
         {
             var label = button.GetComponentInChildren<TMP_Text>();
-            if (readableArrow) label.color = button.interactable ? GraphUi.Ink : GraphUi.Muted;
             if (source == null) return;
-            label.gameObject.SetActive(readableArrow);
+            label.gameObject.SetActive(false);
             var icon = PassiveEftVisuals.Place(source, EditorFlow.Rect(button), name);
-            if (readableArrow) icon.color *= new Color(1f, 1f, 1f, .22f);
             icon.preserveAspect = true;
             icon.rectTransform.localRotation = source.rectTransform.localRotation;
             icon.rectTransform.localScale = source.rectTransform.localScale;
@@ -389,7 +416,7 @@ namespace AmmoGraph.Client
         void MovePatternCell(int index, bool up)
         {
             var before = DisplayPattern;
-            var next = NativeMagazinePresetImport.Move(before, index, up);
+            var next = NativeMagazinePresetImport.MoveDisplayed(before, index, up);
             if (!ReferenceEquals(next, before)) ApplyNativePattern(Draft.MagazineTemplate, next);
         }
 
@@ -420,20 +447,50 @@ namespace AmmoGraph.Client
 
         void ShowFiringOrder(RectTransform anchor)
         {
-            var panel = ProtectionPopup("Exact firing order", anchor, 388, 310);
-            if (panel == null) return;
-            var top = GraphUi.Rect("Firing order header", panel);
-            EditorFlow.Place(top, 0, 1, 0, 34);
-            RowLabel(top, 0, .84f, T("Editor.Order") + " · " + Draft.FiringOrder.Count, 16, GraphUi.Accent);
-            Button(top, .86f, 1, "×", CloseModal).gameObject.name = "Close";
-            var scroll = GraphUi.Scroll(panel, "Firing groups", false, true);
-            GraphUi.Anchor(EditorFlow.Rect(scroll), 0, 0, 1, 1, 3, 3, -3, -37);
-            var rows = ContinuousRows.Attach(scroll, 28);
+            if (firingOwner == anchor && firingPopup != null) return;
+            CloseFiringOrder();
+            ClearProtectionTip();
             var entries = FiringRows().ToArray();
-            if (entries.Length == 0)
-                entries = new[] { new ContinuousRows.Entry("empty", row => RowLabel(row, 0, 1,
-                    T("Editor.EmptyMagazine"), 15, GraphUi.Muted)) };
-            rows.Set(entries, false);
+            if (entries.Length == 0) return;
+            float width = Mathf.Min(388, root.rect.width - 8);
+            float height = Mathf.Min(310, root.rect.height - 8, 41 + entries.Length * 28);
+            var bounds = PopupBounds(anchor);
+            float x = bounds.xMax + 4 + width <= root.rect.width ? bounds.xMax + 4 : bounds.xMin - width - 4;
+            if (x < 0 && (bounds.yMax + height + 4 < root.rect.height || bounds.yMin > height + 4))
+            {
+                x = bounds.xMin;
+                bounds.yMin = bounds.yMax + height + 4 < root.rect.height ? bounds.yMax + 4 : bounds.yMin - height - 4;
+            }
+            firingOwner = anchor;
+            firingDismissAt = Time.unscaledTime + .24f;
+            firingPopup = GraphUi.Rect("Exact firing order", root);
+            GraphUi.Paint(firingPopup, WindowBackground, true);
+            firingPopup.SetAsLastSibling();
+            PlaceWindow(firingPopup, new Vector2(x, bounds.yMin), width, height);
+            var top = GraphUi.Rect("Firing order header", firingPopup);
+            EditorFlow.Place(top, 0, 1, 0, 34);
+            RowLabel(top, 0, 1, T("Editor.Order") + " · " + Draft.FiringOrder.Count, 16, GraphUi.Accent);
+            var scroll = GraphUi.Scroll(firingPopup, "Firing groups", false, true);
+            GraphUi.Anchor(EditorFlow.Rect(scroll), 0, 0, 1, 1, 3, 3, -3, -37);
+            if (41 + entries.Length * 28 > height) GraphUi.AddVerticalScrollbar(scroll);
+            ContinuousRows.Attach(scroll, 28).Set(entries, false);
+        }
+
+        void TickFiringOrder()
+        {
+            if (firingPopup == null) return;
+            if (firingOwner == null || !firingOwner.gameObject.activeInHierarchy || modal != null)
+            { CloseFiringOrder(); return; }
+            if (RectTransformUtility.RectangleContainsScreenPoint(firingOwner, Input.mousePosition) ||
+                RectTransformUtility.RectangleContainsScreenPoint(firingPopup, Input.mousePosition))
+                firingDismissAt = Time.unscaledTime + .24f;
+            else if (Time.unscaledTime >= firingDismissAt) CloseFiringOrder();
+        }
+
+        void CloseFiringOrder()
+        {
+            DestroyPopup(firingPopup);
+            firingPopup = firingOwner = null;
         }
 
         IEnumerable<ContinuousRows.Entry> FiringRows()
@@ -536,9 +593,7 @@ namespace AmmoGraph.Client
 
         void MagazineError(EditorIssue issue) => Error(issue, 1);
 
-        bool HeadDetail => application.State.SimulatorHeadDetail;
         bool showPlateCandidates;
-        ImpactApproach PreferredSide => application.State.SimulatorRightSide ? ImpactApproach.Right : ImpactApproach.Left;
 
         HitZoneDescriptor selectedZone() => zones.FirstOrDefault(zone => zone.Id == Draft.HitZone);
         string RegionName(string part) => T("Editor." + part);
@@ -555,69 +610,9 @@ namespace AmmoGraph.Client
         {
             flow.Text(T("Editor.Target"), 42, 23, GraphUi.Accent);
             if (ShowReferenceCharacter) DrawReferenceCharacter(flow);
-            else
-            {
-                if (ReferenceTargetPreview.Enabled) flow.Text(T("Editor.ReferenceUnavailable"), 27, 15, GraphUi.Muted);
-                if (Draft.TargetKind == TargetSelectionKind.Precise) flow.Text(T("Editor.ReferenceSavedPoint"), 34, 15, GraphUi.Muted);
-                DrawLegacyProjection(flow);
-            }
-            var active = selectedZone();
-            DrawTargetOptions(flow, active);
-        }
-
-        void DrawLegacyProjection(EditorFlow flow)
-        {
-            bool legacy = Draft.TargetKind == TargetSelectionKind.Legacy;
-            flow.Text(T("Editor.Pose"), 27, 15, GraphUi.Muted);
-            var direction = flow.Row(34, GraphUi.Background);
-            var isSide = Draft.Approach == ImpactApproach.Left || Draft.Approach == ImpactApproach.Right;
-            var approaches = new[] { ImpactApproach.Front, ImpactApproach.Rear, PreferredSide, ImpactApproach.Above };
-            for (int i = 0; i < approaches.Length; i++)
-            {
-                var approach = approaches[i];
-                var button = Button(direction, i / 4f, (i + 1) / 4f, T(i == 2 ? "Editor.Side" : "Editor." + approach),
-                    () => SetTarget(Draft.HitZone, approach, Draft.PelletHitPercent));
-                if (legacy && (i == 2 ? isSide : approach == Draft.Approach)) button.image.color = GraphUi.Selected;
-            }
-            if (isSide)
-            {
-                var side = flow.Row(29);
-                Button(side, 0, .5f, T("Editor.Left"), () => SetTarget(Draft.HitZone, ImpactApproach.Left, Draft.PelletHitPercent))
-                    .image.color = legacy && Draft.Approach == ImpactApproach.Left ? GraphUi.Selected : GraphUi.Field;
-                Button(side, .5f, 1, T("Editor.Right"), () => SetTarget(Draft.HitZone, ImpactApproach.Right, Draft.PelletHitPercent))
-                    .image.color = legacy && Draft.Approach == ImpactApproach.Right ? GraphUi.Selected : GraphUi.Field;
-            }
-            var view = flow.Row(35, GraphUi.Background);
-            Button(view, 0, .33f, T("Editor.TorsoView"), () => SetHeadDetail(false))
-                .image.color = HeadDetail ? GraphUi.Field : GraphUi.Selected;
-            Button(view, .33f, .66f, T("Editor.HeadDetail"), () => SetHeadDetail(true))
-                .image.color = HeadDetail ? GraphUi.Selected : GraphUi.Field;
-            Button(view, .66f, 1, T("Editor.ZoneList"), () => OpenZonePicker(null));
-            var active = legacy ? selectedZone() : null;
-            if (zones.Count != 0)
-            {
-                float height = Mathf.Clamp(targetScroll.viewport.rect.height - (isSide ? 225 : 195), 255, 540);
-                var body = flow.Row(height, GraphUi.Background);
-                float projectionWidth = Mathf.Min(targetScroll.viewport.rect.width * .64f, height * 1.05f);
-                var graphic = GraphUi.Rect("Native hit-zone projection", body);
-                GraphUi.Anchor(graphic, 0, 0, 0, 1, 5, 5, projectionWidth, -5);
-                var information = RowLabel(body, 0, 1, "", 17, GraphUi.Ink);
-                GraphUi.Anchor(information.rectTransform, 0, 0, 1, 1, projectionWidth + 10, 4, -8, -4);
-                information.enableWordWrapping = true;
-                Action<string> describe = id =>
-                {
-                    var pointing = id == null ? active : zones.FirstOrDefault(zone => zone.Id == id);
-                    if (pointing == null) { information.text = T("Editor.ChooseZone"); return; }
-                    string maximum = health.TryGetValue(pointing.BodyPart, out float value)
-                        ? " · " + value.ToString("0.#", CultureInfo.InvariantCulture) + " HP" : "";
-                    information.text = ZoneName(pointing) + "\n" + RegionName(pointing.BodyPart) + maximum;
-                    if (id == null && !HitZoneProjection.VisibleZone(pointing, HeadDetail))
-                        information.text += "\n\n" + T("Editor.ZoneOutsideProjection");
-                };
-                describe(null);
-                graphic.gameObject.AddComponent<HitZoneProjection>().Bind(native.Adapter().GetCatalog(), Draft.Approach, HeadDetail,
-                    active?.Id, id => SetTarget(id, Draft.Approach, Draft.PelletHitPercent), describe);
-            }
+            else flow.Text(T("Editor.ReferenceUnavailable"), 30, 15, GraphUi.Muted);
+            var active = Draft.TargetKind == TargetSelectionKind.Precise && Draft.TargetMatchesEquipment ? selectedZone() : null;
+            if (native != null) DrawTargetOptions(flow, active);
         }
 
         void DrawTargetOptions(EditorFlow flow, HitZoneDescriptor active)
@@ -648,16 +643,42 @@ namespace AmmoGraph.Client
             if (coverageIssue != null) flow.Text(coverageIssue.Text(text), 76, 17, GraphUi.Negative);
             if (coverage == null) return;
             flow.Text(T("Editor.CoverageRay"), 39, 19, GraphUi.Accent);
+            string region = NativeEditorData.Localize("Armor Zone " + active.Id, null) ??
+                NativeEditorData.Localize("DeathInfo/" + active.Id, ZoneName(active));
             foreach (var contact in coverage.Contacts)
-                flow.Text((contact.Plate ?? contact.Collider) + "  ·  " +
-                    (contact.MatchingSlots.Length == 0 ? T("Editor.Uncovered") : string.Join(", ", contact.MatchingSlots)), 47, 16);
+            {
+                if (contact.MatchingSlots.Length == 0) CoverageRow(flow, region + " – " + T("Editor.Uncovered"), GraphUi.Muted);
+                foreach (string path in contact.MatchingSlots)
+                    CoverageRow(flow, CoveragePath(region, path.Split('/')), GraphUi.Ink);
+            }
         }
 
-        void SetHeadDetail(bool selected)
+        string CoveragePath(string region, string[] path)
         {
-            application.State.SimulatorHeadDetail = selected;
-            application.QueueGraphSave();
-            targetDirty = true;
+            var names = new List<string> { region };
+            EditorSlot leaf = null;
+            for (int i = 1; i <= path.Length; i++)
+            {
+                leaf = SlotAt(Draft.Equipment, path.Take(i).ToArray());
+                names.Add(leaf?.Name ?? T("Editor.AttachmentSlot"));
+            }
+            if (leaf?.Locked == false)
+            {
+                var item = EditorDraft.At(Draft.Equipment, path);
+                names.Add(native.Describe(item?.Template)?.LocalizedName ?? T("Editor.UnknownEquipment"));
+            }
+            return string.Join(" – ", names);
+        }
+
+        void CoverageRow(EditorFlow flow, string value, Color color)
+        {
+            var row = flow.Row(20);
+            var label = RowLabel(row, 0, 1, value, 15, color);
+            label.enableWordWrapping = true;
+            label.richText = false;
+            float width = Mathf.Max(1, targetScroll.viewport.rect.width - 30);
+            float needed = Mathf.Ceil(label.GetPreferredValues(value, width, 4096).y) + 2;
+            if (needed > 20) flow.ResizeLast(row, needed - 20);
         }
 
         internal void OpenZonePicker(string healthPart)

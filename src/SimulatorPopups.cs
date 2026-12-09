@@ -30,6 +30,7 @@ namespace AmmoGraph.Client
             var scroll = GraphUi.Scroll(panel, "Magazine choices", false, true);
             GraphUi.Anchor(EditorFlow.Rect(scroll), 0, 0, 1, 1, 4, 4, -4, -75);
             var list = ContinuousRows.Attach(scroll, 34);
+            scroll.onValueChanged.AddListener(_ => ClearProtectionTip());
             var empty = ui.Label(panel, T("Editor.NoResults"));
             EditorFlow.Place(empty.rectTransform, .04f, .96f, 78, 35);
             string query = "";
@@ -88,7 +89,7 @@ namespace AmmoGraph.Client
                 if (columns == 1)
                 {
                     GraphUi.Anchor(image, 0, 0, 0, 1, 2, 1, 42, -1);
-                    GraphUi.Anchor(label.rectTransform, 0, 0, 1, 1, 48, 0, choice.Detail == null ? -5 : -44, 0);
+                    GraphUi.Anchor(label.rectTransform, 0, 0, 1, 1, 48, 0, choice.Ammo != null ? -106 : choice.Detail == null ? -5 : -44, 0);
                 }
                 else
                 {
@@ -103,23 +104,48 @@ namespace AmmoGraph.Client
                 GraphUi.Anchor(count.rectTransform, 1, 0, 1, columns == 1 ? 1 : .24f, -44, 0, -4, 0);
             }
             if (choice.Ammo == null) return;
+            MagazineMetrics(rect, choice.Ammo, columns);
             var hover = option.gameObject.AddComponent<ProtectionDetailHover>();
             hover.Enter = pointer =>
             {
-                if (!ProtectionDetailHover.OwnsPointer(rect, pointer)) return;
-                var content = reference.AmmoTooltip(choice.Ammo, application.State.Graph, text);
-                BeginProtectionTip(rect);
-                const int width = 300;
-                var tooltip = ui.Label(protectionTip, content, 15, TextAlignmentOptions.TopLeft);
-                tooltip.enableWordWrapping = true;
-                float height = tooltip.GetPreferredValues(content, width - 18, 4096).y + 16;
-                GraphUi.Anchor(tooltip.rectTransform, 0, 0, 1, 1, 9, 5, -9, -6);
-                var position = FromRoot(rect.TransformPoint(rect.rect.max));
-                position.x = position.x + width + 6 < root.rect.width
-                    ? position.x + 6 : FromRoot(rect.TransformPoint(rect.rect.min)).x - width - 6;
-                PlaceWindow(protectionTip, position, width, height);
+                if (ProtectionDetailHover.OwnsPointer(rect, pointer)) ShowMagazineAmmoTip(rect, choice.Ammo);
             };
             hover.Exit = () => ClearProtectionTip(rect);
+        }
+
+        void MagazineMetrics(RectTransform rect, ReferenceAmmo ammo, int columns)
+        {
+            var settings = application.State.Graph;
+            string damage = T("Editor.DamageAbbreviation") + " " + reference.Display(ammo, "Damage", settings, text);
+            string penetration = T("Editor.PenetrationAbbreviation") + " " + reference.Display(ammo, "PenetrationPower", settings, text);
+            var dmg = ui.Label(rect, damage, 12, columns == 1 ? TextAlignmentOptions.MidlineRight : TextAlignmentOptions.MidlineLeft);
+            var pen = ui.Label(rect, penetration, 12, TextAlignmentOptions.MidlineRight);
+            if (columns == 1)
+            {
+                GraphUi.Anchor(dmg.rectTransform, 1, 0, 1, 1, -108, 0, -55, 0);
+                GraphUi.Anchor(pen.rectTransform, 1, 0, 1, 1, -54, 0, -5, 0);
+            }
+            else
+            {
+                GraphUi.Anchor(dmg.rectTransform, 0, 0, .52f, .22f, 3, 0, 0, 0);
+                GraphUi.Anchor(pen.rectTransform, .48f, 0, 1, .22f, 0, 0, -3, 0);
+            }
+        }
+
+        void ShowMagazineAmmoTip(RectTransform owner, ReferenceAmmo ammo)
+        {
+            if (reference == null) return;
+            var content = reference.AmmoTooltip(ammo, application.State.Graph, text);
+            if (string.IsNullOrWhiteSpace(content)) return;
+            BeginProtectionTip(owner);
+            const int width = 300;
+            var tooltip = ui.Label(protectionTip, content, 15, TextAlignmentOptions.TopLeft);
+            tooltip.enableWordWrapping = true;
+            float height = tooltip.GetPreferredValues(content, width - 18, 4096).y + 16;
+            GraphUi.Anchor(tooltip.rectTransform, 0, 0, 1, 1, 9, 5, -9, -6);
+            var bounds = PopupBounds(owner);
+            float x = bounds.xMax + width + 6 < root.rect.width ? bounds.xMax + 6 : bounds.xMin - width - 6;
+            PlaceWindow(protectionTip, new Vector2(x, bounds.yMin), width, height);
         }
 
         void DrawCatalogImage(RectTransform parent, string template)

@@ -1,6 +1,6 @@
 # AmmoGraph.Client runtime diagnostics
 
-The 0.4.10 archive supports diagnostics through the existing BepInEx plugin configuration. Exit EFT before replacing the DLL. Keep any earlier DLL outside the plugins directory. The same workspace and plugin GUID are used. Diagnostic modes require no launcher arguments.
+The 0.4.11 archive supports diagnostics through the existing BepInEx plugin configuration. Exit EFT before replacing the DLL. Keep any earlier DLL outside the plugins directory. The same workspace and plugin GUID are used. Diagnostic modes require no launcher arguments.
 
 Open AmmoGraph.Client in BepInEx Configuration Manager, or edit `BepInEx/config/com.acksberg.ammograph.client.cfg` with EFT closed. All diagnostic settings apply on the next full game restart. The production build defaults to Full with all four logging switches off. The opt-in diagnostic build defaults those switches to true. Existing saved values take precedence. The legacy `-ammograph-lifecycle` flag still enables lifecycle logging.
 
@@ -55,3 +55,9 @@ Use steady samples with `mixed_states=False`. Each work category reports count/t
 `icon_Hit` is a completed EFT memory sprite. `icon_DiskHit` records a successful first decode of a verified native cache PNG, and `icon_DiskMemoryHit` records reuse of an already decoded addon copy. `icon_DiskMiss`, `icon_DiskFailure`, `icon_Cancelled`, `icon_Eviction` and `icon_CapacityLimited` report acquisition outcomes. `addon_icon_pending` counts waiting disk entries and `addon_icon_reads` counts background I/O still in flight. The owned sprite and texture counters exclude borrowed native resources and count Unity destruction requests at release. A cancelled disk read can finish after the view closes. No new Unity art is published from that read. `ProtectionArtwork` and `ProtectionCards` identify costs within the inclusive `ProtectionRebuild` sample.
 
 For a Linux-side cross-check, run `python3 tools/sample-eft-linux.py <linux-pid>` from the client source checkout. Add `--gpu-counter /sys/class/drm/cardN/device/gpu_busy_percent` only if that device exposes a readable counter for the GPU in use. The counter measures the entire GPU. Compare identical test conditions and align the UTC columns with the journal header. Use the same sampler for the DLL-absent control and Full with logging off.
+
+## Reference Target resources
+
+Resource samples report owned preview instances, scenes, pending scene unloads, cameras, lights, render textures, geometry proxies and baked meshes. Pending model work and the tracked root model dependency lease are counted separately. Slot pool checkout and return totals come from handoff and return boundaries already scoped to addon-owned bodies. Render attempts, completed renders and their cumulative and peak synchronous durations are measured independently of model loading.
+
+The logical close and completed drain are separate lifecycle records. A successful drain has no scene or tracked dependency lease. Transitive native leases and foreign plugin resources report `unavailable`. Pending graphics destruction is counted as a release request. An isolated coverage-only scene contributes to the scene and unload counters without creating a camera or a texture.

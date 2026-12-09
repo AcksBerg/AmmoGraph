@@ -212,12 +212,19 @@ internal static class InfrastructureChecks
             var preciseStore = new WorkspaceStore(Path.Combine(directory, "precise"));
             restored.PutPreset("precise", "Precise", precise);
             restored.Simulation.SetDraft(stale);
+            Require(restored.SetReferenceYaw(-33) && restored.ReferenceYaw == 327 &&
+                !restored.SetReferenceYaw(687) && ReferenceEquals(restored.Simulation.Draft, stale),
+                "cosmetic yaw normalizes without editing the saved native ray");
             Require(preciseStore.Save(restored.Snapshot()) == StorageStatus.Saved, "workspace saves precise presets and invalidated drafts");
             var mixed = preciseStore.Load();
             Require(mixed.Status == StorageStatus.Ready && mixed.Workspace.Draft.TargetKind == TargetSelectionKind.Precise &&
                 !mixed.Workspace.Draft.TargetMatchesEquipment && mixed.Workspace.Presets.Single(value => value.Id == "precise")
                     .Request.PreciseTarget.RayOrigin.Z == 4 && mixed.Workspace.Results[0].Result.Request.TargetKind == TargetSelectionKind.Legacy,
                 "workspace restores precise data and legacy history while stale equipment still blocks the precise request");
+            var yawState = new ApplicationState(mixed.Workspace, new SimulationApplicationService(() => null, () => true, _ => true));
+            Require(yawState.ReferenceYaw == 327 && yawState.Simulation.Draft.PreciseTarget.RayOrigin.Z == 4 &&
+                yawState.SetReferenceYaw(float.PositiveInfinity) && yawState.ReferenceYaw == null &&
+                !yawState.SetReferenceYaw(float.NaN), "workspace restores yaw and ignores non-finite cosmetic values");
             Require(store.Save(app.Snapshot()) == StorageStatus.Saved, "atomic replacement creates previous copy");
             File.WriteAllText(file, "{broken");
             Require(store.Load().Status == StorageStatus.Recovered && store.Load().Workspace.Graph.Search == "مقارنة",
