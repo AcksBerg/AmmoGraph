@@ -62,7 +62,7 @@ namespace AmmoGraph.Client
                 if (!Enum.TryParse(spec.Slot, out EquipmentSlot id) || !Enum.IsDefined(typeof(EquipmentSlot), id))
                     throw new NotSupportedException("Unknown native equipment slot " + spec.Slot);
                 var slot = equipment.GetSlot(id);
-                if (slot == null || slot.Locked)
+                if (slot == null || slot.Locked || slot.ID != id.ToString() || !ReferenceEquals(slot.ParentItem, equipment))
                     throw new NotSupportedException("Unavailable native equipment slot " + spec.Slot);
                 Install(slot, spec, owner);
             }
@@ -85,6 +85,8 @@ namespace AmmoGraph.Client
         Item Install(Slot slot, EquipmentSpec spec, InventoryController owner)
         {
             Item item = create(spec.Template);
+            if (item.StringTemplateId != spec.Template)
+                throw new InvalidOperationException("The native item does not match the requested equipment template");
             bool compatible;
             using (RuntimeDiagnostics.Measure(DiagnosticWork.Compatibility)) compatible = slot.CheckCompatibility(item);
             if (!compatible)
@@ -93,7 +95,8 @@ namespace AmmoGraph.Client
 
             Configure(item, spec);
             var added = slot.Locked ? slot.AddWithoutRestrictions(item) : slot.Add(item, false);
-            if (!added.Succeeded || !ReferenceEquals(slot.ContainedItem, item) || !ReferenceEquals(item.Owner, owner))
+            if (!added.Succeeded || !ReferenceEquals(slot.ContainedItem, item) ||
+                !ReferenceEquals(item.CurrentAddress?.Container, slot) || !ReferenceEquals(item.Owner, owner))
                 throw new EquipmentPlacementException("Editor.Conflict", slot.ID + " · " + added.Error,
                     "Native placement failed for " + spec.Template + " in " + slot.ID + " " + added.Error);
             return item;
@@ -140,6 +143,8 @@ namespace AmmoGraph.Client
             {
                 Slot childSlot = compound?.Slots.SingleOrDefault(candidate => candidate.ID == child.Slot)
                     ?? throw new NotSupportedException("Missing attachment slot " + child.Slot);
+                if (!ReferenceEquals(childSlot.ParentItem, item))
+                    throw new InvalidOperationException("The native attachment slot does not belong to the configured item");
                 Install(childSlot, child, null);
             }
             if (requireComplete && compound != null)

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.16
+
+- Use effective native item creation and slot rules for the detached coverage preview while retaining strict checks on collider and contact methods.
+- Remove the inline coverage disclaimer and offer 50%, 75% and 100% as pellet presets. The numeric field still accepts 0%.
+
 ## 0.4.15
 
 - Check geometric coverage on detached native equipment independently of flight-only damage patches.

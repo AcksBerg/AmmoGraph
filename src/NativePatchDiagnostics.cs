@@ -8,7 +8,13 @@ namespace AmmoGraph.Client
 {
     internal static class NativePatchDiagnostics
     {
-        internal static void Rejected(string capability, MethodBase original, Patches layout)
+        internal static void Rejected(string capability, MethodBase original, Patches layout) =>
+            Record("refused", capability, original, layout);
+
+        internal static void EffectiveEquipment(MethodBase original, Patches layout) =>
+            Record("effective-equipment", "geometry", original, layout);
+
+        static void Record(string assessment, string capability, MethodBase original, Patches layout)
         {
             var diagnostics = RuntimeDiagnostics.Current;
             if (diagnostics == null) return;
@@ -16,7 +22,7 @@ namespace AmmoGraph.Client
                 Describe("prefix", layout.Prefixes).Concat(Describe("postfix", layout.Postfixes))
                     .Concat(Describe("transpiler", layout.Transpilers)).Concat(Describe("finalizer", layout.Finalizers))
                     .Take(8).ToArray();
-            diagnostics.NativeCompatibility($"capability={capability} method={original.DeclaringType.FullName}::{original}" +
+            diagnostics.NativeCompatibility($"{assessment} capability={capability} method={original.DeclaringType.FullName}::{original}" +
                 $" patch_count={layout?.Prefixes.Count + layout?.Postfixes.Count + layout?.Transpilers.Count + layout?.Finalizers.Count ?? 0}" +
                 $" patches=[{string.Join(" | ", patches)}]");
         }

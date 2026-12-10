@@ -185,8 +185,13 @@ internal static class AssemblyChecks
             call.DeclaringType.Name == "EffectiveNativeLayout" || call.DeclaringType.Name == "NativeRun" ||
             call.Name == "CreateProfile" || call.Name == "SetUpPlayer" || call.Name == "ApplyDamage"),
             "Coverage neither constructs a combatant nor crosses into the flight compatibility contract");
-        Calls(addon.GetType("AmmoGraph.Client.NativeCoverageLayout").Methods.Single(method => method.Name == "RequireCompatible"),
-            "GetPatchInfo", "Rejected");
+        var coverageLayout = addon.GetType("AmmoGraph.Client.NativeCoverageLayout");
+        Calls(coverageLayout.Methods.Single(method => method.Name == "RequireCompatible"), "Assess");
+        Calls(coverageLayout.Methods.Single(method => method.Name == "Assess"), "GetPatchInfo", "Rejected", "EffectiveEquipment");
+        var install = equipment.Methods.Single(method => method.Name == "Install");
+        Calls(install, "get_CurrentAddress", "get_StringTemplateId");
+        Require(install.Body.Instructions.Any(instruction => instruction.Operand is FieldReference field && field.Name == "Container"),
+            "The effective native item address is checked against the owned destination slot");
         Calls(addon.GetType("AmmoGraph.Client.EffectiveNativeLayout").Methods.Single(method => method.Name == "Unsupported"), "Rejected");
         Calls(addon.GetType("AmmoGraph.Client.OwnedPhysicsSceneRelease").Methods.Single(method => method.Name == "Release"),
             "UnloadScene", "UnloadSceneAsync");

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
 using Diz.LanguageExtensions;
 using EFT;
@@ -14,7 +15,7 @@ namespace AmmoGraph.Client
         const BindingFlags Declared = BindingFlags.Public | BindingFlags.NonPublic |
             BindingFlags.Static | BindingFlags.Instance | BindingFlags.DeclaredOnly;
         static readonly Type[] Match = { typeof(EBodyPartColliderType), typeof(EArmorPlateCollider) };
-        static readonly MethodBase[] Methods =
+        static readonly MethodBase[] EquipmentConstruction =
         {
             Method(typeof(ItemFactory), "CreateItem", typeof(Item), typeof(string), typeof(string), typeof(UnparsedData)),
             Method(typeof(InventoryEquipment), "GetSlot", typeof(Slot), typeof(EquipmentSlot)),
@@ -23,6 +24,9 @@ namespace AmmoGraph.Client
             Method(typeof(Slot), "Add", typeof(OperationResult<ContainerAddResult>), typeof(Item), typeof(bool), typeof(bool)),
             Method(typeof(Slot), "AddWithoutRestrictions", typeof(OperationResult<ContainerAddResult>), typeof(Item)),
             Method(typeof(Slot), "AddInternal", typeof(OperationResult<ContainerAddResult>), typeof(Item), typeof(bool), typeof(bool), typeof(bool)),
+        };
+        static readonly MethodBase[] Geometry =
+        {
             Method(typeof(Inventory), "GetPutOnArmorsNonAlloc", typeof(void), typeof(List<ArmorComponent>)),
             Method(typeof(InventoryEquipmentExtension), "GetSlotsByNameNonAlloc", typeof(void), typeof(InventoryEquipment),
                 typeof(IEnumerable<EquipmentSlot>), typeof(IList<Slot>)),
@@ -50,18 +54,32 @@ namespace AmmoGraph.Client
 
         internal static void RequireCompatible()
         {
-            foreach (var method in Methods)
+            if (EquipmentConstruction.Concat(Geometry).Any(method => method == null || method.Module.ModuleVersionId != EftBindings.VerifiedModule))
+                throw Unavailable("Geometric coverage requires verified native equipment and collider signatures");
+
+            Assess(EquipmentConstruction, true);
+            var incompatible = Assess(Geometry, false);
+            if (incompatible != null)
+                throw Unavailable("Geometric coverage requires verification with the installed patches on " +
+                    incompatible.DeclaringType.Name + "." + incompatible.Name);
+        }
+
+        static MethodBase Assess(IEnumerable<MethodBase> methods, bool effectiveEquipment)
+        {
+            MethodBase incompatible = null;
+            foreach (var method in methods)
             {
-                if (method == null || method.Module.ModuleVersionId != EftBindings.VerifiedModule)
-                    throw Unavailable("Geometric coverage requires verified native equipment and collider signatures");
                 var layout = Harmony.GetPatchInfo(method);
-                if (layout?.Owners.Count > 0)
+                if (layout == null || layout.Owners.Count == 0) continue;
+                if (effectiveEquipment)
+                    NativePatchDiagnostics.EffectiveEquipment(method, layout);
+                else
                 {
                     NativePatchDiagnostics.Rejected("geometry", method, layout);
-                    throw Unavailable("Geometric coverage requires verification with the installed patches on " +
-                        method.DeclaringType.Name + "." + method.Name);
+                    if (incompatible == null) incompatible = method;
                 }
             }
+            return incompatible;
         }
 
         static UnsupportedBallisticsException Unavailable(string reason) =>

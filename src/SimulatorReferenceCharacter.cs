@@ -46,7 +46,6 @@ namespace AmmoGraph.Client
             GraphUi.Anchor(EditorFlow.Rect(coverageScroll), 0, 0, 1, 1);
             GraphUi.AddVerticalScrollbar(coverageScroll);
             DrawCoverageRows();
-            details.Text(T("Editor.CoverageLimit"), 37, 13, GraphUi.Muted);
             var pelletGroup = GraphUi.Rect("Pellet selection group", detail);
             var pellets = new EditorFlow(ui, pelletGroup);
             DrawPelletOptions(pellets);
@@ -67,8 +66,8 @@ namespace AmmoGraph.Client
             var field = Number(row, .012f, .29f, Draft.PelletHitPercent, SetPelletPercent, "Editor.PelletInvalid");
             field.interactable = selectable;
             field.gameObject.AddComponent<GraphHover>().Changed = over => { if (over) ShowTip(hint); else ClearTip(); };
-            Button(row, .31f, .53f, "0%", () => SetPelletPercent(0), hint).interactable = selectable;
-            Button(row, .55f, .77f, "50%", () => SetPelletPercent(50), hint).interactable = selectable;
+            Button(row, .31f, .53f, "50%", () => SetPelletPercent(50), hint).interactable = selectable;
+            Button(row, .55f, .77f, "75%", () => SetPelletPercent(75), hint).interactable = selectable;
             Button(row, .79f, 1, "100%", () => SetPelletPercent(100), hint).interactable = selectable;
             flow.Text(hint, 39, 13, GraphUi.Muted);
         }

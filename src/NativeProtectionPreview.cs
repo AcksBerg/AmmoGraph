@@ -132,10 +132,16 @@ namespace AmmoGraph.Client
             var armor = new List<ArmorComponent>();
             inventory.GetPutOnArmorsNonAlloc(armor);
             var ownedItems = equipment.GetAllItems().ToArray();
-            if (armor.Any(piece => piece.Item.Owner != null || !ownedItems.Any(item => ReferenceEquals(piece.Item, item))))
+            if (equipment.Owner != null || equipment.CurrentAddress != null || ownedItems.Any(item => item.Owner != null) ||
+                armor.Any(piece => !ownedItems.Any(item => ReferenceEquals(piece.Item, item)) ||
+                    !ReferenceEquals(piece.Item.GetItemComponent<ArmorComponent>(), piece)))
                 throw new InvalidOperationException("Coverage armor does not belong to the detached equipment tree");
             if (armor.Any(piece => piece.GetType() != typeof(ArmorComponent) && piece.GetType() != typeof(CompositeArmorComponent)))
                 throw new UnsupportedBallisticsException(BallisticCapability.PrefabGeometry, "Unverified native armor component type");
+            if (armor.Any(piece => piece.Repairable == null ||
+                !(piece.Repairable.Durability >= 0 && piece.Repairable.Durability <= piece.Repairable.MaxDurability &&
+                    piece.Repairable.MaxDurability <= piece.Repairable.TemplateDurability)))
+                throw new UnsupportedBallisticsException(BallisticCapability.PrefabGeometry, "Invalid native protection condition");
             return armor;
         }
 

@@ -190,7 +190,6 @@ namespace AmmoGraph.Client
             ["Editor.CoveragePending"] = new[] { "Resolving coverage…", "Abdeckung wird ermittelt…" },
             ["Editor.Uncovered"] = new[] { "No surviving armor matches this contact", "An diesem Kontakt greift kein intakter Schutz" },
             ["Editor.Unresolved"] = new[] { "Geometry is unresolved for this draft or approach", "Geometrie für diese Konfiguration oder Richtung ist ungeklärt" },
-            ["Editor.CoverageLimit"] = new[] { "Coverage is a geometric preview. The native shot determines its actual contact and damage.", "Die Abdeckung ist eine Geometrievorschau. Der native Schuss bestimmt Kontakt und Schaden." },
             ["Editor.Changed"] = new[] { "Configuration changed", "Konfiguration geändert" },
             ["Editor.NoResults"] = new[] { "No matching loaded templates", "Keine passenden geladenen Vorlagen" },
             ["Editor.Unknown"] = new[] { "Native data unavailable", "Native Daten nicht verfügbar" }

@@ -178,7 +178,7 @@ namespace AmmoGraph.Client
         internal void NativeCompatibility(string details)
         {
             if (nativeCompatibility.Count < 16 && nativeCompatibility.Add(details))
-                Event("native compatibility refused " + details);
+                Event("native compatibility " + details);
         }
 
         void Write(string message)
