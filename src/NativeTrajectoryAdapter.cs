@@ -96,6 +96,7 @@ namespace AmmoGraph.Client
         bool disposed;
 
         internal bool Alive => target.Alive;
+        internal int DamageMaskRefreshes => scope?.DamageMaskRefreshes ?? 0;
         internal bool InFlight => scope.Ammo != null;
         internal int Active => scope.Active.Count;
         internal int ProjectileHighWater => scope.HighWater;
@@ -205,6 +206,7 @@ namespace AmmoGraph.Client
         {
             if (disposed || InFlight || !target.Alive)
                 throw new InvalidOperationException("A native cartridge requires a live idle magazine target");
+            EffectiveNativeLayout.VerifyArmor(target.Target, target.Armor);
             var ammo = adapter.Create(template) as Ammo;
             if (ammo == null || ammo.ProjectileCount < 1 || ammo.ProjectileCount > 32 ||
                 ammo.GetItemComponent<ExplosiveAmmoComponent>() != null)
@@ -357,7 +359,7 @@ namespace AmmoGraph.Client
                         if (root != null)
                             Object.Destroy(root);
                         if (scene.IsValid() && scene.isLoaded)
-                            trackUnload(SceneManager.UnloadSceneAsync(scene));
+                            trackUnload(OwnedPhysicsSceneRelease.Release(scene));
                     }
                 }
             }

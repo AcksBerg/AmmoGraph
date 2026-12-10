@@ -593,8 +593,6 @@ namespace AmmoGraph.Client
 
         void MagazineError(EditorIssue issue) => Error(issue, 1);
 
-        bool showPlateCandidates;
-
         HitZoneDescriptor selectedZone() => zones.FirstOrDefault(zone => zone.Id == Draft.HitZone);
         string RegionName(string part) => T("Editor." + part);
         static readonly Regex WordBoundary = new Regex("(?<=[a-z])(?=[A-Z])", RegexOptions.CultureInvariant);
@@ -604,81 +602,6 @@ namespace AmmoGraph.Client
             string key = "Editor.Zone." + zone.Id;
             string translated = T(key);
             return translated == key ? WordBoundary.Replace(zone.Id, " ") : translated;
-        }
-
-        void DrawTarget(EditorFlow flow)
-        {
-            flow.Text(T("Editor.Target"), 42, 23, GraphUi.Accent);
-            if (ShowReferenceCharacter) DrawReferenceCharacter(flow);
-            else flow.Text(T("Editor.ReferenceUnavailable"), 30, 15, GraphUi.Muted);
-            var active = Draft.TargetKind == TargetSelectionKind.Precise && Draft.TargetMatchesEquipment ? selectedZone() : null;
-            if (native != null) DrawTargetOptions(flow, active);
-        }
-
-        void DrawTargetOptions(EditorFlow flow, HitZoneDescriptor active)
-        {
-            var pellets = flow.Row(42, GraphUi.Background);
-            bool selectable = native.HasMultipleProjectiles(Draft.FiringOrder);
-            string hint = selectable ? T("Editor.PelletRule") : T("Editor.PelletsInactive");
-            RowLabel(pellets, .011f, .37f, T("Editor.Pellets"), 18, selectable ? GraphUi.Ink : GraphUi.Muted);
-            var field = Number(pellets, .375f, .52f, Draft.PelletHitPercent,
-                SetPelletPercent, "Editor.PelletInvalid");
-            field.interactable = selectable;
-            field.gameObject.AddComponent<GraphHover>().Changed = over => { if (over) ShowTip(hint); else ClearTip(); };
-            Button(pellets, .54f, .69f, "0%", () => SetPelletPercent(0), hint).interactable = selectable;
-            Button(pellets, .70f, .84f, "50%", () => SetPelletPercent(50), hint).interactable = selectable;
-            Button(pellets, .85f, 1, "100%", () => SetPelletPercent(100), hint).interactable = selectable;
-            flow.Text(hint, 32, 14, GraphUi.Muted);
-            if (application.State.Simulation.ResultOutdated) flow.Text(T("Editor.Outdated"), 34, 15, GraphUi.Muted);
-            if (active == null) return;
-
-            var row = flow.Row(43);
-            var check = Button(row, 0, .52f, T("Editor.Coverage"), CheckCoverage, equipmentIssue?.Text(text));
-            check.interactable = equipmentIssue == null && application.NativeAvailabilityIssue == null;
-            Button(row, .54f, 1, T("Editor.CandidatePlates") + " (" + active.PlateCollidersForBodyPart.Count + ")",
-                () => { showPlateCandidates = !showPlateCandidates; targetDirty = true; });
-            if (showPlateCandidates && active.PlateCollidersForBodyPart.Count > 0)
-                flow.Text(string.Join(", ", active.PlateCollidersForBodyPart), 48, 14, GraphUi.Muted);
-            flow.Text(T("Editor.CoverageLimit"), 43, 16, GraphUi.Muted);
-            if (coverageIssue != null) flow.Text(coverageIssue.Text(text), 76, 17, GraphUi.Negative);
-            if (coverage == null) return;
-            flow.Text(T("Editor.CoverageRay"), 39, 19, GraphUi.Accent);
-            string region = NativeEditorData.Localize("Armor Zone " + active.Id, null) ??
-                NativeEditorData.Localize("DeathInfo/" + active.Id, ZoneName(active));
-            foreach (var contact in coverage.Contacts)
-            {
-                if (contact.MatchingSlots.Length == 0) CoverageRow(flow, region + " – " + T("Editor.Uncovered"), GraphUi.Muted);
-                foreach (string path in contact.MatchingSlots)
-                    CoverageRow(flow, CoveragePath(region, path.Split('/')), GraphUi.Ink);
-            }
-        }
-
-        string CoveragePath(string region, string[] path)
-        {
-            var names = new List<string> { region };
-            EditorSlot leaf = null;
-            for (int i = 1; i <= path.Length; i++)
-            {
-                leaf = SlotAt(Draft.Equipment, path.Take(i).ToArray());
-                names.Add(leaf?.Name ?? T("Editor.AttachmentSlot"));
-            }
-            if (leaf?.Locked == false)
-            {
-                var item = EditorDraft.At(Draft.Equipment, path);
-                names.Add(native.Describe(item?.Template)?.LocalizedName ?? T("Editor.UnknownEquipment"));
-            }
-            return string.Join(" – ", names);
-        }
-
-        void CoverageRow(EditorFlow flow, string value, Color color)
-        {
-            var row = flow.Row(20);
-            var label = RowLabel(row, 0, 1, value, 15, color);
-            label.enableWordWrapping = true;
-            label.richText = false;
-            float width = Mathf.Max(1, targetScroll.viewport.rect.width - 30);
-            float needed = Mathf.Ceil(label.GetPreferredValues(value, width, 4096).y) + 2;
-            if (needed > 20) flow.ResizeLast(row, needed - 20);
         }
 
         internal void OpenZonePicker(string healthPart)
@@ -711,18 +634,6 @@ namespace AmmoGraph.Client
             if (percent != Draft.PelletHitPercent) Commit(EditorDraft.WithPelletPercent(Draft, percent));
         }
 
-        internal void CheckCoverage()
-        {
-            coverageRequested = true;
-            coverage = null;
-            coverageIssue = null;
-            var watch = Stopwatch.StartNew();
-            try { coverage = NativeProtectionPreview.Inspect(native.Adapter(), Draft); }
-            catch (Exception error) { coverageIssue = new EditorIssue("Editor.Unresolved", error.Message); }
-            log?.Invoke(FormattableString.Invariant($"Phase 4 coverage in {watch.Elapsed.TotalMilliseconds:F1} ms, contacts {coverage?.Contacts.Count ?? 0}"));
-            targetDirty = true;
-        }
 
-        internal EditorIssue CoverageIssue => coverageIssue;
     }
 }

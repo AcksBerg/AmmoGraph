@@ -133,14 +133,16 @@ namespace AmmoGraph.Client
                         return new ReferenceState(StatusFor(response.Status), language, diagnostic: "HTTP " + response.Status);
                     }
 
-                    var dataset = ClientJson.Read<ReferenceDataset>(response.Body ?? "", 32);
+                    var dataset = ClientJson.Read<ReferenceDataset>(response.Body ?? "", 32, cancellation);
                     if (dataset != null && dataset.InterfaceMajor > 0 && dataset.InterfaceMajor != SupportedMajor)
                     {
                         cache.Remove(language);
                         return new ReferenceState(ReferenceStatus.Incompatible, language);
                     }
                     Validate(dataset, response.Tag, language);
+                    cancellation.ThrowIfCancellationRequested();
                     var catalog = new ReferenceCatalog(dataset);
+                    cancellation.ThrowIfCancellationRequested();
                     // The tag is the revision for this interface and effective locale. A changed
                     // tag replaces that locale atomically, and no stale value is published on errors.
                     if (cache.Count >= 6 && existing == null)
@@ -151,16 +153,19 @@ namespace AmmoGraph.Client
             }
             catch (Exception error) when (error is JsonException || error is InvalidDataException)
             {
+                cancellation.ThrowIfCancellationRequested();
                 cache.Remove(language);
                 return new ReferenceState(ReferenceStatus.InvalidData, language, diagnostic: error.GetType().Name + " " + error.Message);
             }
             catch (OperationCanceledException) when (!cancellation.IsCancellationRequested)
             {
+                cancellation.ThrowIfCancellationRequested();
                 cache.Remove(language);
                 return new ReferenceState(ReferenceStatus.TransportFailure, language, diagnostic: "Request timed out");
             }
             catch (Exception error) when (error is IOException || error is System.Net.Http.HttpRequestException)
             {
+                cancellation.ThrowIfCancellationRequested();
                 cache.Remove(language);
                 var cause = error.GetBaseException();
                 return new ReferenceState(ReferenceStatus.TransportFailure, language, diagnostic: cause.GetType().Name + " " + cause.Message);

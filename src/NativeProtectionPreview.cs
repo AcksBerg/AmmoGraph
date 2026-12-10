@@ -115,7 +115,7 @@ namespace AmmoGraph.Client
                 if (root != null) Object.Destroy(root);
                 try
                 {
-                    var unload = scene.IsValid() && scene.isLoaded ? SceneManager.UnloadSceneAsync(scene) : null;
+                    var unload = scene.IsValid() && scene.isLoaded ? OwnedPhysicsSceneRelease.Release(scene) : null;
                     if (tracked) RuntimeDiagnostics.PreviewClosed(unload);
                 }
                 finally { UnityEngine.Random.state = ambient; }

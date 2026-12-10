@@ -63,6 +63,7 @@ namespace AmmoGraph.Client
         bool culled;
         internal string Template { get; private set; }
         internal bool Equipment { get; private set; }
+        internal bool Priority { get; private set; }
         internal EquipmentSpec Configuration { get; private set; }
         internal Func<string, Item> Create { get; private set; }
         internal Func<Item> CreateConfigured { get; private set; }
@@ -70,13 +71,14 @@ namespace AmmoGraph.Client
         internal bool HasSprite => image != null && image.sprite != null;
 
         internal void Bind(GraphItemArt source, Image target, string template, bool equipment = false,
-            EquipmentSpec configuration = null, Func<string, Item> create = null, Func<Item> createConfigured = null)
+            EquipmentSpec configuration = null, Func<string, Item> create = null, Func<Item> createConfigured = null, bool priority = false)
         {
             art?.Forget(this);
             art = source;
             image = target;
             Template = template;
             Equipment = equipment;
+            Priority = priority;
             Configuration = configuration;
             Create = create;
             CreateConfigured = createConfigured;

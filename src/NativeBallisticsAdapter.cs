@@ -218,6 +218,8 @@ namespace AmmoGraph.Client
                 armorPaths = armor.Select(piece => ArmorState.SlotPath(piece.Item)).ToArray();
                 health = new PlayerHealthController(profile.Health, target, target.LocalInventory, profile.Skills, true);
                 target.SetHealth(health);
+                if (requireCompleteEquipment)
+                    EffectiveNativeLayout.InitializeArmor(target, armor);
                 if (zone != null)
                 {
                     collider = zone.Plate == 0 ? root.AddComponent<BodyPartCollider>() : root.AddComponent<ArmorPlateCollider>();

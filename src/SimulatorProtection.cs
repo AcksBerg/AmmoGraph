@@ -96,8 +96,8 @@ namespace AmmoGraph.Client
                 application.NativeAvailabilityIssue ?? "Editor.Unknown" : "Editor.CatalogLoading"), 14, GraphUi.Muted);
             using (RuntimeDiagnostics.Measure(DiagnosticWork.ProtectionCards))
             {
-                DrawGearRow(flow, slots, TopGear);
-                DrawGearRow(flow, slots, BottomGear);
+                DrawGearRow(flow, TopGear);
+                DrawGearRow(flow, BottomGear);
             }
             if (!ready) return;
             foreach (var piece in Draft.Equipment.Where(item => !slots.Any(slot => slot.Id == item.Slot)))
@@ -108,12 +108,12 @@ namespace AmmoGraph.Client
             }
         }
 
-        void DrawGearRow(EditorFlow flow, EditorSlot[] slots, string[] ids)
+        void DrawGearRow(EditorFlow flow, string[] ids)
         {
             var row = flow.Row(128);
             for (int i = 0; i < ids.Length; i++)
             {
-                var slot = slots.FirstOrDefault(value => value.Id == ids[i]);
+                var slot = native?.RootPresentation(ids[i]);
                 var card = GraphUi.Rect("Equipment slot " + ids[i], row);
                 GraphUi.Anchor(card, i / 3f, 0, (i + 1) / 3f, 1, 4, 3, -4, 0);
                 if (slot != null) DrawProtectionCard(card, slot, new[] { slot.Id }, false);
@@ -147,8 +147,9 @@ namespace AmmoGraph.Client
             GraphUi.Anchor(tile, 0, 0, 1, 1, 0, 0, 0, -headerHeight);
             var input = tile.gameObject.AddComponent<ProtectionCardInput>();
             input.OwnsInput = () => ProtectionActive && modal == null && tile != null && tile.gameObject.activeInHierarchy;
-            if (!slot.Locked) input.Select = () => ChooseEquipment(slot, path, card);
-            SlotHeader(card, slot.Id, SlotCaption(slot), artwork, input, slot.Locked, headerHeight);
+            bool canChoose = !slot.Locked && (attachment || native.RootsReady);
+            if (canChoose) input.Select = () => ChooseEquipment(slot, path, card);
+            SlotHeader(card, slot.Id, SlotCaption(slot), artwork, input, slot.Locked, headerHeight, canChoose);
 
             var backing = attachment && !slot.Locked ? protectionSkin?.Row : null;
             var background = slot.Locked ? null : backing?.sprite ?? artwork?.Background;
@@ -157,7 +158,7 @@ namespace AmmoGraph.Client
             var illustration = GraphUi.Rect("Item illustration", tile);
             GraphUi.Anchor(illustration, 0, 0, 1, 1, 3, 5, -3, slot.Locked ? -3 : -15);
             Color tint = slot.Locked ? new Color(.58f, .58f, .58f, 1) : Color.white;
-            if (item?.Supported == true) ProtectionImage(illustration, item.Id, piece, tint);
+            if (item?.Supported == true) ProtectionImage(illustration, item.Id, piece, tint, !attachment);
             else if (piece == null && (attachment ? slotAssets.Empty(slot) : artwork.Empty(slot) ?? slotAssets.Empty(slot)) is Sprite empty)
                 CopySprite(illustration, empty, new Color32(171, 183, 184, 142)).preserveAspect = true;
             else if (piece == null)
@@ -188,7 +189,7 @@ namespace AmmoGraph.Client
         RectTransform selectorCard, selectorModal;
 
         void SlotHeader(RectTransform card, string slot, string caption, ProtectionSlotArt artwork,
-            ProtectionCardInput input, bool locked, float height)
+            ProtectionCardInput input, bool locked, float height, bool canChoose = true)
         {
             var header = GraphUi.Rect("Slot header", card);
             GraphUi.Anchor(header, 0, 1, 1, 1, 0, -height, 0, 0);
@@ -213,6 +214,7 @@ namespace AmmoGraph.Client
             else
             {
                 var button = ui.Button(chevron, "", () => input.Select?.Invoke(), 14, false);
+                button.interactable = canChoose;
                 button.gameObject.name = "Available " + slot;
                 GraphUi.Anchor(EditorFlow.Rect(button), 0, 0, 1, 1);
                 button.image.color = Color.clear;
@@ -305,11 +307,12 @@ namespace AmmoGraph.Client
             }
         }
 
-        void ProtectionImage(RectTransform parent, string template, EquipmentSpec configuration = null, Color? tint = null)
+        void ProtectionImage(RectTransform parent, string template, EquipmentSpec configuration = null, Color? tint = null,
+            bool priority = false)
         {
             var color = tint ?? Color.white;
             var retained = configuration == null ? null : replacementArt?.FirstOrDefault(candidate =>
-                candidate.Configuration.VisualKey == configuration.VisualKey && candidate.Tint == color);
+                candidate.Configuration.VisualKey == configuration.VisualKey && candidate.Tint == color && candidate.Priority == priority);
             if (retained != null)
             {
                 replacementArt.Remove(retained);
@@ -323,7 +326,7 @@ namespace AmmoGraph.Client
             var image = GraphUi.Paint(frame, color);
             image.preserveAspect = true;
             image.enabled = false;
-            frame.gameObject.AddComponent<EditorThumbnail>().Bind(art, image, template, true, configuration, native.Create);
+            frame.gameObject.AddComponent<EditorThumbnail>().Bind(art, image, template, true, configuration, native.Create, priority: priority);
         }
 
         void ShowProtectionTip(RectTransform owner, EditorSlot slot, EditorItem item, ProtectionSummary summary, string condition, bool attachment)
@@ -428,7 +431,7 @@ namespace AmmoGraph.Client
 
         void ChooseEquipment(EditorSlot slot, string[] path, RectTransform origin = null)
         {
-            if (!ProtectionActive || slot.Locked || ToggleSelector(origin) || modal != null) return;
+            if (!ProtectionActive || slot.Locked || path.Length == 1 && !native.RootsReady || ToggleSelector(origin) || modal != null) return;
             ClearProtectionTip();
             var panel = ProtectionPopup("Simulator selector", origin, 430, 362);
             if (panel == null) return;

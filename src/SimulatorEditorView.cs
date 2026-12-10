@@ -33,7 +33,6 @@ namespace AmmoGraph.Client
         SimulationRequest observed;
         EditorIssue equipmentIssue, magazineIssue, inputIssue, serviceIssue, coverageIssue;
         int issuePanel;
-        bool coverageRequested;
         NativeProtectionPreview coverage;
         IReadOnlyList<HitZoneDescriptor> zones = Array.Empty<HitZoneDescriptor>();
         bool dirty = true, catalogFailed, targetFailed, targetsLoaded, disposed;
@@ -139,28 +138,6 @@ namespace AmmoGraph.Client
                 dirty = true;
             }
 
-            if (native != null && !native.RootsReady && !rootScanFailed)
-            {
-                try
-                {
-                    bool ready;
-                    using (RuntimeDiagnostics.Measure(DiagnosticWork.RootSlice)) ready = native.AdvanceRoots();
-                    if (ready)
-                    {
-                        var items = native.Roots();
-                        log?.Invoke(FormattableString.Invariant(
-                            $"AmmoGraph Protection catalog {items.Length} slots, {items.Sum(slot => slot.Choices.Length)} placements, {native.RootWorkMilliseconds:F1} ms total, {native.LongestRootSliceMilliseconds:F1} ms longest slice"));
-                        dirty = true;
-                    }
-                }
-                catch (Exception error)
-                {
-                    rootScanFailed = true;
-                    serviceIssue = NativeEditorData.Issue(error);
-                    dirty = true;
-                }
-            }
-
             ResolveSimulatorCaliber();
             var draft = application.State.Simulation.Draft;
             if (native != null && !targetsLoaded && !targetFailed)
@@ -194,10 +171,7 @@ namespace AmmoGraph.Client
                     previous.Equipment.Zip(current.Equipment, (first, second) => EquipmentSpec.SameCoverage(first, second, Mathf.Epsilon))
                         .Any(same => !same);
                 if (geometryChanged || aimChanged)
-                {
-                    coverage = null;
-                    coverageIssue = null;
-                }
+                    InvalidateCoverage();
                 if (selectedPath.Length > 0 && EditorDraft.At(current.Equipment, selectedPath) == null)
                     selectedPath = Array.Empty<string>();
                 if (gearChanged)
@@ -213,9 +187,6 @@ namespace AmmoGraph.Client
                 }
                 if (current.Approach == ImpactApproach.Left || current.Approach == ImpactApproach.Right)
                     application.State.SimulatorRightSide = current.Approach == ImpactApproach.Right;
-                if (coverageRequested && (geometryChanged || aimChanged) && equipmentIssue == null &&
-                    native != null && application.NativeAvailabilityIssue == null && selectedZone() != null)
-                    CheckCoverage();
                 targetDirty |= gearChanged || loadChanged || aimChanged || previous?.PelletHitPercent != current.PelletHitPercent;
             }
             ConstrainInspections();
@@ -224,6 +195,29 @@ namespace AmmoGraph.Client
             TickReferenceCharacter();
             TickFiringOrder();
             art.Tick();
+            TickCoverage();
+            AdvanceProtectionCatalog();
+        }
+
+        void AdvanceProtectionCatalog()
+        {
+            if (native == null || native.RootsReady || rootScanFailed) return;
+            try
+            {
+                bool ready;
+                using (RuntimeDiagnostics.Measure(DiagnosticWork.RootSlice)) ready = native.AdvanceRoots();
+                if (!ready) return;
+                var items = native.Roots();
+                log?.Invoke(FormattableString.Invariant(
+                    $"AmmoGraph Protection catalog {items.Length} slots, {items.Sum(slot => slot.Choices.Length)} placements, {native.RootWorkMilliseconds:F1} ms total, {native.LongestRootSliceMilliseconds:F1} ms longest slice"));
+                gearDirty = true;
+            }
+            catch (Exception error)
+            {
+                rootScanFailed = true;
+                serviceIssue = NativeEditorData.Issue(error);
+                gearDirty = true;
+            }
         }
 
         internal void Hide()
@@ -232,6 +226,7 @@ namespace AmmoGraph.Client
             ClearTip();
             art.Clear();
             CloseReferenceCharacter();
+            InvalidateCoverage();
             dirty = true;
         }
 
@@ -350,7 +345,7 @@ namespace AmmoGraph.Client
 
         EditorSlot SlotAt(IReadOnlyList<EquipmentSpec> equipment, string[] path)
         {
-            if (path.Length == 1) return native.Roots().SingleOrDefault(candidate => candidate.Id == path[0]);
+            if (path.Length == 1) return native.RootPresentation(path[0]);
             var parent = EditorDraft.At(equipment, path.Take(path.Length - 1).ToArray());
             return parent == null ? null : native.Attachments(parent.Template).SingleOrDefault(candidate => candidate.Id == path.Last());
         }

@@ -48,6 +48,7 @@ namespace AmmoGraph.Client
         internal readonly HashSet<BodyPartCollider> Colliders = new HashSet<BodyPartCollider>();
         internal readonly HashSet<Collider> Shapes = new HashSet<Collider>();
         PlayerBones bones;
+        internal int DamageMaskRefreshes;
         internal readonly HashSet<string> ArmorIds;
         internal readonly List<ArmorPlateCollider> Plates = new List<ArmorPlateCollider>();
         internal readonly HashSet<OwnedProjectile> Active = new HashSet<OwnedProjectile>();
@@ -64,7 +65,6 @@ namespace AmmoGraph.Client
         internal int SpawnRootSequence;
         internal int SpawnParentSequence;
         internal bool SpawnIsFragment;
-        internal OwnedProjectile Tracer;
         internal Exception NativeFailure;
         internal readonly List<LaunchRecord> Launches = new List<LaunchRecord>();
         bool disposed;
@@ -100,7 +100,6 @@ namespace AmmoGraph.Client
                     SpawnRootSequence = 0;
                     SpawnParentSequence = 0;
                     SpawnIsFragment = false;
-                    Tracer = null;
                     Current = null;
                 }
             }
@@ -168,7 +167,7 @@ namespace AmmoGraph.Client
             return true;
         }
 
-        internal void RefreshPlateMask()
+        internal void RefreshPlateMask(bool afterDamage = false)
         {
             EArmorPlateCollider mask = SurvivingPlateMask(Target.InventoryController.Inventory.GetPutOnArmors());
             if (bones == null)
@@ -177,6 +176,7 @@ namespace AmmoGraph.Client
                 bones.ArmorPlateColliders = Plates.ToArray();
             }
             bones.SetArmorPlateCollidersState(mask);
+            if (afterDamage) DamageMaskRefreshes++;
         }
 
         internal static EArmorPlateCollider SurvivingPlateMask(IEnumerable<ArmorComponent> pieces)
@@ -217,17 +217,23 @@ namespace AmmoGraph.Client
         const BindingFlags Methods = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static;
         static readonly MethodInfo PhysicsRaycast = Method(typeof(Physics), nameof(Physics.RaycastNonAlloc),
             typeof(Ray), typeof(RaycastHit[]), typeof(float), typeof(int));
-        static readonly FieldInfo NativeHits = typeof(Shot).GetField("_hits", Methods);
         // HarmonyX's Mono build exposes Label through mscorlib. Inspect the count via the
         // non-generic interface so the netstandard SDK can also compile the call-site guard.
         static readonly FieldInfo InstructionLabels = typeof(CodeInstruction).GetField("labels", Methods);
         static readonly MethodInfo LogNativeException = Method(typeof(UnityEngine.Debug), nameof(UnityEngine.Debug.LogException), typeof(Exception));
         static readonly MethodInfo DefaultNative = Method(typeof(BallisticsCalculator), "get_DefaultHitBody");
         static readonly MethodInfo TakeNative = Method(typeof(Shot), "GetShotFromPool");
+        static readonly MethodInfo RecalculateMethod = Method(typeof(Player), "RecalculateEquipmentParams");
+        static readonly Action<Player> NativeRecalculate =
+            (Action<Player>)Delegate.CreateDelegate(typeof(Action<Player>), RecalculateMethod);
+        static readonly MethodInfo NativeLinecast = Method(typeof(Shot), "LinecastInBothSides", typeof(Vector3),
+            typeof(Vector3), typeof(RaycastHit).MakeByRefType(), typeof(bool).MakeByRefType(),
+            typeof(LayerMask), typeof(LayerMask), typeof(Func<RaycastHit, bool>));
         readonly Harmony harmony = new Harmony(Id);
 
         internal FlightHooks()
         {
+            EffectiveNativeLayout.RequireCompatible();
             if (Interlocked.CompareExchange(ref held, 1, 0) != 0)
                 throw new UnsupportedBallisticsException(BallisticCapability.NativeTrajectory,
                     "Another execution owns the native flight hooks");
@@ -250,15 +256,14 @@ namespace AmmoGraph.Client
                 Setup(Method(typeof(TrajectoryCalculatorHistory), "Return", typeof(TrajectoryInfo[])), prefix: nameof(ReturnHistory));
                 Setup(Method(typeof(Shot), nameof(Shot.Release), typeof(Shot)), prefix: nameof(Release));
                 Setup(Method(typeof(Shot), "CheckCollision", typeof(Vector3), typeof(Vector3), typeof(LayerMask),
-                    typeof(LayerMask), typeof(Func<RaycastHit, bool>)), nameof(BeginRay), finalizer: nameof(EndRay));
+                    typeof(LayerMask), typeof(Func<RaycastHit, bool>)), transpiler: nameof(UseOwnedHitBuffer));
                 Setup(Method(typeof(BallisticsCalculator), "UpdateShots", typeof(float)), transpiler: nameof(ObserveNativeFailure));
                 Setup(Method(typeof(Shot), "CheckCollisionForSpirit", typeof(Vector3), typeof(Vector3)), prefix: nameof(SkipSpiritLookup));
-                Setup(typeof(Shot).GetMethods(Methods).Single(method => method.Name == "LinecastInBothSides"),
-                    transpiler: nameof(UseOwnedHitBuffer));
                 Setup(Method(typeof(PhysicsExtensions), "Linecast", typeof(Vector3), typeof(Vector3), typeof(RaycastHit).MakeByRefType(),
                     typeof(LayerMask), typeof(bool), typeof(RaycastHit[]), typeof(Func<RaycastHit, bool>)),
                     transpiler: nameof(UseScopedRaycast));
-                Setup(Method(typeof(Player), "RecalculateEquipmentParams"), prefix: nameof(RefreshDiagnosticEquipment));
+                Setup(Method(typeof(Player), "ProceedArmorDamaged", typeof(List<ArmorComponent>)),
+                    transpiler: nameof(UseOwnedPlateRefresh));
                 Setup(Method(typeof(ArmorComponent), "ApplyDurabilityDamage", typeof(float), typeof(List<ArmorComponent>)),
                     transpiler: nameof(UseScopedDurabilityEvent));
             }
@@ -443,27 +448,24 @@ namespace AmmoGraph.Client
 
         static IEnumerable<CodeInstruction> UseOwnedHitBuffer(IEnumerable<CodeInstruction> instructions)
         {
-            return ReplaceOne(instructions, instruction => Equals(instruction.operand, NativeHits), nameof(HitBuffer));
+            var body = instructions.ToList();
+            var original = body.Single(instruction => instruction.opcode == OpCodes.Call && Equals(instruction.operand, NativeLinecast));
+            int index = body.IndexOf(original);
+            original.opcode = OpCodes.Ldarg_0;
+            original.operand = null;
+            body.Insert(index + 1, new CodeInstruction(OpCodes.Call, Method(typeof(FlightHooks), nameof(LinecastForShot))));
+            return body;
         }
 
-        static void BeginRay(Shot __instance, out OwnedProjectile __state)
+        static bool LinecastForShot(Vector3 from, Vector3 to, ref RaycastHit hit, ref bool forward,
+            LayerMask forwardMask, LayerMask backwardMask, Func<RaycastHit, bool> ignore, Shot shot)
         {
             var scope = FlightScope.Current;
-            __state = scope?.Tracer;
-            if (scope != null)
-                scope.Tracer = __instance is OwnedProjectile owned && ReferenceEquals(owned.Owner, scope) ? owned : null;
-        }
-
-        static void EndRay(OwnedProjectile __state)
-        {
-            if (FlightScope.Current != null)
-                FlightScope.Current.Tracer = __state;
-        }
-
-        static RaycastHit[] HitBuffer()
-        {
-            var scope = FlightScope.Current;
-            return scope?.Tracer != null ? scope.RayHits : Shot._hits;
+            if (scope != null && shot is OwnedProjectile owned && ReferenceEquals(owned.Owner, scope) &&
+                scope.Active.Contains(owned))
+                return PhysicsExtensions.LinecastInBothSides(from, to, out hit, out forward, forwardMask, backwardMask,
+                    scope.RayHits, ignore);
+            return Shot.LinecastInBothSides(from, to, out hit, out forward, forwardMask, backwardMask, ignore);
         }
 
         static IEnumerable<CodeInstruction> ObserveNativeFailure(IEnumerable<CodeInstruction> instructions)
@@ -505,13 +507,19 @@ namespace AmmoGraph.Client
             return count;
         }
 
-        static bool RefreshDiagnosticEquipment(Player __instance)
+        static IEnumerable<CodeInstruction> UseOwnedPlateRefresh(IEnumerable<CodeInstruction> instructions)
+        {
+            return ReplaceOne(instructions, instruction => instruction.opcode == OpCodes.Call &&
+                Equals(instruction.operand, RecalculateMethod), nameof(RefreshAfterArmorDamage));
+        }
+
+        static void RefreshAfterArmorDamage(Player player)
         {
             var scope = FlightScope.Current;
-            if (scope == null || !ReferenceEquals(scope.Target, __instance))
-                return true;
-            scope.RefreshPlateMask();
-            return false;
+            if (scope != null && ReferenceEquals(scope.Target, player))
+                scope.RefreshPlateMask(afterDamage: true);
+            else
+                NativeRecalculate(player);
         }
 
         static IEnumerable<CodeInstruction> UseScopedDurabilityEvent(IEnumerable<CodeInstruction> instructions)

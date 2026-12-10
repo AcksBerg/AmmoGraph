@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
@@ -11,25 +12,26 @@ namespace AmmoGraph.Client
     {
         readonly GameStateService game;
         readonly bool referenceEnabled, nativeEnabled;
-        int queuedWrites;
-        long workspaceStarted, requestStarted;
+        readonly Func<bool> admitted;
+        readonly int ownerThread = Thread.CurrentThread.ManagedThreadId;
+        long requestStarted;
         int requestSequence;
         readonly WorkspaceStore storage;
-        readonly Task<WorkspaceLoad> startup;
         readonly TimeSpan retryDelay = TimeSpan.FromSeconds(20);
         DateTimeOffset nextRefresh;
         IEftSession session;
         ReferenceDatasetService references;
         Task<ReferenceState> request;
+        readonly List<Task<ReferenceState>> cancelledReferences = new List<Task<ReferenceState>>();
         CancellationTokenSource cancellation;
         NativeEditorData editorData;
         bool disposed;
         string localeOverride;
         float graphSaveAt = float.PositiveInfinity;
-        Task<StorageStatus> graphSave;
         internal StorageStatus? GraphSaveStatus { get; private set; }
-        internal bool GraphSavePending => graphSave != null || !float.IsPositiveInfinity(graphSaveAt);
-        Task<StorageStatus> pendingSave = Task.FromResult(StorageStatus.Saved);
+        internal bool GraphSavePending => !float.IsPositiveInfinity(graphSaveAt);
+        internal int PendingWorkspaceWrites { get; private set; }
+        bool workspaceDirty;
 
         public GameState Game { get; private set; } = new GameState(ClientGameContext.Starting);
         internal int SessionRevision { get; private set; }
@@ -41,35 +43,45 @@ namespace AmmoGraph.Client
         public bool NativeAssemblySupported => LocalTemplateData.NativeSupported;
         public string NativeAvailabilityIssue => !NativeAssemblySupported ? "Native.UnsupportedAssembly" :
             !nativeEnabled || !Game.NativeAvailable ? "Native.Unavailable" : null;
-        internal int PendingReferenceRequests => request?.IsCompleted == false ? 1 : 0;
-        internal int PendingWorkspaceWrites => Volatile.Read(ref queuedWrites);
+        internal int PendingReferenceRequests =>
+            (request?.IsCompleted == false ? 1 : 0) + cancelledReferences.FindAll(task => !task.IsCompleted).Count;
+        internal bool NeedsWorkspaceCommit => workspaceDirty;
+        bool IsAdmitted => !disposed && Thread.CurrentThread.ManagedThreadId == ownerThread && (admitted?.Invoke() ?? true);
 
-        internal ClientApplication(string directory, bool observeGame = true, bool referenceEnabled = true, bool nativeEnabled = true)
+        internal ClientApplication(string directory, bool observeGame = true, bool referenceEnabled = true, bool nativeEnabled = true,
+            WorkspaceLoad retained = null, SimulationResult lastResult = null, bool commitRetainedWorkspace = false,
+            Func<bool> admitted = null)
         {
+            this.admitted = admitted;
+            if (!IsAdmitted) throw new InvalidOperationException("Workspace initialization requires the active Character menu.");
             this.referenceEnabled = referenceEnabled && observeGame;
             this.nativeEnabled = nativeEnabled && observeGame;
-            workspaceStarted = Stopwatch.GetTimestamp();
-            RuntimeDiagnostics.Current?.Event($"application initialization begin game_observation={observeGame} reference={this.referenceEnabled}");
             if (observeGame) game = new GameStateService();
             storage = new WorkspaceStore(directory);
-            RuntimeDiagnostics.Current?.Event("workspace load scheduled pending=1");
-            startup = Task.Run(() => storage.Load());
-            RuntimeDiagnostics.Current?.Event("application initialization end", RuntimeDiagnostics.Elapsed(workspaceStarted));
+            if (retained == null)
+            {
+                long started = Stopwatch.GetTimestamp();
+                retained = storage.Load();
+                RuntimeDiagnostics.Current?.Event($"workspace load completed status={retained.Status}", RuntimeDiagnostics.Elapsed(started));
+            }
+            InitialStorageStatus = retained.Status;
+            InstallWorkspace(retained.Workspace);
+            State.Simulation.RestoreResult(lastResult);
+            if (commitRetainedWorkspace) QueueGraphSave();
         }
 
-        internal void Tick()
+        void InstallWorkspace(LocalWorkspace workspace)
         {
-            if (disposed)
+            State = new ApplicationState(workspace ?? new LocalWorkspace(),
+                new SimulationApplicationService(() => new NativeBallisticsAdapter(), CanSimulate, LocalTemplateData.Exists));
+        }
+
+        internal void Tick(bool admitReference = true)
+        {
+            if (!IsAdmitted)
                 return;
-            if (State == null && startup.IsCompleted)
-            {
-                var loaded = startup.GetAwaiter().GetResult();
-                InitialStorageStatus = loaded.Status;
-                RuntimeDiagnostics.Current?.Event($"workspace load observed status={loaded.Status} pending=0", RuntimeDiagnostics.Elapsed(workspaceStarted));
-                State = new ApplicationState(loaded.Workspace ?? new LocalWorkspace(),
-                    new SimulationApplicationService(() => new NativeBallisticsAdapter(), CanSimulate, LocalTemplateData.Exists));
-            }
-            TickWorkspaceSave();
+            cancelledReferences.RemoveAll(task => task.IsCompleted);
+            if (UnityEngine.Time.unscaledTime >= graphSaveAt) SaveWorkspace();
             if (game == null) return;
             IEftSession currentSession = null;
             try
@@ -105,11 +117,11 @@ namespace AmmoGraph.Client
                 return;
             }
             ObserveReference();
-            if (request == null && DateTimeOffset.UtcNow >= nextRefresh)
+            if (admitReference && request == null && DateTimeOffset.UtcNow >= nextRefresh)
                 BeginReference(false);
         }
 
-        bool CanSimulate() => nativeEnabled && Game.NativeAvailable && NativeAssemblySupported;
+        bool CanSimulate() => IsAdmitted && nativeEnabled && Game.NativeAvailable && NativeAssemblySupported;
 
         internal NativeEditorData GetEditorData()
         {
@@ -133,7 +145,7 @@ namespace AmmoGraph.Client
 
         public bool RefreshReference()
         {
-            if (disposed || !referenceEnabled || session == null || !Game.UiAvailable || request != null)
+            if (!IsAdmitted || !referenceEnabled || session == null || !Game.UiAvailable || request != null)
                 return false;
             BeginReference(true);
             return true;
@@ -192,6 +204,7 @@ namespace AmmoGraph.Client
             var abandoned = request;
             cancellation = null;
             request = null;
+            if (abandoned?.IsCompleted == false) cancelledReferences.Add(abandoned);
             if (changedSession)
                 references = null;
             Reference = new ReferenceState(ReferenceStatus.Offline);
@@ -211,104 +224,67 @@ namespace AmmoGraph.Client
 
         internal void QueueGraphSave()
         {
+            if (disposed) return;
             graphSaveAt = UnityEngine.Time.unscaledTime + 0.65f;
             GraphSaveStatus = null;
+            workspaceDirty = true;
         }
 
-        void TickWorkspaceSave()
-        {
-            if (graphSave != null && graphSave.IsCompleted)
-            {
-                GraphSaveStatus = graphSave.Status == TaskStatus.RanToCompletion ? graphSave.Result : StorageStatus.WriteFailed;
-                graphSave = null;
-                RuntimeDiagnostics.Current?.Event("debounced workspace save completed status=" + GraphSaveStatus);
-            }
-            if (graphSave == null && UnityEngine.Time.unscaledTime >= graphSaveAt)
-            {
-                graphSaveAt = float.PositiveInfinity;
-                graphSave = SaveLocal();
-            }
-        }
+        public Task<StorageStatus> SaveLocal() => Task.FromResult(SaveWorkspace());
 
-        public Task<StorageStatus> SaveLocal()
+        StorageStatus SaveWorkspace()
         {
-            if (disposed || State == null)
-                return Task.FromResult(StorageStatus.WriteFailed);
-            var snapshot = State.Snapshot();
-            var previous = pendingSave;
-            int queued = System.Threading.Interlocked.Increment(ref queuedWrites);
-            RuntimeDiagnostics.Current?.Event("workspace save scheduled pending=" + queued);
-            pendingSave = Task.Run(() => Persist(previous, snapshot));
-            return pendingSave;
-        }
-
-        async Task<StorageStatus> Persist(Task<StorageStatus> previous, LocalWorkspace snapshot)
-        {
+            if (!IsAdmitted || PendingWorkspaceWrites != 0) return StorageStatus.Deferred;
+            graphSaveAt = float.PositiveInfinity;
+            long started = Stopwatch.GetTimestamp();
+            PendingWorkspaceWrites = 1;
             try
             {
-                await previous.ConfigureAwait(false);
-                return storage.Save(snapshot);
-            }
-            finally { FinishedWrite(); }
-        }
-
-        void FinishedWrite() => System.Threading.Interlocked.Decrement(ref queuedWrites);
-
-        public void Dispose() => Shutdown(false, null);
-
-        internal void Shutdown(bool quitting, Action<string> trace)
-        {
-            if (disposed)
-                return;
-            try
-            {
-                if (!float.IsPositiveInfinity(graphSaveAt) && State != null)
-                    SaveLocal();
+                var status = storage.Save(State.Snapshot());
+                workspaceDirty = status != StorageStatus.Saved;
+                GraphSaveStatus = status;
+                if (!workspaceDirty) InitialStorageStatus = StorageStatus.Ready;
+                return status;
             }
             finally
             {
-                disposed = true;
+                PendingWorkspaceWrites = 0;
+                RuntimeDiagnostics.Current?.Event($"workspace save completed status={GraphSaveStatus}", RuntimeDiagnostics.Elapsed(started));
+            }
+        }
+
+        public void Dispose() => Shutdown(null);
+
+        internal void Shutdown(Action<string> trace)
+        {
+            if (disposed) return;
+            disposed = true;
+            try
+            {
+                trace?.Invoke("reference reset begin pending=" + (request != null && !request.IsCompleted));
+                ResetReference(true);
+                trace?.Invoke("reference reset end");
+            }
+            finally
+            {
                 try
                 {
-                    trace?.Invoke($"application workspace load status={startup.Status}");
-                    trace?.Invoke("reference reset begin pending=" + (request != null && !request.IsCompleted));
-                    ResetReference(true);
-                    trace?.Invoke("reference reset end");
+                    trace?.Invoke("editor data disposal begin owned=" + (editorData != null));
+                    ResetEditorData();
+                    trace?.Invoke("editor data disposal end");
                 }
                 finally
                 {
                     try
                     {
-                        trace?.Invoke("editor data disposal begin owned=" + (editorData != null));
-                        ResetEditorData();
-                        trace?.Invoke("editor data disposal end");
+                        trace?.Invoke("simulation disposal begin native_execution_active=" + (State?.Simulation.Running == true));
+                        State?.Simulation.Dispose();
+                        trace?.Invoke("simulation disposal end");
                     }
                     finally
                     {
-                        try
-                        {
-                            trace?.Invoke("simulation disposal begin native_execution_active=" + (State?.Simulation.Running == true));
-                            State?.Simulation.Dispose();
-                            trace?.Invoke("simulation disposal end");
-                        }
-                        finally
-                        {
-                            Game = new GameState(ClientGameContext.Shutdown);
-                            session = null;
-                            long saveStart = Stopwatch.GetTimestamp();
-                            trace?.Invoke("workspace write check begin pending=" + PendingWorkspaceWrites);
-                            // The queued write uses only detached data and filesystem work on the thread pool.
-                            // Native cleanup and reference work are never waited on here.
-                            if (quitting && !pendingSave.Wait(TimeSpan.FromMilliseconds(750)))
-                                throw new IOException("AmmoGraph workspace write did not finish before Unity shutdown.");
-                            if (pendingSave.IsCompleted)
-                            {
-                                var result = pendingSave.GetAwaiter().GetResult();
-                                trace?.Invoke(FormattableString.Invariant($"workspace write check end status={result} elapsed_ms={RuntimeDiagnostics.Elapsed(saveStart):F3}"));
-                                if (quitting && result != StorageStatus.Saved)
-                                    throw new IOException("AmmoGraph could not save the workspace before Unity shutdown. " + result);
-                            }
-                        }
+                        Game = new GameState(ClientGameContext.Shutdown);
+                        session = null;
                     }
                 }
             }

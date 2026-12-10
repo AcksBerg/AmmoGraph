@@ -7,7 +7,7 @@ using Newtonsoft.Json.Linq;
 
 namespace AmmoGraph.Client
 {
-    public enum StorageStatus { Ready, Saved, Recovered, Invalid, Incompatible, WriteFailed, CapacityExceeded }
+    public enum StorageStatus { Ready, Saved, Recovered, Invalid, Incompatible, WriteFailed, CapacityExceeded, Deferred }
 
     public sealed class WorkspaceLoad
     {
@@ -67,50 +67,52 @@ namespace AmmoGraph.Client
 
         public StorageStatus Save(LocalWorkspace workspace)
         {
-            lock (gate)
-            {
-                string temporary = filePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
-                try
-                {
-                    if (workspace?.Presets?.Count > MaximumPresets || workspace?.Results?.Count > MaximumResults)
-                        return StorageStatus.CapacityExceeded;
-                    Validate(workspace);
-                    var current = Read();
-                    if (current.Status == StorageStatus.Invalid || current.Status == StorageStatus.Incompatible)
-                        return current.Status;
-                    var bytes = Encoding.UTF8.GetBytes(ClientJson.Write(workspace));
-                    if (bytes.Length > LimitBytes)
-                        return StorageStatus.CapacityExceeded;
+            lock (gate) return Commit(workspace);
+        }
 
-                    Directory.CreateDirectory(Path.GetDirectoryName(filePath));
-                    using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-                    {
-                        stream.Write(bytes, 0, bytes.Length);
-                        stream.Flush(true);
-                    }
-                    if (File.Exists(filePath))
-                    {
-                        string backup = current.Status == StorageStatus.Recovered
-                            ? filePath + ".damaged-" + Guid.NewGuid().ToString("N")
-                            : BackupPath;
-                        File.Replace(temporary, filePath, backup);
-                    }
-                    else
-                    {
-                        File.Move(temporary, filePath);
-                    }
-                    return StorageStatus.Saved;
-                }
-                catch (Exception error) when (IsReadError(error) || error is NotSupportedException)
+        StorageStatus Commit(LocalWorkspace workspace)
+        {
+            string temporary = filePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            try
+            {
+                if (workspace?.Presets?.Count > MaximumPresets || workspace?.Results?.Count > MaximumResults)
+                    return StorageStatus.CapacityExceeded;
+                Validate(workspace);
+                var current = Read();
+                if (current.Status == StorageStatus.Invalid || current.Status == StorageStatus.Incompatible)
+                    return current.Status;
+                var bytes = Encoding.UTF8.GetBytes(ClientJson.Write(workspace));
+                if (bytes.Length > LimitBytes)
+                    return StorageStatus.CapacityExceeded;
+
+                Directory.CreateDirectory(Path.GetDirectoryName(filePath));
+                using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                 {
-                    return StorageStatus.WriteFailed;
+                    stream.Write(bytes, 0, bytes.Length);
+                    stream.Flush(true);
                 }
-                finally
+                if (File.Exists(filePath))
                 {
-                    try { File.Delete(temporary); }
-                    catch (IOException) { }
-                    catch (UnauthorizedAccessException) { }
+                    string backup = current.Status == StorageStatus.Recovered
+                        ? filePath + ".damaged-" + Guid.NewGuid().ToString("N")
+                        : BackupPath;
+                    File.Replace(temporary, filePath, backup);
                 }
+                else
+                {
+                    File.Move(temporary, filePath);
+                }
+                return StorageStatus.Saved;
+            }
+            catch (Exception error) when (IsReadError(error) || error is NotSupportedException)
+            {
+                return StorageStatus.WriteFailed;
+            }
+            finally
+            {
+                try { File.Delete(temporary); }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
             }
         }
 

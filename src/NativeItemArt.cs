@@ -46,7 +46,13 @@ namespace AmmoGraph.Client
             Singleton<ItemIconCreator>.Instantiated && Singleton<ObjectsFactory>.Instantiated &&
             Singleton<IEasyAssets>.Instantiated;
 
-        internal static async Task<NativeItemArt> Acquire(int hash, Func<Item> create, CancellationToken token)
+        internal static Task<NativeItemArt> Acquire(int hash, Func<Item> create, CancellationToken token) =>
+            AcquireCore(hash, create, token, null);
+
+        internal static Task<NativeItemArt> AcquireScoped(int hash, Func<Item> create, CancellationToken token, NativeIconCheckout schedule) =>
+            AcquireCore(hash, create, token, schedule);
+
+        static async Task<NativeItemArt> AcquireCore(int hash, Func<Item> create, CancellationToken token, NativeIconCheckout schedule)
         {
             if (Busy || !CanAcquire || SynchronizationContext.Current == null) return Unsupported();
             var creator = Singleton<ItemIconCreator>.Instance;
@@ -66,6 +72,7 @@ namespace AmmoGraph.Client
             try
             {
                 token.ThrowIfCancellationRequested();
+                if (!NativeBundleLease.CanVerify || schedule != null && !NativeIconCheckout.CanVerify) return Unsupported();
                 var item = create();
                 if (item == null || item.Owner != null || item.CurrentAddress != null ||
                     item.Prefab == null || string.IsNullOrEmpty(item.Prefab.path) || IconsHash.GetItemHash(item) != hash)
@@ -81,7 +88,7 @@ namespace AmmoGraph.Client
                     throw new NotSupportedException("A visible icon bundle is absent from the native manifest");
                 var lease = assets.Retain(bundles, null, token);
                 AssetLeases++;
-                releaseLease = () => { try { lease.Release(); } finally { AssetLeases--; } };
+                releaseLease = () => { try { NativeBundleLease.ReleaseIfRetained(lease); } finally { AssetLeases--; } };
                 await EasyAssetsExtensions.LoadBundles(lease);
                 token.ThrowIfCancellationRequested();
                 if (!lease.Finished || !CanAcquire) return Unsupported();
@@ -95,8 +102,9 @@ namespace AmmoGraph.Client
                 {
                     try
                     {
+                        YieldDelegate next = schedule == null ? JobYieldPriority.General : (YieldDelegate)schedule.Yield;
                         model = await Singleton<ObjectsFactory>.Instance.CreateItemAsync(visible, Player.GetVisibleToCamera(null),
-                            null, false, JobYieldPriority.General, checkout.Token);
+                            null, false, next, checkout.Token);
                     }
                     catch
                     {
@@ -120,15 +128,11 @@ namespace AmmoGraph.Client
                 }
                 var size = ItemViewFactory.GetCellPixelSize(item.CalculateCellSize());
                 if (size.X <= 0 || size.Y <= 0 || size.X > 512 || size.Y > 512) return Unsupported();
-                var camera = Resources.LoadAsync<Camera>("IconCamera");
-                if (!camera.isDone)
-                {
-                    var loaded = new TaskCompletionSource<bool>();
-                    camera.completed += _ => loaded.TrySetResult(true);
-                    await loaded.Task;
-                }
+                // ResourceRequest.asset resolves through this same Unity lookup after the request completes.
+                // Keep lookup and capture in the same main-thread scope as the returned model.
+                if (!CanAcquire) return Unsupported();
+                var prefab = Resources.Load<Camera>("IconCamera");
                 token.ThrowIfCancellationRequested();
-                var prefab = camera.asset as Camera;
                 if (!CanAcquire || prefab == null) return Unsupported();
                 using (RuntimeDiagnostics.Measure(DiagnosticWork.IconCapture))
                 {
@@ -168,7 +172,11 @@ namespace AmmoGraph.Client
         }
 
         internal static NativeItemArt Generated(Sprite sprite, Texture2D texture) =>
-            new NativeItemArt(sprite, texture, () => { Object.Destroy(sprite); Object.Destroy(texture); });
+            new NativeItemArt(sprite, texture, () =>
+            {
+                try { Object.DestroyImmediate(sprite); }
+                finally { Object.DestroyImmediate(texture); }
+            });
 
         static NativeItemArt Unsupported()
         {

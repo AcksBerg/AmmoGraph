@@ -70,6 +70,7 @@ namespace AmmoGraph.Client
         readonly Dictionary<string, bool> projectileSupport = new Dictionary<string, bool>(StringComparer.Ordinal);
         readonly Dictionary<string, HashSet<string>> magazineCompatibility = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
         EditorSlot[] roots;
+        InventoryEquipment presentationRoot;
         IEnumerator<EditorSlot> rootScan;
         readonly List<EditorSlot> rootResults = new List<EditorSlot>();
         internal double RootWorkMilliseconds { get; private set; }
@@ -201,6 +202,22 @@ namespace AmmoGraph.Client
 
         internal EditorSlot[] Roots() => roots ?? Array.Empty<EditorSlot>();
         internal bool RootsReady => roots != null;
+
+        internal EditorSlot RootPresentation(string id)
+        {
+            var ready = roots?.FirstOrDefault(candidate => candidate.Id == id);
+            if (ready != null) return ready;
+            if (!Enum.TryParse(id, out EquipmentSlot key)) return null;
+            var slot = (presentationRoot ?? (presentationRoot = EquipmentRoot())).GetSlot(key);
+            return slot == null ? null : new EditorSlot(slot, id, Array.Empty<EditorItem>());
+        }
+
+        internal EditorSlot AttachmentPresentation(string template, string id)
+        {
+            if (slots.TryGetValue(template, out var cached)) return cached.FirstOrDefault(slot => slot.Id == id);
+            var slotData = (Create(template) as CompoundItem)?.Slots.FirstOrDefault(slot => slot.ID == id);
+            return slotData == null ? null : new EditorSlot(slotData, id, Array.Empty<EditorItem>());
+        }
 
         internal bool AdvanceRoots()
         {

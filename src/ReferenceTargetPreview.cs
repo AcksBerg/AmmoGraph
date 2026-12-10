@@ -41,6 +41,7 @@ namespace AmmoGraph.Client
         MenuPlayerPoser poser;
         SimulationRequest desired, applied;
         Task work;
+        bool assigningWork;
         Vector3 pivot;
         Vector2 drawnSize;
         string appliedRevision, publishedRevision;
@@ -134,7 +135,7 @@ namespace AmmoGraph.Client
             marker.gameObject.SetActive(false);
             Application.quitting += Quit;
             desired = draft;
-            work = Load(layer, draft);
+            AssignWork(() => Load(layer, draft));
             diagnostics?.ReferenceOpened(this);
         }
 
@@ -207,7 +208,15 @@ namespace AmmoGraph.Client
                 Center();
                 MarkApplied(draft);
             }
+            catch (OperationCanceledException) when (disposed) { }
             catch (Exception error) { Fail(error); }
+        }
+
+        void AssignWork(Func<Task> start)
+        {
+            assigningWork = true;
+            try { work = start(); }
+            finally { assigningWork = false; }
         }
 
         void Center() => poser.transform.position = pivot - poser.transform.TransformVector(geometry.AxisOffset);
@@ -224,7 +233,7 @@ namespace AmmoGraph.Client
                 if (revision != appliedRevision)
                 {
                     marker.gameObject.SetActive(false);
-                    work = ChangeEquipment(desired);
+                    AssignWork(() => ChangeEquipment(desired));
                     return;
                 }
                 MarkApplied(desired);
@@ -269,33 +278,38 @@ namespace AmmoGraph.Client
                 var previous = applied.Equipment.ToDictionary(spec => spec.Slot, StringComparer.Ordinal);
                 var next = draft.Equipment.ToDictionary(spec => spec.Slot, StringComparer.Ordinal);
                 var staged = BuildEquipment(draft);
-                foreach (string key in previous.Keys.Union(next.Keys))
+                var changed = previous.Keys.Union(next.Keys).Where(key =>
+                {
+                    previous.TryGetValue(key, out var before);
+                    next.TryGetValue(key, out var after);
+                    return before?.VisualKey != after?.VisualKey;
+                }).Select(key => (EquipmentSlot)Enum.Parse(typeof(EquipmentSlot), key)).ToArray();
+
+                // Retire outgoing parts before native slot checks for the validated replacement configuration.
+                foreach (var slot in changed)
                 {
                     if (disposed) return;
-                    EquipmentSpec before, after;
-                    previous.TryGetValue(key, out before);
-                    next.TryGetValue(key, out after);
-                    if (before?.VisualKey == after?.VisualKey) continue;
-                    var slot = (EquipmentSlot)Enum.Parse(typeof(EquipmentSlot), key);
+                    var destination = equipment.GetSlot(slot);
+                    if (destination.ContainedItem == null) continue;
+                    var view = loader.PlayerBody.SlotViews.GetByKey(slot);
+                    if (!destination.RemoveItem(false).Succeeded) throw new InvalidOperationException("Native detached slot removal failed");
+                    _ = view.ContainedItem;
+                    if (view.LoadingJob != null) await view.LoadingJob;
+                }
+                foreach (var slot in changed)
+                {
+                    if (disposed) return;
+                    var from = staged.GetSlot(slot);
+                    var item = from.ContainedItem;
+                    if (item == null) continue;
                     var destination = equipment.GetSlot(slot);
                     var view = loader.PlayerBody.SlotViews.GetByKey(slot);
-                    if (destination.ContainedItem != null)
-                    {
-                        if (!destination.RemoveItem(false).Succeeded) throw new InvalidOperationException("Native detached slot removal failed");
-                        _ = view.ContainedItem;
-                        if (view.LoadingJob != null) await view.LoadingJob;
-                    }
+                    if (!from.RemoveItem(false).Succeeded || !destination.Add(item, false).Succeeded)
+                        throw new InvalidOperationException("Native detached slot replacement failed");
+                    _ = view.ContainedItem;
+                    if (view.LoadingJob != null) await view.LoadingJob;
                     if (disposed) return;
-                    if (after != null)
-                    {
-                        var from = staged.GetSlot(slot);
-                        var item = from.ContainedItem;
-                        if (!from.RemoveItem(false).Succeeded || !destination.Add(item, false).Succeeded)
-                            throw new InvalidOperationException("Native detached slot replacement failed");
-                        _ = view.ContainedItem;
-                        if (view.LoadingJob != null) await view.LoadingJob;
-                        if (view.Model == null) throw new InvalidOperationException("Native slot did not publish a replacement model");
-                    }
+                    if (view.Model == null) throw new InvalidOperationException("Native slot did not publish a replacement model");
                 }
                 if (disposed) return;
                 geometry.RefreshMeshes();
@@ -416,28 +430,41 @@ namespace AmmoGraph.Client
             rendering.Dispose();
             marker.gameObject.SetActive(false);
             diagnostics?.ReferenceClosing(this);
-            draining = Drain();
+            try { model.RequestCancellation(); }
+            catch (Exception error) { log?.Invoke("Reference target cancellation failed · " + error.Message); }
+            finally { draining = Drain(assigningWork); }
         }
 
-        async Task Drain()
+        async Task Drain(bool deferUntilAssigned)
         {
-            // A fault can close from inside its operation before that task is assigned to work.
-            await Task.Yield();
+            // Only a reentrant close during assignment needs to defer reading the work field.
+            if (deferUntilAssigned) await Task.Yield();
             try
             {
+                if (!quitting)
+                {
+                    try
+                    {
+                        if (model.RetireBeforeModelCreation())
+                            unload = OwnedPhysicsSceneRelease.Release(scene);
+                    }
+                    catch (Exception error)
+                    {
+                        // An early retirement failure must still drain the model and retry normal scene release.
+                        log?.Invoke("Reference target early retirement failed · " + error.Message);
+                    }
+                }
                 if (work != null) await work;
                 geometry?.Dispose();
                 geometry = null;
                 await model.Close();
-                if (!quitting && scene.IsValid() && scene.isLoaded)
+                if (!quitting && unload == null && scene.IsValid() && scene.isLoaded)
+                    unload = OwnedPhysicsSceneRelease.Release(scene);
+                if (unload != null && !unload.isDone)
                 {
-                    unload = SceneManager.UnloadSceneAsync(scene);
-                    if (unload != null && !unload.isDone)
-                    {
-                        var done = new TaskCompletionSource<bool>();
-                        unload.completed += _ => done.TrySetResult(true);
-                        await done.Task;
-                    }
+                    var done = new TaskCompletionSource<bool>();
+                    unload.completed += _ => done.TrySetResult(true);
+                    await done.Task;
                 }
             }
             catch (Exception error) { log?.Invoke("Reference target cleanup failed · " + error.Message); }

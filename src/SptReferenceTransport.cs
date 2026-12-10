@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Text;
@@ -24,31 +25,52 @@ namespace AmmoGraph.Client
                 limit.CancelAfter(TimeSpan.FromSeconds(15));
                 if (tag != null)
                     request.Headers.IfNoneMatch.Add(EntityTagHeaderValue.Parse(tag));
-                using (var response = await sessionClient.HttpClient.SendAsync(request,
-                    HttpCompletionOption.ResponseHeadersRead, limit.Token).ConfigureAwait(false))
+                try
                 {
-                    int status = (int)response.StatusCode;
-                    string revision = response.Headers.ETag?.ToString();
-                    if (status != 200)
-                        return new ReferenceResponse(status, revision);
-                    if (response.Content.Headers.ContentLength > ReferenceDatasetService.MaximumResponseBytes ||
-                        !string.Equals(response.Content.Headers.ContentType?.MediaType, "application/json", StringComparison.OrdinalIgnoreCase))
-                        throw new InvalidDataException("Invalid reference HTTP body");
-                    using (var stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false))
-                    using (var bytes = new MemoryStream())
+                    using (var response = await sessionClient.HttpClient.SendAsync(request,
+                        HttpCompletionOption.ResponseHeadersRead, limit.Token).ConfigureAwait(false))
+                    using (limit.Token.Register(AbortResponse, response))
                     {
-                        var buffer = new byte[16384];
-                        int read;
-                        while ((read = await stream.ReadAsync(buffer, 0, buffer.Length, limit.Token).ConfigureAwait(false)) != 0)
+                        limit.Token.ThrowIfCancellationRequested();
+                        int status = (int)response.StatusCode;
+                        string revision = response.Headers.ETag?.ToString();
+                        if (status != 200)
+                            return new ReferenceResponse(status, revision);
+                        if (response.Content.Headers.ContentLength > ReferenceDatasetService.MaximumResponseBytes ||
+                            !string.Equals(response.Content.Headers.ContentType?.MediaType, "application/json", StringComparison.OrdinalIgnoreCase))
+                            throw new InvalidDataException("Invalid reference HTTP body");
+                        // HttpResponseMessage owns the content stream. Closing that response also interrupts
+                        // a Mono body read that has already started and no longer observes the token.
+                        var stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false);
+                        using (var bytes = new MemoryStream())
                         {
-                            if (bytes.Length + read > ReferenceDatasetService.MaximumResponseBytes)
-                                throw new InvalidDataException("Reference response exceeds its size limit");
-                            bytes.Write(buffer, 0, read);
+                            var buffer = new byte[16384];
+                            while (true)
+                            {
+                                limit.Token.ThrowIfCancellationRequested();
+                                int read = await stream.ReadAsync(buffer, 0, buffer.Length, limit.Token).ConfigureAwait(false);
+                                if (read == 0) break;
+                                if (bytes.Length + read > ReferenceDatasetService.MaximumResponseBytes)
+                                    throw new InvalidDataException("Reference response exceeds its size limit");
+                                bytes.Write(buffer, 0, read);
+                            }
+                            limit.Token.ThrowIfCancellationRequested();
+                            return new ReferenceResponse(status, revision, Encoding.UTF8.GetString(bytes.ToArray()));
                         }
-                        return new ReferenceResponse(status, revision, Encoding.UTF8.GetString(bytes.ToArray()));
                     }
                 }
+                catch (Exception error) when (limit.IsCancellationRequested &&
+                    (error is IOException || error is ObjectDisposedException || error is HttpRequestException || error is WebException))
+                {
+                    throw new OperationCanceledException(limit.Token);
+                }
             }
+        }
+
+        static void AbortResponse(object message)
+        {
+            try { ((HttpResponseMessage)message).Dispose(); }
+            catch (Exception error) when (error is IOException || error is WebException || error is ObjectDisposedException) { }
         }
     }
 }

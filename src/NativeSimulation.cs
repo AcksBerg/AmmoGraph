@@ -175,6 +175,7 @@ namespace AmmoGraph.Client
         internal bool HasLiveProjectile => run?.InFlight == true;
         internal int Leased { get; private set; }
         internal int Released { get; private set; }
+        internal int DamageMaskRefreshes { get; private set; }
         internal int PeakOutstanding { get; private set; }
         internal int SceneCount { get; private set; }
         internal int SuppressedDurabilityEvents { get; private set; }
@@ -344,9 +345,7 @@ namespace AmmoGraph.Client
 
         void TrackScene(AsyncOperation operation)
         {
-            if (operation == null)
-                throw new InvalidOperationException("Failed to queue the owned simulation scene for unload");
-            sceneUnloads.Add(operation);
+            if (operation != null) sceneUnloads.Add(operation);
             SceneCount++;
         }
 
@@ -361,6 +360,7 @@ namespace AmmoGraph.Client
             {
                 Leased += owned.Leased;
                 Released += owned.Released;
+                DamageMaskRefreshes += owned.DamageMaskRefreshes;
                 PeakOutstanding = Math.Max(PeakOutstanding, owned.ProjectileHighWater);
                 SuppressedDurabilityEvents += owned.SuppressedEvents;
             }

@@ -164,7 +164,7 @@ namespace AmmoGraph.Client
                 {
                     try
                     {
-                        foreach (var material in ownedMaterials) Object.Destroy(material);
+                        foreach (var material in ownedMaterials) Object.DestroyImmediate(material);
                         for (int i = 0; i < parts.Length; ++i)
                             if (parts[i] != null) parts[i].gameObject.layer = priorLayers[i];
                         if (model != null)
@@ -179,9 +179,15 @@ namespace AmmoGraph.Client
                     }
                     finally
                     {
-                        Object.Destroy(parent);
-                        if (texture != null) Object.Destroy(texture);
-                        RenderTexture.active = active;
+                        try
+                        {
+                            // A failed rollback must give the native model owner a chance to recover
+                            // its model before Unity destroys a parent still holding that model.
+                            if (model != null && transform.IsChildOf(parent.transform)) Object.Destroy(parent);
+                            else Object.DestroyImmediate(parent);
+                            if (texture != null) Object.DestroyImmediate(texture);
+                        }
+                        finally { RenderTexture.active = active; }
                         if (RuntimeDiagnostics.Current?.TraceIcons == true)
                             RuntimeDiagnostics.Current.Event($"Icon capture cleanup render_settings_restored={settings.Equals(IconSettings.Store())}" +
                                 $" active_target_restored={active == RenderTexture.active} released_targets={targets.Count} released_materials={ownedMaterials.Count}");

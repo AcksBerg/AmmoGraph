@@ -161,9 +161,10 @@ namespace AmmoGraph.Client
         bool EnsureTarget()
         {
             var rect = image.rectTransform.rect;
-            int width = Mathf.Clamp((int)rect.width * 2, 0, 2048);
-            int height = Mathf.Clamp((int)rect.height * 2, 0, 2048);
-            if (width == 0 || height == 0) return false;
+            if (rect.width < 1 || rect.height < 1) return false;
+            float scale = Mathf.Min(2, 2048 / Mathf.Max(rect.width, rect.height));
+            int width = Mathf.Max(1, Mathf.RoundToInt(rect.width * scale));
+            int height = Mathf.Max(1, Mathf.RoundToInt(rect.height * scale));
             if (target != null && target.width == width && target.height == height && target.IsCreated()) return true;
             ReleaseTarget();
             target = new RenderTexture(width, height, depth, format, colorSpace)

@@ -1,0 +1,13 @@
+# Changelog
+
+## 0.4.14
+
+- Show configured Protection items while the picker catalog loads and prioritize their native artwork.
+- Use a compact Reference Target viewer with the selected location inside it. Display native geometric coverage beside it and keep pellet controls below the coverage list.
+
+## 0.4.13
+
+- Start AmmoGraph only from the authenticated native lobby Character screen. Close the app on departure and restore its detached workspace on Character return.
+- Coalesce workspace saves within Character and process disk-backed icons during the active menu tick. Queued workspace edits remain in memory across raids.
+- Preserve optional Fika compatibility through the verified effective native ballistic methods and scoped flight hooks. The tested layout is Fika Client 2.4.6 and Server 2.4.2 with SPT 4.1.6.
+- Retire Preview and icon resources by ownership. Cancel reference HTTP and JSON work for the Character generation that started it.

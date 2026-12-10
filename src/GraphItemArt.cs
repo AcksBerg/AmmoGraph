@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading;
-using System.Threading.Tasks;
 using Comfort.Common;
 using EFT;
 using EFT.InventoryLogic;
@@ -16,7 +15,6 @@ namespace AmmoGraph.Client
         const int Capacity = 64;
         const int MaximumPngBytes = 1024 * 1024;
         const int MaximumDimension = 512;
-        const int MaximumReads = 2;
         readonly Dictionary<(string, bool), int?> pristine = new Dictionary<(string, bool), int?>();
         readonly Dictionary<string, int?> configured = new Dictionary<string, int?>(StringComparer.Ordinal);
         readonly Dictionary<int, Entry> entries = new Dictionary<int, Entry>();
@@ -26,7 +24,7 @@ namespace AmmoGraph.Client
         static int diskReads;
         internal static int Pending { get; private set; }
         internal static int OwnedSprites { get; private set; }
-        internal static int OutstandingReads => Volatile.Read(ref diskReads);
+        internal static int OutstandingReads => diskReads;
         long age;
 
         sealed class Entry
@@ -40,8 +38,9 @@ namespace AmmoGraph.Client
             internal string Path;
             internal Func<Item> Create;
             internal CancellationTokenSource Cancellation;
-            internal Task<byte[]> Read;
+            internal NativeIconCheckout Checkout;
             internal bool Pending;
+            internal bool Priority => Consumers.Any(view => view != null && view.Priority);
             internal Entry(int id) { Id = id; }
         }
 
@@ -73,6 +72,8 @@ namespace AmmoGraph.Client
 
         internal void Tick()
         {
+            if (NativeItemArt.Busy && Pending != 0)
+                entries.Values.FirstOrDefault(entry => entry.Checkout != null)?.Checkout?.Advance();
             foreach (var view in visibility)
                 if (view != null && view.isActiveAndEnabled) view.ApplyVisibility();
             visibility.Clear();
@@ -80,29 +81,19 @@ namespace AmmoGraph.Client
             using (RuntimeDiagnostics.Measure(DiagnosticWork.IconLookup))
             {
                 // Both detached EFT item construction and Unity PNG decoding run here on the UI thread.
-                foreach (var view in waiting.Take(4).ToArray())
+                foreach (var view in waiting.OrderByDescending(candidate => candidate != null && candidate.Priority).Take(4).ToArray())
                 {
                     waiting.Remove(view);
                     if (view == null || !view.isActiveAndEnabled) continue;
                     Attach(view);
                 }
-                var decoded = entries.Values.FirstOrDefault(entry => entry.Read?.IsCompleted == true);
-                if (decoded != null)
-                    Publish(decoded, decoded.Read.Status == TaskStatus.RanToCompletion ? decoded.Read.Result : null);
-
-                // Count completed buffers that are still waiting for the next main-thread decode.
-                int outstanding = entries.Values.Count(entry => entry.Read != null);
-                foreach (var entry in entries.Values)
-                {
-                    if (outstanding >= MaximumReads || Volatile.Read(ref diskReads) >= MaximumReads) break;
-                    if (entry.Path == null || entry.Read != null) continue;
-                    Start(entry);
-                    outstanding++;
-                }
+                // Run one bounded-size read per menu tick. There is no disk worker to retire on departure.
+                var disk = entries.Values.Where(entry => entry.Path != null).OrderByDescending(entry => entry.Priority).FirstOrDefault();
+                if (disk != null) LoadDiskIcon(disk);
                 if (!NativeItemArt.Busy)
                 {
                     var next = entries.Values.Where(entry => entry.Pending && entry.Path == null && entry.Cancellation == null)
-                        .OrderByDescending(entry => entry.Age).FirstOrDefault();
+                        .OrderByDescending(entry => entry.Priority).ThenByDescending(entry => entry.Age).FirstOrDefault();
                     if (next != null) AcquireNative(next);
                 }
             }
@@ -214,23 +205,21 @@ namespace AmmoGraph.Client
             return null;
         }
 
-        static void Start(Entry entry)
+        static void LoadDiskIcon(Entry entry)
         {
-            string path = entry.Path;
-            entry.Cancellation = new CancellationTokenSource();
-            var cancellation = entry.Cancellation.Token;
-            Interlocked.Increment(ref diskReads);
-            entry.Read = Task.Run(() =>
+            byte[] png = null;
+            diskReads++;
+            try
             {
-                try { return ReadPng(path, cancellation); }
-                catch (Exception issue) when (!(issue is OutOfMemoryException)) { return null; }
-                finally { Interlocked.Decrement(ref diskReads); }
-            });
+                png = ReadPng(entry.Path);
+            }
+            catch (Exception issue) when (!(issue is OutOfMemoryException)) { }
+            finally { diskReads--; }
+            Publish(entry, png);
         }
 
-        static byte[] ReadPng(string path, CancellationToken cancellation)
+        static byte[] ReadPng(string path)
         {
-            cancellation.ThrowIfCancellationRequested();
             using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete))
             {
                 long length = stream.Length;
@@ -238,7 +227,6 @@ namespace AmmoGraph.Client
                 var bytes = new byte[(int)length];
                 for (int offset = 0; offset < bytes.Length;)
                 {
-                    cancellation.ThrowIfCancellationRequested();
                     int count = stream.Read(bytes, offset, Math.Min(16384, bytes.Length - offset));
                     if (count == 0) return null;
                     offset += count;
@@ -255,10 +243,7 @@ namespace AmmoGraph.Client
 
         static void Publish(Entry entry, byte[] png)
         {
-            entry.Cancellation.Dispose();
-            entry.Cancellation = null;
             entry.Path = null;
-            entry.Read = null;
             if (png != null)
             {
                 var texture = new Texture2D(2, 2, TextureFormat.RGBA32, false);
@@ -294,7 +279,8 @@ namespace AmmoGraph.Client
                 NativeItemArt art = null;
                 try
                 {
-                    art = await NativeItemArt.Acquire(entry.Id, entry.Create, cancellation.Token);
+                    entry.Checkout = new NativeIconCheckout();
+                    art = await NativeItemArt.AcquireScoped(entry.Id, entry.Create, cancellation.Token, entry.Checkout);
                     if (!entry.Pending || cancellation.IsCancellationRequested) return;
                     entry.Art = art;
                     entry.Sprite = art?.Sprite;
@@ -311,6 +297,7 @@ namespace AmmoGraph.Client
                 finally
                 {
                     art?.Dispose();
+                    entry.Checkout = null;
                     if (ReferenceEquals(entry.Cancellation, cancellation)) entry.Cancellation = null;
                     if (entry.Pending) Complete(entry);
                 }
@@ -326,7 +313,6 @@ namespace AmmoGraph.Client
         {
             entry.Pending = false;
             entry.Create = null;
-            entry.Read = null;
             entry.Path = null;
             Pending--;
         }
@@ -335,7 +321,7 @@ namespace AmmoGraph.Client
         {
             if (!entry.Pending) return;
             var cancellation = entry.Cancellation;
-            bool disk = entry.Path != null;
+            var checkout = entry.Checkout;
             Complete(entry);
             entry.Cancellation = null;
             try { cancellation?.Cancel(); }
@@ -344,7 +330,11 @@ namespace AmmoGraph.Client
                 RuntimeDiagnostics.Current?.Event("Icon cancellation failure " + issue.GetBaseException().GetType().Name);
             }
             // The async native acquisition owns its source until its continuation settles.
-            finally { if (disk) cancellation?.Dispose(); }
+            finally
+            {
+                // Native cancellation returns any model it still owns before its parked method resumes.
+                checkout?.Retire();
+            }
             Report(IconObservation.Cancelled);
         }
 

@@ -1,6 +1,6 @@
 # AmmoGraph.Client
 
-An independent BepInEx addon for [AmmoGraph](https://github.com/AcksBerg/AmmoGraph) and SPT. Version 0.4.12 uses the interactive native Reference Target by default on the supported client. The simulator retains the five-cell native magazine pattern with adjustable Top, Repeating and Bottom sections. It selects a compatible magazine automatically, expands valid patterns to its effective capacity, and imports the editable pattern from saved game presets. Existing partial firing orders remain available until explicitly replaced. Equipment pickers open beside their owning cards, and condition edits retain their artwork. Diagnostics ship with logging disabled. [Runtime diagnostics](docs/runtime-diagnostics.md)
+An independent BepInEx addon for [AmmoGraph](https://github.com/AcksBerg/AmmoGraph) and SPT. Version 0.4.14 activates from the native out-of-raid Character tab. It suspends its app when you leave Character and restores your workspace when you return. Diagnostics ship with logging disabled. [Runtime diagnostics](docs/runtime-diagnostics.md)
 
 Open **Ballistics Simulator** to configure virtual protection, review the expanded firing order, and choose a native hit zone and approach. The same tab also includes the ammunition graph, comparison table, and saved preferences. Running simulations and inspecting results from the player-facing UI are planned for Phase 5.
 
@@ -9,6 +9,8 @@ Open **Ballistics Simulator** to configure virtual protection, review the expand
 Open **Character → AmmoGraph → Ballistics Simulator**. Click the character to select an impact point or drag horizontally to rotate. Rotation is saved as a display preference and preserves the confirmed ray. The simulator shows an unavailable state if the preview cannot initialize safely. Older zone-based drafts require a new point selection. Saved history remains readable.
 
 The Magazine editor shows Repeating rows in the same order as the native EFT preset window. Existing patterns and imported presets retain their native cell values and actual feed order.
+
+Workspace edits save together after a short pause while Character is open. If you leave immediately after editing, the pending changes stay in memory and save after you return to Character. Return to Character before exiting EFT if those recent changes need to reach disk.
 
 AmmoGraph uses EFT's native Character tab layout. [Hj’s Improved Tab UI](https://sp-mod.com/mod/3412/hjs-improved-tab-ui) is an optional recommendation for tab ordering, visibility, navigation and overflow. Install it separately if you want those features.
 
@@ -26,7 +28,9 @@ SPT_ROOT=/path/to/SPT bash package.sh
 dotnet build AmmoGraph.Client.csproj -c Release -p:SptRoot=/path/to/SPT -p:BuildDiagnostics=false
 ```
 
-Extract the zip over the SPT client root. It places the plugin and its attribution files in `BepInEx/plugins/AmmoGraph.Client/`. Launch SPT and open Character → AmmoGraph. For reference data, use the v1 endpoint supplied by the paired server build. The matching server development version is 0.25.6. The plugin GUID is `com.acksberg.ammograph.client`. Remove that plugin directory to uninstall. Settings and saved results are stored separately under `BepInEx/config/AmmoGraph.Client/` and can be kept for reinstalling. The zip contains only the client binary, README, LICENSE and NOTICE.
+Extract the zip over the SPT client root. It places the plugin and its attribution files in `BepInEx/plugins/AmmoGraph.Client/`. Launch SPT and open Character → AmmoGraph. Reference data uses the existing v1 interface and was tested with AmmoGraph server 0.25.7. The plugin GUID is `com.acksberg.ammograph.client`. Remove that plugin directory to uninstall. Settings and saved results are stored separately under `BepInEx/config/AmmoGraph.Client/` and can be kept for reinstalling. The zip contains only the client binary, README, LICENSE and NOTICE.
+
+Fika is optional. The verified native layout is Fika Client 2.4.6 with Server 2.4.2 on the SPT version above. A Fika server using an explicit client mod list must permit `com.acksberg.ammograph.client` as optional for hosts and peers to install it independently. Normal Fika mod and CRC checks apply. The native adapter refuses an unverified effective patch layout.
 
 ## Development diagnostics
 

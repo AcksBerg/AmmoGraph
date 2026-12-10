@@ -14,6 +14,11 @@ namespace AmmoGraph.Client
         CharacterTabs character;
         bool shutdown, quitting, nativeContext;
         RuntimeDiagnostics runtime;
+        CharacterAdmission admission;
+        WorkspaceLoad retainedWorkspace;
+        bool commitRetainedWorkspace;
+        SimulationResult retainedResult;
+        bool bootstrapped;
 #if AMMOGRAPH_DIAGNOSTICS
         CharacterUiDiagnostic diagnostic;
         UsabilityDiagnostic usability;
@@ -25,6 +30,16 @@ namespace AmmoGraph.Client
         void OnEnable()
         {
             if (quitting) return;
+            if (admission?.IsCurrent != true)
+            {
+                if (!bootstrapped)
+                {
+                    bootstrapped = true;
+                    StartCoroutine(CharacterAdmission.Bootstrap(this));
+                }
+                enabled = false;
+                return;
+            }
             shutdown = false;
             var settings = startupSettings ?? (startupSettings = new DiagnosticSettings(Config,
                 Array.IndexOf(Environment.GetCommandLineArgs(), "-ammograph-lifecycle") >= 0));
@@ -60,7 +75,11 @@ namespace AmmoGraph.Client
             if (usability != null) directory = usability.Workspace;
             if (protection != null) directory = protection.Workspace;
 #endif
-            Application = new ClientApplication(directory, settings.ObserveGame, settings.Reference, settings.Character);
+            Application = new ClientApplication(directory, settings.ObserveGame, settings.Reference, settings.Character,
+                retainedWorkspace, retainedResult, commitRetainedWorkspace, () => !quitting && admission?.IsCurrent == true);
+            retainedWorkspace = null;
+            retainedResult = null;
+            commitRetainedWorkspace = false;
             if (!settings.Character) return;
             try { character = new CharacterTabs(Application, Logger.LogInfo); }
             catch (Exception error) { Logger.LogError(error); }
@@ -69,6 +88,12 @@ namespace AmmoGraph.Client
         void Update()
         {
             if (shutdown) return;
+            if (admission?.IsCurrent != true)
+            {
+                if (admission?.Admitted == true) admission.Close();
+                else enabled = false;
+                return;
+            }
 #if AMMOGRAPH_DIAGNOSTICS
             if (usability != null && !usabilityFirstUpdate)
             {
@@ -77,7 +102,8 @@ namespace AmmoGraph.Client
             }
 #endif
             if (Application != null)
-                using (RuntimeDiagnostics.Measure(DiagnosticWork.ApplicationTick)) Application.Tick();
+                using (RuntimeDiagnostics.Measure(DiagnosticWork.ApplicationTick))
+                    Application.Tick(character?.IsSelected == true);
             try
             {
                 if (character != null)
@@ -107,6 +133,15 @@ namespace AmmoGraph.Client
                 $"Reference Ready · {data.Language} · {data.Ammunition.Count} variants · {data.Revision}");
         }
 
+        internal void BindCharacterAdmission(CharacterAdmission receiver) => admission = receiver;
+
+        internal void SetCharacterAdmission(bool active)
+        {
+            if (this == null || quitting || enabled == active) return;
+            runtime?.Event("Character admission " + (active ? "open" : "closed"));
+            enabled = active;
+        }
+
         void OnApplicationQuit()
         {
             runtime?.Event("application quit entry", essential: true);
@@ -124,6 +159,7 @@ namespace AmmoGraph.Client
         {
             runtime?.Event("plugin OnDestroy entry", essential: true);
             Shutdown();
+            if (admission != null) admission.Release();
         }
 
         void Shutdown()
@@ -138,7 +174,14 @@ namespace AmmoGraph.Client
                 $"visible_view={tabs?.IsSelected == true} {tabs?.View?.Editor?.LifecycleState ?? "no editor"}", essential: true);
             Release(() => tabs?.Dispose(!quitting), tabs != null, "Character");
             Action<string> trace = runtime == null ? null : (Action<string>)(message => runtime.Event(message, essential: true));
-            Release(() => application?.Shutdown(quitting, trace), application != null, "application");
+            Release(() => application?.Shutdown(trace), application != null, "application");
+            if (application?.State != null)
+            {
+                retainedWorkspace = new WorkspaceLoad(application.InitialStorageStatus ?? StorageStatus.Ready,
+                    application.State.Snapshot());
+                retainedResult = application.State.Simulation.MostRecentResult;
+                commitRetainedWorkspace = application.NeedsWorkspaceCommit;
+            }
             if (nativeContext) Release(NativeMenuContext.Disable, true, "native menu context");
             else runtime?.Event("shutdown skipped native menu context", essential: true);
             nativeContext = false;

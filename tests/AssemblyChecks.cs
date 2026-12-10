@@ -33,6 +33,7 @@ internal static class AssemblyChecks
     {
         Require(game.Mvid == new Guid("cc2d80b0-6d5b-4cb1-a581-6d2cc901d4c7"), "Verified SPT module identity");
         Require(game.GetType("EFT.IEftSession") != null, "Named SPT session type");
+        MenuIsolation(game, addon);
         var shot = game.GetType("EFT.Ballistics.Shot");
         var damage = game.GetType("EFT.Ballistics.DamageInfo");
         var player = game.GetType("EFT.Player");
@@ -118,15 +119,23 @@ internal static class AssemblyChecks
         var protectionInput = addon.GetType("AmmoGraph.Client.ProtectionCardInput");
         Calls(art.Methods.Single(method => method.Name == "Attach"), "TryGetCachedIcon", "TryGetIconPath");
         Calls(art.Methods.Single(method => method.Name == "ReadHash"), "GetItemHash");
-        Calls(art.Methods.Single(method => method.Name == "ReadPng"), "Read", "ThrowIfCancellationRequested");
+        Calls(art.Methods.Single(method => method.Name == "ReadPng"), "Read", "get_Length", "Dispose");
+        Calls(art.Methods.Single(method => method.Name == "Tick"), "OrderByDescending", "LoadDiskIcon", "AcquireNative");
+        Calls(art.Methods.Single(method => method.Name == "LoadDiskIcon"), "ReadPng", "Publish");
+        Require(!Methods(art).Where(method => method.HasBody).SelectMany(References).Any(call =>
+            call.Name == "Run" && call.DeclaringType.FullName == "System.Threading.Tasks.Task"),
+            "Artwork disk reads finish in their admitted menu slice");
         Calls(art.Methods.Single(method => method.Name == "Publish"), "LoadImage", "CreateSprite", "Show");
         Calls(art.Methods.Single(method => method.Name == "Clear"), "Release");
         var nativeArt = addon.GetType("AmmoGraph.Client.NativeItemArt");
         var iconCapture = addon.GetType("AmmoGraph.Client.NativeIconCapture");
-        var acquisition = nativeArt.NestedTypes.Single(type => type.Name.Contains("<Acquire>")).Methods.Single(method => method.Name == "MoveNext");
+        var acquisition = nativeArt.NestedTypes.Single(type => type.Name.Contains("<AcquireCore>")).Methods.Single(method => method.Name == "MoveNext");
         Calls(acquisition, "CloneVisibleItem", "Retain", "LoadBundles", "CreateItemAsync", "ReturnToPool");
-        Require(Methods(nativeArt).SelectMany(References).Any(call => call.Name == "Release" && call.DeclaringType.Name.StartsWith("TokenBase")),
-            "Native item artwork releases its retained bundle lease");
+        var nativeBundleLease = addon.GetType("AmmoGraph.Client.NativeBundleLease");
+        Require(Methods(nativeArt).Where(method => method.HasBody).SelectMany(References).Any(call =>
+            call.DeclaringType.FullName == nativeBundleLease.FullName && call.Name == "ReleaseIfRetained"),
+            "Native item artwork routes cleanup through verified release state");
+        Calls(One(nativeBundleLease, "ReleaseIfRetained", "Diz.DependencyManager.DependencyGraph`1/Token<Diz.Resources.IEasyBundle>"), "Release");
         Require(!Methods(art).Concat(Methods(nativeArt)).Concat(Methods(iconCapture)).SelectMany(References).Any(call => call.Name == "LoadItemIcon" ||
             call.Name == "GetItemIcon" || call.Name == "GetItemSpriteAsync" || call.Name == "LoadFromUserCacheAsync" ||
             call.Name == "FillIconWithNewSpriteAsync" || call.Name == "SaveIconAsync" || call.Name == "ClearMemoryCache" ||
@@ -148,6 +157,14 @@ internal static class AssemblyChecks
             call.Name == "Show" || call.Name == "Disconnect" || call.Name == "Connect" || call.Name == "set_enabled"),
             "Cull callbacks only record visibility while Unity enumerates graphics");
         Calls(art.Methods.Single(method => method.Name == "Tick"), "ApplyVisibility");
+        Calls(editor.Methods.Single(method => method.Name == "DrawGearRow"), "RootPresentation", "DrawProtectionCard");
+        Calls(editorData.Methods.Single(method => method.Name == "RootPresentation"), "GetSlot");
+        Calls(editor.Methods.Single(method => method.Name == "TickVisible"), "TickReferenceCharacter", "TickCoverage", "AdvanceProtectionCatalog");
+        Calls(editor.Methods.Single(method => method.Name == "DrawTarget"), "DrawCoverageRows", "DrawPelletOptions");
+        Calls(editor.Methods.Single(method => method.Name == "TickCoverage"), "get_HasCoverageTarget", "get_Ready", "CheckCoverage");
+        Calls(editor.Methods.Single(method => method.Name == "CheckCoverage"), "Inspect", "DrawCoverageRows");
+        Require(!References(editor.Methods.Single(method => method.Name == "DrawTarget")).Any(call => call.Name == "CheckCoverage"),
+            "Constructing the permanent coverage panel does not execute a native query");
         Require(!Methods(addon.GetType("AmmoGraph.Client.ContinuousRows")).SelectMany(References).Any(call => call.Name == "PerformClipping"),
             "Virtual rows use the normal Unity canvas clipping pass");
         Require(addon.GetType("AmmoGraph.Client.TabOverflow") == null && addon.GetType("AmmoGraph.Client.TabBarWheel") == null,
@@ -161,7 +178,9 @@ internal static class AssemblyChecks
         Calls(editor.Methods.Single(method => method.Name == "RenderInspection"), "KeepProtectionArt");
         Calls(editorData.Methods.Single(method => method.Name == "CheckMagazineCompatibility"), "CheckCompatibility");
         Calls(preview.Methods.Single(method => method.Name == "Inspect"), "CreateScene", "GetPhysicsScene",
-            "SetArmorPlateCollidersState", "Resolve", "Raycast", "UnloadSceneAsync");
+            "SetArmorPlateCollidersState", "Resolve", "Raycast", "Release");
+        Calls(addon.GetType("AmmoGraph.Client.OwnedPhysicsSceneRelease").Methods.Single(method => method.Name == "Release"),
+            "UnloadScene", "UnloadSceneAsync");
         Calls(preset.Methods.Single(method => method.Name == "Import"), "Expand");
         Calls(preset.Methods.Single(method => method.Name == "Expand"), "RequireMainThread", "get_HasRepeatingAmmo", "SetItem", "GetMagTemplate", "ToArray", "Reverse");
         Calls(preset.Methods.Single(method => method.Name == "Move"), "CanMove", "set_TopCount", "set_BottomCount");
@@ -174,7 +193,10 @@ internal static class AssemblyChecks
         Calls(nativeUi.Methods.Single(method => method.Name == "MoveNext"), "Apply", "FlushOperationQueue");
         Calls(game.GetType("EFT.InventoryLogic.Magazine").Methods.Single(method => method.Name == "FirstRealAmmo"), "get_Last");
         var referenceView = addon.GetType("AmmoGraph.Client.ReferenceTargetPreview");
-        Calls(referenceView.Methods.Single(method => method.Name == "Tick"), "HideLostImage", "ChangeEquipment", "Draw");
+        Calls(referenceView.Methods.Single(method => method.Name == "Tick"), "HideLostImage", "AssignWork", "Draw");
+        Calls(referenceView.Methods.Single(method => method.Name == "AssignWork"), "Invoke");
+        Require(Methods(referenceView).Where(method => method.HasBody && method.Name.StartsWith("<Tick>", StringComparison.Ordinal))
+            .SelectMany(References).Any(call => call.Name == "ChangeEquipment"), "Reference updates its exact owned equipment work");
         var surfaceSelection = addon.GetType("AmmoGraph.Client.ReferenceSurface");
         Calls(surfaceSelection.Methods.Single(method => method.Name == "VerifiedVertices"),
             "GetBonesPerVertex", "GetAllBoneWeights");
@@ -183,6 +205,7 @@ internal static class AssemblyChecks
             "GetVertexBuffer", "GetIndexBuffer", "GetSubMesh", "SetIndices");
         Calls(gpu.Methods.Single(method => method.Name == "Read"), "Request", "WaitForCompletion", "Dispose");
         var referenceRender = addon.GetType("AmmoGraph.Client.ReferenceCameraRender");
+        Calls(referenceRender.Methods.Single(method => method.Name == "EnsureTarget"), "get_rect", "set_aspect", "set_targetTexture");
         Calls(referenceRender.Methods.Single(method => method.Name == "RayForTexel"),
             "get_HasImage", "Floor", "ViewportPointToRay");
         var depth = addon.GetType("AmmoGraph.Client.ReferenceDepthProbe");
@@ -236,6 +259,34 @@ internal static class AssemblyChecks
         if (addon.GetType("AmmoGraph.Client.DiagnosticPlugin") == null)
             Require(new[] { "DiagnosticPlugin", "TrajectoryDiagnostic", "DiagnosticFlightGeometry", "ProductionDiagnostic", "InfrastructureDiagnostic", "CharacterUiDiagnostic", "EditorUiDiagnostic", "UsabilityDiagnostic", "ProtectionDiagnostic" }
                 .All(name => addon.GetType("AmmoGraph.Client." + name) == null), "Integration build excludes diagnostic fixtures");
+    }
+
+    static void MenuIsolation(ModuleDefinition game, ModuleDefinition addon)
+    {
+        var menu = game.GetType("EFT.UI.MenuScreen");
+        Require(menu.Fields.Any(field => field.Name == "_playerButton" && field.FieldType.FullName == "EFT.UI.DefaultUIButton") &&
+            menu.Fields.Any(field => field.Name == "_reconnectAvailable" && field.FieldType.FullName == "System.Boolean"),
+            "Installed native menu exposes the exact Character button and reconnect state");
+        Calls(One(menu, "ChangeToReconnectionAvailable", "System.Boolean"), "SetActive");
+        var receiver = addon.GetType("AmmoGraph.Client.CharacterAdmission");
+        Calls(One(receiver, "get_IsCurrent"), "get_SessionReady", "get_InRaid", "get_CurrentScreenController");
+        Calls(One(receiver, "get_SessionReady"), "get_WorldFree", "get_Session", "GetValue");
+        var plugin = addon.GetType("AmmoGraph.Client.ClientPlugin");
+        Calls(One(plugin, "OnEnable"), "get_IsCurrent", "Bootstrap", "set_enabled");
+        Calls(One(plugin, "Update"), "get_IsCurrent", "Close", "Tick");
+        var tabs = addon.GetType("AmmoGraph.Client.CharacterTabs");
+        Require(!Methods(tabs).Where(method => method.HasBody).SelectMany(References).Any(call =>
+            call.DeclaringType.FullName == "HarmonyLib.Harmony"), "Character tabs have no Harmony detours or wrapped native coroutine");
+        var application = addon.GetType("AmmoGraph.Client.ClientApplication");
+        Calls(One(application, "SaveWorkspace"), "get_IsAdmitted", "Save");
+        Calls(One(application, "get_IsAdmitted"), "get_ManagedThreadId", "Invoke");
+        Require(!Methods(application).Where(method => method.HasBody).SelectMany(References).Any(call =>
+            call.DeclaringType.FullName == "System.Threading.Tasks.Task" && (call.Name == "Run" || call.Name == "Wait")),
+            "Application has no asynchronous or waited workspace worker");
+        Require(!References(One(application, "Shutdown", "System.Action`1<System.String>")).Any(call =>
+            call.Name == "SaveWorkspace" || call.Name == "Save" || call.Name == "SaveLocal"),
+            "Character departure performs no workspace commit");
+        Require(!addon.AssemblyReferences.Any(reference => reference.Name == "Fika.Core"), "Fika remains optional at assembly load");
     }
 
     static IEnumerable<MethodDefinition> Methods(TypeDefinition type) =>

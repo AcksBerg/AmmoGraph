@@ -18,6 +18,9 @@ namespace AmmoGraph.Client
     internal sealed class ReferenceModelLoad
     {
         const string PatchId = "com.acksberg.ammograph.reference-target-lease";
+        static readonly Type BundleToken = typeof(DependencyGraph<IEasyBundle>.Token);
+        static readonly MethodInfo RetainBundles = AccessTools.Method(typeof(EasyAssetsExtensions), "Retain",
+            new[] { typeof(IEasyAssets), typeof(IEnumerable<string>), typeof(IProgress<float>), typeof(CancellationToken) });
         static readonly MethodInfo LoadBundles = AccessTools.Method(typeof(EasyAssetsExtensions), "LoadBundles",
             new[] { typeof(DependencyGraph<IEasyBundle>.Token) });
         static readonly FieldInfo AssignedToken = AccessTools.Field(typeof(PlayerModelLoader), "_bundles");
@@ -36,6 +39,7 @@ namespace AmmoGraph.Client
 
         internal int Acquired { get; private set; }
         internal int ReleasedBeforeTransfer { get; private set; }
+        internal int NativeReleasesBeforeTransfer { get; private set; }
         internal bool Transferred { get; private set; }
         internal int RecoveredSlotCheckouts => slotsOwned?.UnpublishedReturns ?? 0;
         internal int RecoveredSlotReturns => slotsOwned?.CompletedReturns ?? 0;
@@ -85,7 +89,7 @@ namespace AmmoGraph.Client
                 }
                 if (bundleHandoff != null) _ = ForwardBundleResult(nativeBundles, bundleHandoff);
                 await pending;
-                if (quitting) return;
+                if (shutdown.IsCancellationRequested || quitting) return;
                 if (retained == null || !ReferenceEquals(AssignedToken.GetValue(loader), retained))
                     throw new InvalidOperationException("The native loader did not accept the tracked reference-model lease");
             }
@@ -96,11 +100,7 @@ namespace AmmoGraph.Client
                     var token = retained;
                     retained = null;
                     Transferred = ReferenceEquals(AssignedToken.GetValue(loader), token);
-                    if (!Transferred)
-                    {
-                        token.Release();
-                        ReleasedBeforeTransfer++;
-                    }
+                    if (!Transferred) ReleaseUnassigned(token);
                 }
             }
         }
@@ -111,6 +111,28 @@ namespace AmmoGraph.Client
         {
             try { await native; handoff.TrySetResult(true); }
             catch (Exception failure) { handoff.TrySetException(failure); }
+        }
+
+        internal void RequestCancellation()
+        {
+            NativeMenuContext.RequireMainThread();
+            if (!cleared && !quitting && !shutdown.IsCancellationRequested)
+                shutdown.Cancel();
+        }
+
+        internal bool RetireBeforeModelCreation()
+        {
+            NativeMenuContext.RequireMainThread();
+            // The exact native Load checks the owner token after awaiting this handoff,
+            // before assigning the lease or reading the host to create the body.
+            if (cleared || !shutdown.IsCancellationRequested || bundleHandoff?.Task.IsCompleted != false ||
+                retained == null || loader.ModelPlayerPoser != null || loader.PlayerBody != null ||
+                AssignedToken.GetValue(loader) != null)
+                return false;
+
+            slotsOwned?.Dispose();
+            registration?.Dispose();
+            return true;
         }
 
         internal Task Close()
@@ -147,13 +169,17 @@ namespace AmmoGraph.Client
                 var token = retained;
                 retained = null;
                 Transferred = ReferenceEquals(AssignedToken.GetValue(loader), token);
-                if (!Transferred)
-                {
-                    token.Release();
-                    ReleasedBeforeTransfer++;
-                }
+                if (!Transferred) ReleaseUnassigned(token);
             }
             ClearOwned();
+        }
+
+        void ReleaseUnassigned(DependencyGraph<IEasyBundle>.Token token)
+        {
+            if (NativeBundleLease.ReleaseIfRetained(token))
+                ReleasedBeforeTransfer++;
+            else
+                NativeReleasesBeforeTransfer++;
         }
 
         void ClearOwned()
@@ -177,10 +203,10 @@ namespace AmmoGraph.Client
         {
             var method = AccessTools.Method(AccessTools.Inner(typeof(PlayerModelLoader), "CG_LoadBundles"), "MoveNext");
             var il = method?.GetMethodBody()?.GetILAsByteArray();
-            var tokenType = typeof(DependencyGraph<IEasyBundle>.Token);
-            if (method?.Module.ModuleVersionId != EftBindings.VerifiedModule || AssignedToken?.FieldType != tokenType ||
+            if (method?.Module.ModuleVersionId != EftBindings.VerifiedModule || AssignedToken?.FieldType != BundleToken ||
+                !NativeBundleLease.CanVerify ||
                 il == null || il.Length <= 0x018a || il[0x0176] != OpCodes.Call.Value || il[0x0186] != OpCodes.Call.Value ||
-                method.Module.ResolveMethod(BitConverter.ToInt32(il, 0x0177)).Name != "Retain" ||
+                !Equals(method.Module.ResolveMethod(BitConverter.ToInt32(il, 0x0177)), RetainBundles) ||
                 !Equals(method.Module.ResolveMethod(BitConverter.ToInt32(il, 0x0187)), LoadBundles) ||
                 Harmony.GetPatchInfo(method)?.Owners.Any(owner => owner != PatchId) == true)
                 throw new NotSupportedException("The native reference-model lease boundary could not be verified");
@@ -190,10 +216,19 @@ namespace AmmoGraph.Client
         static IEnumerable<CodeInstruction> TrackBoundary(IEnumerable<CodeInstruction> instructions, MethodBase original)
         {
             var codes = instructions.ToList();
-            int index = codes.FindIndex(code => code.Calls(LoadBundles));
+            var load = codes.FindIndex(code => code.Calls(LoadBundles));
+            var retain = codes.FindIndex(code => code.Calls(RetainBundles));
             var visualField = AccessTools.Field(original.DeclaringType, "playerVisual");
-            if (index < 0 || codes.Count(code => code.Calls(LoadBundles)) != 1 || visualField?.FieldType != typeof(PlayerVisualRepresentation))
-                throw new NotSupportedException("Unexpected native reference-model load call site");
+            if (retain < 0 || load <= retain || codes.Count(code => code.Calls(LoadBundles)) != 1 ||
+                codes.Count(code => code.Calls(RetainBundles)) != 1 || visualField?.FieldType != typeof(PlayerVisualRepresentation))
+                throw new NotSupportedException("Unexpected native reference-model load call sites");
+            RouteOwnedCall(codes, load, visualField, nameof(LoadTracked));
+            RouteOwnedCall(codes, retain, visualField, nameof(RetainTracked));
+            return codes;
+        }
+
+        static void RouteOwnedCall(List<CodeInstruction> codes, int index, FieldInfo visualField, string method)
+        {
             var call = codes[index];
             var first = new CodeInstruction(OpCodes.Ldarg_0);
             first.labels.AddRange(call.labels);
@@ -201,8 +236,15 @@ namespace AmmoGraph.Client
             call.labels.Clear();
             call.blocks.Clear();
             codes.InsertRange(index, new[] { first, new CodeInstruction(OpCodes.Ldfld, visualField) });
-            call.operand = AccessTools.Method(typeof(ReferenceModelLoad), nameof(LoadTracked));
-            return codes;
+            call.operand = AccessTools.Method(typeof(ReferenceModelLoad), method);
+        }
+
+        static DependencyGraph<IEasyBundle>.Token RetainTracked(IEasyAssets assets, IEnumerable<string> paths,
+            IProgress<float> progress, CancellationToken originalToken, PlayerVisualRepresentation visual)
+        {
+            var owner = starting;
+            var token = owner != null && ReferenceEquals(owner.visual, visual) ? owner.shutdown.Token : originalToken;
+            return EasyAssetsExtensions.Retain(assets, paths, progress, token);
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]

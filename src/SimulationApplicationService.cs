@@ -15,6 +15,7 @@ namespace AmmoGraph.Client
         bool disposed;
         public SimulationRequest Draft { get; private set; }
         public SimulationResult MostRecentResult { get; private set; }
+        internal void RestoreResult(SimulationResult result) => MostRecentResult = result;
         public SimulationResult LastAttempt { get; private set; }
         public bool ResultOutdated => MostRecentResult != null && !ReferenceEquals(Draft, MostRecentResult.Request);
         public bool Running => execution != null;

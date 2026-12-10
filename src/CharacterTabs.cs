@@ -1,7 +1,5 @@
 using System;
-using System.Collections;
 using System.Collections.Generic;
-using System.Runtime.CompilerServices;
 using System.Linq;
 using System.Reflection;
 using System.Threading.Tasks;
@@ -15,7 +13,6 @@ namespace AmmoGraph.Client
 {
     internal sealed class CharacterTabs : IDisposable
     {
-        const string PatchOwner = "com.acksberg.ammograph.client.character";
         internal const EInventoryTab Identity = (EInventoryTab)0x41474D4F;
         internal const BindingFlags Instance = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
         internal static readonly FieldInfo ScreenGroup = typeof(InventoryScreen).GetField("_tabs", Instance);
@@ -25,12 +22,9 @@ namespace AmmoGraph.Client
         static readonly FieldInfo SizeElements = typeof(TabSizeController).GetField("_tabs", Instance);
         static readonly MethodInfo SizeLayout = AccessTools.Method(typeof(TabSizeController), "UpdateLayout", Type.EmptyTypes);
         static readonly FieldInfo ElementOrder = typeof(TabElement).GetField("OrderNumber", Instance);
-        static CharacterTabs installed;
 
-        readonly ConditionalWeakTable<TabGroup, object> readyGroups = new ConditionalWeakTable<TabGroup, object>();
         readonly ClientApplication application;
         readonly Action<string> log;
-        readonly Harmony harmony = new Harmony(PatchOwner);
         InventoryScreen screen;
         InventoryScreen rejectedScreen;
         TabGroup rejectedGroup;
@@ -40,7 +34,7 @@ namespace AmmoGraph.Client
         CharacterTabArtwork artwork;
         AmmoGraphView view;
         RectTransform ownedPanel;
-        bool loadingNavigation, detaching, disposed;
+        bool detaching, disposed;
         internal AmmoGraphView View => view;
         internal TabGraphMode Mode { get; set; }
         internal bool IsSelected => view != null && view.Active;
@@ -48,71 +42,16 @@ namespace AmmoGraph.Client
         internal Tab AmmoTab => lease?.Tab;
         internal InventoryScreen Screen => screen;
 
+        static readonly FieldInfo NativeTabController = typeof(Tab).GetField("Controller", Instance);
+        static readonly FieldInfo NativeTabSelected = typeof(Tab).GetField("_selected", Instance);
         internal CharacterTabs(ClientApplication application, Action<string> log)
         {
             this.application = application;
             this.log = log;
             if (ScreenGroup == null || GroupTabs == null || SelectionHandler == null || SetLastTab == null ||
-                SizeElements == null || SizeLayout == null || ElementOrder == null || installed != null)
+                SizeElements == null || SizeLayout == null || ElementOrder == null ||
+                NativeTabController == null || NativeTabSelected == null)
                 throw new NotSupportedException("Character tab signatures did not match the installed EFT assembly");
-            var close = AccessTools.Method(typeof(InventoryScreen), nameof(InventoryScreen.Close), Type.EmptyTypes);
-            if (close == null) throw new NotSupportedException("InventoryScreen.Close was unavailable");
-            var show = AccessTools.Method(typeof(InventoryScreen), "ShowWithTab", new[] { typeof(EInventoryTab), typeof(bool) });
-            if (show == null || show.ReturnType != typeof(IEnumerator))
-                throw new NotSupportedException("InventoryScreen.ShowWithTab was unavailable");
-            long patchStart = System.Diagnostics.Stopwatch.GetTimestamp();
-            RuntimeDiagnostics.Current?.Event("Character Harmony install begin owner=" + PatchOwner);
-            try
-            {
-                harmony.Patch(show, postfix: new HarmonyMethod(typeof(CharacterTabs), nameof(ObserveShow)));
-                harmony.Patch(close, prefix: new HarmonyMethod(typeof(CharacterTabs), nameof(BeforeClose)),
-                    postfix: new HarmonyMethod(typeof(CharacterTabs), nameof(AfterClose)));
-                installed = this;
-                RuntimeDiagnostics.Current?.Event("Character Harmony install end methods=2", RuntimeDiagnostics.Elapsed(patchStart));
-            }
-            catch
-            {
-                RuntimeDiagnostics.Current?.Event("Character Harmony install failed, rollback begin", RuntimeDiagnostics.Elapsed(patchStart));
-                harmony.UnpatchSelf();
-                RuntimeDiagnostics.Current?.Event("Character Harmony rollback end");
-                throw;
-            }
-        }
-
-        static void ObserveShow(InventoryScreen __instance, ref IEnumerator __result)
-        {
-            var owner = installed;
-            if (owner == null || __result == null) return;
-            var expected = (TabGroup)ScreenGroup.GetValue(__instance);
-            if (expected != null)
-                __result = owner.ObservePreparation(__instance, expected, __result);
-        }
-
-        IEnumerator ObservePreparation(InventoryScreen inventory, TabGroup expected, IEnumerator native)
-        {
-            try
-            {
-                while (native.MoveNext())
-                    yield return native.Current;
-                if (inventory != null && ReferenceEquals(expected, ScreenGroup.GetValue(inventory)))
-                    readyGroups.GetValue(expected, _ => new object());
-            }
-            finally { (native as IDisposable)?.Dispose(); }
-        }
-
-        static void BeforeClose(InventoryScreen __instance)
-        {
-            // Game closure must proceed even if an addon resource fails to dispose.
-            if (installed == null || !ReferenceEquals(installed.screen, __instance) || installed.detaching) return;
-            try { installed.view?.Hide(); }
-            catch (Exception error) { installed.log("AmmoGraph view closure: " + error); }
-        }
-
-        static void AfterClose(InventoryScreen __instance)
-        {
-            if (installed == null || !ReferenceEquals(installed.screen, __instance) || installed.detaching) return;
-            try { installed.Detach(false); }
-            catch (Exception error) { installed.log("AmmoGraph tab cleanup: " + error); }
         }
 
         internal void Tick()
@@ -125,20 +64,11 @@ namespace AmmoGraph.Client
                 !inventory.isActiveAndEnabled)
             {
                 if (screen != null) Detach(false);
-                if (application.Game.Context == ClientGameContext.MainMenu && state?.PendingNavigation != null && !loadingNavigation)
-                {
-                    var bar = Resources.FindObjectsOfTypeAll<MenuTaskBar>().FirstOrDefault(menu => menu.isActiveAndEnabled);
-                    if (bar != null)
-                    {
-                        loadingNavigation = true;
-                        bar.TranslateCommand(EFT.InputSystem.ECommand.ToggleInventory);
-                    }
-                }
                 return;
             }
-            loadingNavigation = false;
             var tabs = (TabGroup)ScreenGroup.GetValue(inventory);
-            if (tabs == null || !readyGroups.TryGetValue(tabs, out _)) return;
+            if (tabs == null || !NativeTabsReady(inventory, active, tabs))
+                return;
             if (rejectedScreen == inventory && ReferenceEquals(rejectedGroup, tabs)) return;
             if (screen != inventory || !ReferenceEquals(group, tabs))
             {
@@ -160,6 +90,19 @@ namespace AmmoGraph.Client
                 view.Hide();
             if (state.PendingNavigation != null && !IsSelected) Activate();
             view?.Tick();
+        }
+
+        static bool NativeTabsReady(InventoryScreen screen, InventoryScreen.InventoryScreenController controller, TabGroup tabs)
+        {
+            // Lobby Gear and its selected native tab must have completed native initialization.
+            if (!(controller is InventoryScreen.LobbyInventoryScreenController) || controller.InRaid ||
+                screen._tabDictionary == null || !screen._tabDictionary.TryGetValue(EInventoryTab.Gear, out var gear) ||
+                !(NativeTabController?.GetValue(gear) is ItemsPanel.ItemsTabController initialized) ||
+                !ReferenceEquals(initialized._inventoryController, controller.InventoryController))
+                return false;
+            var ordered = (Tab[])GroupTabs.GetValue(tabs);
+            int index = tabs.SelectedTabIndex;
+            return ordered != null && index >= 0 && index < ordered.Length && Equals(NativeTabSelected?.GetValue(ordered[index]), true);
         }
 
         void Attach(InventoryScreen inventory, InventoryScreen.InventoryScreenController active, TabGroup tabs)
@@ -369,15 +312,7 @@ namespace AmmoGraph.Client
         {
             if (disposed) return;
             disposed = true;
-            if (installed == this) installed = null;
-            try { Detach(restoreContent); }
-            finally
-            {
-                long start = System.Diagnostics.Stopwatch.GetTimestamp();
-                RuntimeDiagnostics.Current?.Event("Character Harmony removal begin", essential: true);
-                harmony.UnpatchSelf();
-                RuntimeDiagnostics.Current?.Event("Character Harmony removal end", RuntimeDiagnostics.Elapsed(start), essential: true);
-            }
+            Detach(restoreContent);
         }
 
         internal int CountOwnedObjects(List<Transform> buffer)
