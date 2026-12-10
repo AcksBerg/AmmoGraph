@@ -1,6 +1,6 @@
 # AmmoGraph.Client runtime diagnostics
 
-The 0.4.16 archive supports diagnostics through the existing BepInEx plugin configuration. Exit EFT before replacing the DLL. Keep any earlier DLL outside the plugins directory. The same workspace and plugin GUID are used. Diagnostic modes require no launcher arguments.
+The 0.4.17 archive supports diagnostics through the existing BepInEx plugin configuration. Exit EFT before replacing the DLL. Keep any earlier DLL outside the plugins directory. The same workspace and plugin GUID are used. Diagnostic modes require no launcher arguments.
 
 The main plugin initializes only in the authorized native Character context. The first generation can log `workspace load completed` and each coalesced synchronous menu save can log `workspace save completed`, with elapsed milliseconds. Character departure retires that generation. The next Character visit can produce a new diagnostics session. A pending edit remains detached during loading and play, so the workspace log records its save only after a new authorized menu generation. Production diagnostics are disabled by default.
 
@@ -19,6 +19,8 @@ DiagnosticStartupMode = BootstrapOnly
 ## Character transitions
 
 Lifecycle logging includes bounded Character samples at AmmoGraph selection and hide. The counts cover native `ItemView` wrappers found under the sampled Character hierarchy, their active state and invalid Unity wrappers. They can be aligned with timestamps from another plugin’s stack trace. Identifying a specific foreign stale reference still requires its method, object ownership and reproduction sequence.
+
+For Hideout reports, record whether Character was opened from the overhead view or the first-person HUD and whether a previous Hideout visit preceded the lobby session. EFT can retain the Hideout world behind the lobby. While it is retained, the authorized Character tab can render the reference model and evaluate geometry. Native flight requires a world-free lobby.
 
 ## Coverage and flight compatibility
 

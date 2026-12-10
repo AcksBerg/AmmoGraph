@@ -42,7 +42,8 @@ namespace AmmoGraph.Client
             cleanup?.Invoke();
         }
 
-        static bool CanAcquire => LocalTemplateData.NativeSupported && !Singleton<GameWorld>.Instantiated &&
+        static bool CanAcquire => LocalTemplateData.NativeSupported &&
+            CharacterAdmission.AllowsMenuArtwork &&
             Singleton<ItemIconCreator>.Instantiated && Singleton<ObjectsFactory>.Instantiated &&
             Singleton<IEasyAssets>.Instantiated;
 

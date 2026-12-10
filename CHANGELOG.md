@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.17
+
+- Show the installed item beneath interchangeable slots in geometric coverage and keep native contact order.
+- Expand the coverage list to use the space above the fixed pellet hit chance controls.
+- Make AmmoGraph available from Character inside the local Hideout. Native flight retains its world-free requirement.
+
 ## 0.4.16
 
 - Use effective native item creation and slot rules for the detached coverage preview while retaining strict checks on collider and contact methods.

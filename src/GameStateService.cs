@@ -21,15 +21,17 @@ namespace AmmoGraph.Client
         public string CharacterTab { get; }
         public bool UiAvailable { get; }
         public bool NativeAvailable { get; }
+        public bool NativeFlightAvailable { get; }
 
-        internal GameState(ClientGameContext context, string tab = null, bool nativeAllowed = true)
+        internal GameState(ClientGameContext context, string tab = null, bool nativeAllowed = true, bool flightAllowed = true)
         {
             Context = context;
             CharacterTab = tab;
             bool safeMenu = context == ClientGameContext.MainMenu || context == ClientGameContext.Character ||
                 context == ClientGameContext.Traders || context == ClientGameContext.FleaMarket;
             NativeAvailable = safeMenu && nativeAllowed;
-            UiAvailable = safeMenu || context == ClientGameContext.Hideout;
+            NativeFlightAvailable = NativeAvailable && flightAllowed;
+            UiAvailable = safeMenu;
         }
     }
 
@@ -56,21 +58,22 @@ namespace AmmoGraph.Client
             if (Session == null)
                 return new GameState(hasLoggedIn ? ClientGameContext.SessionLost : ClientGameContext.Starting);
             hasLoggedIn = true;
-            if (Singleton<AbstractGame>.Instantiated && Singleton<AbstractGame>.Instance is HideoutGame ||
-                Singleton<GameWorld>.Instantiated && Singleton<GameWorld>.Instance is HideoutGameWorld || IsHideout(screen))
-                return new GameState(ClientGameContext.Hideout);
+            var character = CharacterAdmission.CurrentCharacter(manager, Session);
+            if (character != null)
+                return new GameState(ClientGameContext.Character, ReadTab(manager), flightAllowed: CharacterAdmission.WorldFree);
             if (screenController is InventoryScreen.MatchmakingInventoryScreenController)
                 return new GameState(ClientGameContext.Matchmaking);
+            if (screenController is EftBattleUIScreen.HideoutBattleUIScreenController || IsHideout(screen))
+                return new GameState(ClientGameContext.Hideout);
             if (screen == EEftScreenType.BattleUI || screen == EEftScreenType.TransferItemsInRaid ||
                 screenController is InventoryScreen.InventoryScreenController inventory && inventory.InRaid)
                 return new GameState(ClientGameContext.ActiveRaid);
-            if (Singleton<AbstractGame>.Instantiated || Singleton<GameWorld>.Instantiated)
+            if (!CharacterAdmission.WorldFree)
                 return new GameState(ClientGameContext.RaidInitializing);
 
             switch (screen)
             {
                 case EEftScreenType.MainMenu: return new GameState(ClientGameContext.MainMenu);
-                case EEftScreenType.Inventory: return new GameState(ClientGameContext.Character, ReadTab(manager));
                 case EEftScreenType.Trader:
                 case EEftScreenType.Traders: return new GameState(ClientGameContext.Traders);
                 case EEftScreenType.TraderDialog: return new GameState(ClientGameContext.Traders, nativeAllowed: false);

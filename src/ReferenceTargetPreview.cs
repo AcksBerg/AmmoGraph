@@ -37,6 +37,7 @@ namespace AmmoGraph.Client
         readonly VirtualEquipmentBuilder builder;
         readonly ReferenceModelLoad model;
         readonly InventoryEquipment equipment;
+        readonly bool hideout;
         ReferenceTargetGeometry geometry;
         MenuPlayerPoser poser;
         SimulationRequest desired, applied;
@@ -84,6 +85,7 @@ namespace AmmoGraph.Client
             this.log = log;
             this.image = image;
             if (!CanOpen) throw new InvalidOperationException("The previous reference model is still closing");
+            hideout = new NativeMenuContext(allowHideoutPresentation: true).IsHideout;
             if (EftScreenManager.Instance == null || !EftScreenManager.Instance.TryGetScreen(EEftScreenType.Inventory, out var current) ||
                 !(current is InventoryScreen screen)) throw new NotSupportedException("The Character screen is unavailable");
             var profile = Read<Profile>(screen, "_profile");
@@ -124,7 +126,7 @@ namespace AmmoGraph.Client
             camera.transform.SetPositionAndRotation(center - sourceCamera.transform.forward * distance, sourceCamera.transform.rotation);
             ownedLights = nativeLights.Where(source => source != null).Select(source => CopyLight(source, sourcePosition, layer)).ToArray();
             rendering = new ReferenceCameraRender(camera, image, host, ownedLights, imageSettings.TextureDepth, imageSettings.Antialiasing,
-                imageSettings.TextureFormat, imageSettings.RenderTextureReadWrite);
+                imageSettings.TextureFormat, imageSettings.RenderTextureReadWrite, keepImageWhenHidden: hideout);
             rotation = host.AddComponent<XCoordRotation>();
             AccessTools.Field(typeof(XCoordRotation), "_rotationSpeed").SetValue(rotation, Read<float>(nativeRotation, "_rotationSpeed"));
             marker = new GameObject("Reference target marker", typeof(RectTransform), typeof(Image)).GetComponent<Image>();
@@ -210,6 +212,21 @@ namespace AmmoGraph.Client
             }
             catch (OperationCanceledException) when (disposed) { }
             catch (Exception error) { Fail(error); }
+            finally { HideIdleModel(); }
+        }
+
+        // Hideout cameras can claim additional layers after allocation. Keep the owned model
+        // inactive across frames and retain the texture from the last successful private draw.
+        void HideIdleModel()
+        {
+            if (hideout && host != null && host.activeSelf) host.SetActive(false);
+        }
+
+        bool ShowForQuery()
+        {
+            if (!hideout || host.activeSelf) return false;
+            model.Show(host);
+            return true;
         }
 
         void AssignWork(Func<Task> start)
@@ -269,6 +286,7 @@ namespace AmmoGraph.Client
                 }
             }
             catch (Exception error) { Fail(error); }
+            finally { HideIdleModel(); }
         }
 
         async Task ChangeEquipment(SimulationRequest draft)
@@ -312,10 +330,12 @@ namespace AmmoGraph.Client
                     if (view.Model == null) throw new InvalidOperationException("Native slot did not publish a replacement model");
                 }
                 if (disposed) return;
+                ShowForQuery();
                 geometry.RefreshMeshes();
                 MarkApplied(draft);
             }
             catch (Exception error) { Fail(error); }
+            finally { HideIdleModel(); }
         }
 
         void MarkApplied(SimulationRequest draft)
@@ -352,8 +372,10 @@ namespace AmmoGraph.Client
             var uv = Rect.PointToNormalized(image.rectTransform.rect, local);
             var reporter = RuntimeDiagnostics.Current;
             var report = reporter?.TraceReferencePicks == true ? new ReferencePickReport() : null;
+            bool shown = false;
             try
             {
+                shown = ShowForQuery();
                 var picked = geometry.Pick(rendering.RayForTexel(uv), BuildEquipment(desired), appliedRevision, out zone, report, rendering.ProbeDepth);
                 if (picked == null && report != null) reporter.ReferencePickRejected(report, DescribeEquipment(report), uv, Yaw);
                 return picked;
@@ -368,6 +390,7 @@ namespace AmmoGraph.Client
                 Fail(error);
                 return null;
             }
+            finally { if (shown) HideIdleModel(); }
         }
 
         internal void ReportInputRejection(ReferencePickReason? reason = null)
@@ -402,8 +425,13 @@ namespace AmmoGraph.Client
             var target = desired.PreciseTarget;
             Vector3 viewport = default;
             markerCheckPending = false;
-            bool visible = target != null && desired.TargetMatchesEquipment && target.GeometryDigest == editor.Adapter().GetCatalog().GeometryDigest &&
-                geometry.CanShow(camera, target.MarkerAnchor, out viewport, rendering.RayForTexel, MarkerDepth);
+            bool visible = false;
+            if (target != null && desired.TargetMatchesEquipment && target.GeometryDigest == editor.Adapter().GetCatalog().GeometryDigest)
+            {
+                bool shown = ShowForQuery();
+                try { visible = geometry.CanShow(camera, target.MarkerAnchor, out viewport, rendering.RayForTexel, MarkerDepth); }
+                finally { if (shown) HideIdleModel(); }
+            }
             marker.gameObject.SetActive(visible);
             if (visible) marker.rectTransform.anchorMin = marker.rectTransform.anchorMax = new Vector2(viewport.x, viewport.y);
         }

@@ -8,6 +8,7 @@ namespace AmmoGraph.Client
 {
     internal sealed class EditorFlow
     {
+        internal const float RowSpacing = 5;
         readonly GraphUi ui;
         readonly RectTransform content;
         internal float Height { get; private set; }
@@ -19,7 +20,7 @@ namespace AmmoGraph.Client
             var row = GraphUi.Rect("Editor row", content);
             Place(row, 0, 1, Height, height);
             if (color.HasValue) GraphUi.Paint(row, color.Value);
-            Height += height + 5;
+            Height += height + RowSpacing;
             return row;
         }
 

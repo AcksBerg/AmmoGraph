@@ -17,6 +17,7 @@ namespace AmmoGraph.Client
         readonly int depth, samples;
         readonly RenderTextureFormat format;
         readonly RenderTextureReadWrite colorSpace;
+        readonly bool keepImageWhenHidden;
         RenderTexture target;
         bool drawing, disposed;
 
@@ -26,7 +27,7 @@ namespace AmmoGraph.Client
         internal RenderTexture Target => target;
 
         internal ReferenceCameraRender(Camera camera, RawImage image, GameObject content, Light[] lights,
-            int depth, int samples, RenderTextureFormat format, RenderTextureReadWrite colorSpace)
+            int depth, int samples, RenderTextureFormat format, RenderTextureReadWrite colorSpace, bool keepImageWhenHidden = false)
         {
             this.camera = camera;
             this.image = image;
@@ -37,6 +38,7 @@ namespace AmmoGraph.Client
             this.samples = samples;
             this.format = format;
             this.colorSpace = colorSpace;
+            this.keepImageWhenHidden = keepImageWhenHidden;
             camera.enabled = false;
             camera.renderingPath = RenderingPath.DeferredShading;
             SetLights(false);
@@ -47,7 +49,7 @@ namespace AmmoGraph.Client
         {
             if (drawing || other == camera || content == null || !content.activeSelf || (other.cullingMask & camera.cullingMask) == 0) return;
             content.SetActive(false);
-            Publish(null);
+            if (!keepImageWhenHidden) Publish(null);
         }
 
         internal bool Draw() => Draw(camera.Render);

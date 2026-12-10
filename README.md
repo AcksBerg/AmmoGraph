@@ -1,6 +1,6 @@
 # AmmoGraph.Client
 
-An independent BepInEx addon for [AmmoGraph](https://github.com/AcksBerg/AmmoGraph) and SPT. Version 0.4.16 activates from the native out-of-raid Character tab. It suspends its app when you leave Character and restores your workspace when you return. Diagnostics ship with logging disabled. [Runtime diagnostics](docs/runtime-diagnostics.md)
+An independent BepInEx addon for [AmmoGraph](https://github.com/AcksBerg/AmmoGraph) and SPT. Version 0.4.17 activates from the native out-of-raid Character tab in the lobby and local Hideout. Native flight is available in the lobby while no game world is loaded. EFT can retain the Hideout world after returning to the lobby. Hideout Character supports editing, the reference model and geometric coverage. It suspends its app when you leave Character and restores your workspace when you return. Diagnostics ship with logging disabled. [Runtime diagnostics](docs/runtime-diagnostics.md)
 
 Open **Ballistics Simulator** to configure virtual protection, review the expanded firing order, and choose a native hit zone and approach. The same tab also includes the ammunition graph, comparison table, and saved preferences. Running simulations and inspecting results from the player-facing UI are planned for Phase 5.
 

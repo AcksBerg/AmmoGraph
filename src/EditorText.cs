@@ -181,7 +181,7 @@ namespace AmmoGraph.Client
             ["Editor.RightArm"] = new[] { "Right arm", "Rechter Arm" },
             ["Editor.LeftLeg"] = new[] { "Left leg", "Linkes Bein" },
             ["Editor.RightLeg"] = new[] { "Right leg", "Rechtes Bein" },
-            ["Editor.Pellets"] = new[] { "Pellet selection (%)", "Schrotauswahl (%)" },
+            ["Editor.Pellets"] = new[] { "Pellet hit chance (%)", "Schrot-Trefferchance (%)" },
             ["Editor.PelletRule"] = new[] { "At least one projectile is selected. Geometry determines actual contacts. Single-projectile cartridges are unchanged.", "Mindestens ein Projektil wird gewählt. Kontakte hängen von der Geometrie ab. Einzelprojektile bleiben unverändert." },
             ["Editor.PelletInvalid"] = new[] { "Enter a percentage from 0 to 100", "Einen Prozentwert von 0 bis 100 eingeben" },
             ["Editor.Candidate"] = new[] { "Candidate plate IDs for this health region", "Mögliche Platten-IDs dieser Gesundheitsregion" },

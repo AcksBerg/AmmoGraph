@@ -160,7 +160,9 @@ internal static class AssemblyChecks
         Calls(editor.Methods.Single(method => method.Name == "DrawGearRow"), "RootPresentation", "DrawProtectionCard");
         Calls(editorData.Methods.Single(method => method.Name == "RootPresentation"), "GetSlot");
         Calls(editor.Methods.Single(method => method.Name == "TickVisible"), "TickReferenceCharacter", "TickCoverage", "AdvanceProtectionCatalog");
-        Calls(editor.Methods.Single(method => method.Name == "DrawTarget"), "DrawCoverageRows", "DrawPelletOptions");
+        Calls(editor.Methods.Single(method => method.Name == "DrawTarget"), "DrawCoverageRows", "DrawPelletOptions", "get_Height", "ResizeLast");
+        Calls(One(editor, "DrawCoverageRows"), "CoverageSlot", "At", "Describe", "Add");
+        Calls(One(editor, "CoverageSlot", "System.String[]", "System.Int32"), "RootPresentation", "AttachmentPresentation");
         Calls(editor.Methods.Single(method => method.Name == "TickCoverage"), "get_HasCoverageTarget", "get_Ready", "CheckCoverage");
         Calls(editor.Methods.Single(method => method.Name == "CheckCoverage"), "Inspect", "DrawCoverageRows");
         Require(!References(editor.Methods.Single(method => method.Name == "DrawTarget")).Any(call => call.Name == "CheckCoverage"),
@@ -185,6 +187,9 @@ internal static class AssemblyChecks
             call.DeclaringType.Name == "EffectiveNativeLayout" || call.DeclaringType.Name == "NativeRun" ||
             call.Name == "CreateProfile" || call.Name == "SetUpPlayer" || call.Name == "ApplyDamage"),
             "Coverage neither constructs a combatant nor crosses into the flight compatibility contract");
+        Require(!Methods(preview).Where(method => method.HasBody).SelectMany(References).Any(call =>
+            call.DeclaringType.FullName == "UnityEngine.Physics" && call.Name != "get_defaultPhysicsScene"),
+            "Coverage never queries the shared default physics scene");
         var coverageLayout = addon.GetType("AmmoGraph.Client.NativeCoverageLayout");
         Calls(coverageLayout.Methods.Single(method => method.Name == "RequireCompatible"), "Assess");
         Calls(coverageLayout.Methods.Single(method => method.Name == "Assess"), "GetPatchInfo", "Rejected", "EffectiveEquipment");
@@ -222,6 +227,11 @@ internal static class AssemblyChecks
         Calls(referenceRender.Methods.Single(method => method.Name == "EnsureTarget"), "get_rect", "set_aspect", "set_targetTexture");
         Calls(referenceRender.Methods.Single(method => method.Name == "RayForTexel"),
             "get_HasImage", "Floor", "ViewportPointToRay");
+        var target = addon.GetType("AmmoGraph.Client.ReferenceTargetPreview");
+        Calls(target.Methods.Single(method => method.Name == "ShowForQuery"), "Show");
+        Calls(target.Methods.Single(method => method.Name == "Pick"), "ShowForQuery", "HideIdleModel");
+        Calls(target.Methods.Single(method => method.Name == "Tick"), "Draw", "HideIdleModel");
+        Calls(target.Methods.Single(method => method.Name == "RefreshMarker"), "ShowForQuery", "HideIdleModel");
         var depth = addon.GetType("AmmoGraph.Client.ReferenceDepthProbe");
         Calls(depth.Methods.Single(method => method.Name == "Compare"),
             "GetTemporary", "AddCommandBuffer", "ReadPixels", "RemoveCommandBuffer", "ReleaseTemporary", "Destroy");
@@ -283,15 +293,33 @@ internal static class AssemblyChecks
             "Installed native menu exposes the exact Character button and reconnect state");
         Calls(One(menu, "ChangeToReconnectionAvailable", "System.Boolean"), "SetActive");
         var receiver = addon.GetType("AmmoGraph.Client.CharacterAdmission");
-        Calls(One(receiver, "get_IsCurrent"), "get_SessionReady", "get_InRaid", "get_CurrentScreenController");
-        Calls(One(receiver, "get_SessionReady"), "get_WorldFree", "get_Session", "GetValue");
+        Calls(One(receiver, "get_IsCurrent"), "get_SessionReady", "CurrentCharacter");
+        Calls(One(receiver, "get_SessionReady"), "get_Session", "GetValue");
+        var current = receiver.Methods.Single(method => method.Name == "CurrentCharacter");
+        Calls(current, "get_CurrentScreenController", "get_InRaid", "get_WorldFree", "LocalHideoutPlayer", "get_OriginalInventory");
+        Calls(One(receiver, "LocalHideoutPlayer"), "get_Status", "get_PlayerOwner", "get_IsGuest", "get_HideoutPlayer");
+        var localView = One(receiver, "IsLocalHideoutView", "System.Object");
+        Calls(localView, "LocalHideoutPlayer");
+        Require(localView.Body.Instructions.Select(instruction => instruction.Operand).OfType<TypeReference>().Any(type =>
+            type.FullName == "EFT.UI.EftBattleUIScreen/HideoutBattleUIScreenController"),
+            "First-person Hideout uses its own native HUD signal");
+        Require(current.Body.Instructions.Select(instruction => instruction.Operand).OfType<TypeReference>().Any(type =>
+            type.FullName == "EFT.UI.InventoryScreen/HideoutInventoryScreenController"),
+            "Admission tests the exact native Hideout inventory controller");
+        var wake = addon.GetType("AmmoGraph.Client.HideoutCharacterWake");
+        Calls(One(wake, "OnEnable"), "WakeFromHideout");
+        Require(wake.Methods.All(method => method.Name == ".ctor" || method.Name == "OnEnable"),
+            "Hideout re-entry uses only a passive native screen activation signal");
         var plugin = addon.GetType("AmmoGraph.Client.ClientPlugin");
         Calls(One(plugin, "OnEnable"), "get_IsCurrent", "Bootstrap", "set_enabled");
         Calls(One(plugin, "Update"), "get_IsCurrent", "Close", "Tick");
         var tabs = addon.GetType("AmmoGraph.Client.CharacterTabs");
+        Calls(One(tabs, "Tick"), "CurrentCharacter");
+        Calls(One(tabs, "Show"), "CurrentCharacter");
         Require(!Methods(tabs).Where(method => method.HasBody).SelectMany(References).Any(call =>
             call.DeclaringType.FullName == "HarmonyLib.Harmony"), "Character tabs have no Harmony detours or wrapped native coroutine");
         var application = addon.GetType("AmmoGraph.Client.ClientApplication");
+        Calls(One(application, "CanSimulate"), "get_NativeFlightAvailable");
         Calls(One(application, "SaveWorkspace"), "get_IsAdmitted", "Save");
         Calls(One(application, "get_IsAdmitted"), "get_ManagedThreadId", "Invoke");
         Require(!Methods(application).Where(method => method.HasBody).SelectMany(References).Any(call =>

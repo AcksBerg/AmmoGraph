@@ -121,7 +121,7 @@ namespace AmmoGraph.Client
                 BeginReference(false);
         }
 
-        bool CanSimulate() => IsAdmitted && nativeEnabled && Game.NativeAvailable && NativeAssemblySupported;
+        bool CanSimulate() => IsAdmitted && nativeEnabled && Game.NativeFlightAvailable && NativeAssemblySupported;
 
         internal NativeEditorData GetEditorData()
         {

@@ -51,6 +51,8 @@ internal static class InfrastructureChecks
             "game alias selects another validated locale cache");
         Require(new ClientText("de", localized.Catalog)["Damage"] == "Schaden" &&
             new ClientText("fr")["Native.Completed"] == "Native simulation completed.", "exported localization and local English fallback");
+        Require(new ClientText("en")["Editor.Pellets"] == "Pellet hit chance (%)" &&
+            new ClientText("de")["Editor.Pellets"] == "Schrot-Trefferchance (%)", "pellet hit chance captions in English and German");
 
         transport.Responses.Enqueue(Ok("en", changed));
         Require((await service.Load("en", true, default)).Catalog.Data.Revision == changed, "new server revision replaces the locale");

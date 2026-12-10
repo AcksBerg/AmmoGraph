@@ -41,16 +41,17 @@ namespace AmmoGraph.Client
             detail.offsetMin += new Vector2(5, 0);
             var details = new EditorFlow(ui, detail);
             details.Text(T("Editor.GeometricCoverage"), 30, 19, GraphUi.Accent);
-            var list = details.Row(6 * (CoverageRowHeight + 5) + 8);
+            var list = details.Row(6 * (CoverageRowHeight + EditorFlow.RowSpacing) + 8);
             coverageScroll = GraphUi.Scroll(list, "Geometric coverage list", false, true);
             GraphUi.Anchor(EditorFlow.Rect(coverageScroll), 0, 0, 1, 1);
             GraphUi.AddVerticalScrollbar(coverageScroll);
-            DrawCoverageRows();
             var pelletGroup = GraphUi.Rect("Pellet selection group", detail);
             var pellets = new EditorFlow(ui, pelletGroup);
             DrawPelletOptions(pellets);
-            float pelletHeight = pellets.Height - 5;
+            float pelletHeight = pellets.Height - EditorFlow.RowSpacing;
             float rowHeight = Mathf.Max(viewerHeight, details.Height + pelletHeight);
+            details.ResizeLast(list, rowHeight - details.Height - pelletHeight);
+            DrawCoverageRows();
             detail.offsetMin -= new Vector2(0, rowHeight - viewerHeight);
             EditorFlow.Place(pelletGroup, 0, 1, rowHeight - pelletHeight, pelletHeight);
             flow.ResizeLast(row, rowHeight - viewerHeight);
@@ -124,21 +125,30 @@ namespace AmmoGraph.Client
                 {
                     if (!seen.Add(match)) continue;
                     var path = match.Split('/');
+                    var leaf = CoverageSlot(path, path.Length - 1);
                     int prefix = 0;
                     while (prefix < previous.Length && prefix < path.Length && previous[prefix] == path[prefix]) prefix++;
                     for (int i = prefix; i < path.Length; i++)
                     {
-                        var parent = i == 0 ? null : EditorDraft.At(Draft.Equipment, path.Take(i).ToArray());
-                        var slot = i == 0 ? native.RootPresentation(path[i]) : parent == null ? null :
-                            native.AttachmentPresentation(parent.Template, path[i]);
+                        var slot = i == path.Length - 1 ? leaf : CoverageSlot(path, i);
                         CoverageRow(flow, slot?.Name ?? T("Editor.AttachmentSlot"), i, i == 0 ? GraphUi.Accent : GraphUi.Ink);
                     }
+                    if (leaf?.Locked == false)
+                        CoverageRow(flow, native.Describe(EditorDraft.At(Draft.Equipment, path)?.Template)?.LocalizedName ??
+                            T("Editor.UnknownEquipment"), path.Length, GraphUi.Ink);
                     previous = path;
                 }
                 if (seen.Count == 0) CoverageRow(flow, T("Editor.Uncovered"), 0, GraphUi.Muted);
             }
             flow.End();
             coverageScroll.verticalNormalizedPosition = 1;
+        }
+
+        EditorSlot CoverageSlot(string[] path, int depth)
+        {
+            if (depth == 0) return native.RootPresentation(path[0]);
+            var parent = EditorDraft.At(Draft.Equipment, path.Take(depth).ToArray());
+            return parent == null ? null : native.AttachmentPresentation(parent.Template, path[depth]);
         }
 
         void CoverageRow(EditorFlow flow, string value, int depth, Color color)

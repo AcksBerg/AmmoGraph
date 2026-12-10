@@ -34,7 +34,7 @@ namespace AmmoGraph.Client
         internal static NativeProtectionPreview Inspect(NativeBallisticsAdapter adapter, SimulationRequest draft)
         {
             NativeMenuContext.RequireMainThread();
-            _ = new NativeMenuContext();
+            _ = new NativeMenuContext(allowHideoutPresentation: true);
             NativeCoverageLayout.RequireCompatible();
             var ambient = UnityEngine.Random.state;
             Scene scene = default;

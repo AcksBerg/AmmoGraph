@@ -58,8 +58,9 @@ namespace AmmoGraph.Client
         {
             var manager = EftScreenManager.Instance;
             var state = application.State;
+            var active = CharacterAdmission.CurrentCharacter(manager, ItemUiContext.Instance?.Session);
             if (application.Game.Context != ClientGameContext.Character || !application.Game.UiAvailable || state == null ||
-                !(manager?.CurrentScreenController is InventoryScreen.InventoryScreenController active) || active.InRaid ||
+                active == null ||
                 !manager.TryGetScreen(EEftScreenType.Inventory, out var current) || !(current is InventoryScreen inventory) ||
                 !inventory.isActiveAndEnabled)
             {
@@ -130,7 +131,7 @@ namespace AmmoGraph.Client
             if (disposed || detaching || screen == null || !screen.isActiveAndEnabled ||
                 lease?.Tab == null || !lease.Tab.gameObject.activeInHierarchy ||
                 application.Game.Context != ClientGameContext.Character || !application.Game.UiAvailable ||
-                !ReferenceEquals(EftScreenManager.Instance?.CurrentScreenController, controller) || controller.InRaid) return;
+                !ReferenceEquals(CharacterAdmission.CurrentCharacter(EftScreenManager.Instance, ItemUiContext.Instance?.Session), controller)) return;
             if (view == null)
             {
                 var watch = System.Diagnostics.Stopwatch.StartNew();

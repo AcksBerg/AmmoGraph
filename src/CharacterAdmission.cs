@@ -2,13 +2,13 @@ using System.Collections;
 using System.Reflection;
 using Comfort.Common;
 using EFT;
+using EFT.Hideout;
 using EFT.UI;
 using EFT.UI.Screens;
 using UnityEngine;
 
 namespace AmmoGraph.Client
 {
-    // The native lobby Character button supplies the wake signal. The Inventory view is also used in raids.
     public sealed class CharacterAdmission : MonoBehaviour
     {
         const BindingFlags Fields = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
@@ -18,11 +18,12 @@ namespace AmmoGraph.Client
         EftScreenManager manager;
         MenuScreen menu;
         IEftSession session;
-        InventoryScreen.LobbyInventoryScreenController character;
+        InventoryScreen.InventoryScreenController character;
+        HideoutCharacterWake hideoutWake;
         bool listening;
         internal bool Admitted { get; private set; }
         internal bool IsCurrent => Admitted && SessionReady && ReferenceEquals(session, ItemUiContext.Instance?.Session) &&
-            ReferenceEquals(character, manager.CurrentScreenController) && character != null && !character.InRaid;
+            character != null && ReferenceEquals(character, CurrentCharacter(manager, session));
         internal int MenuEnables { get; private set; }
         internal int ScreenEvents { get; private set; }
 
@@ -47,6 +48,15 @@ namespace AmmoGraph.Client
                     receiver.menu = menu;
                     receiver.client = client;
                     client.BindCharacterAdmission(receiver);
+                    if (manager.TryGetScreen(EEftScreenType.Hideout, out screen) && screen is HideoutScreenRear rear)
+                    {
+                        var wake = new GameObject("AmmoGraph Hideout Character wake");
+                        wake.SetActive(false);
+                        wake.transform.SetParent(rear.transform, false);
+                        receiver.hideoutWake = wake.AddComponent<HideoutCharacterWake>();
+                        receiver.hideoutWake.Admission = receiver;
+                        wake.SetActive(true);
+                    }
                     child.SetActive(true);
                     yield break;
                 }
@@ -56,7 +66,49 @@ namespace AmmoGraph.Client
 
         internal static bool WorldFree => !Singleton<AbstractGame>.Instantiated && !Singleton<GameWorld>.Instantiated;
         bool SessionReady => client != null && menu != null && manager != null && ReferenceEquals(manager, EftScreenManager.Instance) &&
-            WorldFree && Equals(ReconnectAvailable.GetValue(menu), false) && ItemUiContext.Instance?.Session != null;
+            Equals(ReconnectAvailable.GetValue(menu), false) && ItemUiContext.Instance?.Session != null;
+
+        static HideoutPlayer LocalHideoutPlayer()
+        {
+            if (!(Singleton<AbstractGame>.Instance is HideoutGame game) || game.GetType() != typeof(HideoutGame) ||
+                game.Status != GameStatus.Started || !(Singleton<GameWorld>.Instance is HideoutGameWorld world) ||
+                world.GetType() != typeof(HideoutGameWorld) || !(world.MainPlayer is HideoutPlayer player))
+                return null;
+            var owner = game.PlayerOwner;
+            return owner != null && !owner.IsGuest && ReferenceEquals(owner.HideoutPlayer, player) ? player : null;
+        }
+
+        internal static InventoryScreen.InventoryScreenController CurrentCharacter(EftScreenManager manager, IEftSession session)
+        {
+            if (session == null || !(manager?.CurrentScreenController is InventoryScreen.InventoryScreenController inventory) ||
+                inventory.ScreenType != EEftScreenType.Inventory || inventory.InRaid || !ReferenceEquals(inventory.Session, session) ||
+                !manager.TryGetScreen(EEftScreenType.MainMenu, out var screen) || !(screen is MenuScreen menu) ||
+                !Equals(ReconnectAvailable?.GetValue(menu), false))
+                return null;
+            if (inventory.GetType() == typeof(InventoryScreen.LobbyInventoryScreenController))
+            {
+                if (WorldFree) return inventory;
+                // Leaving Hideout can retain the local game and world behind the menu.
+                return LocalHideoutPlayer() != null && manager.TryGetScreen(EEftScreenType.Hideout, out var rearScreen) &&
+                    rearScreen is HideoutScreenRear rear && rear != null && !rear.isActiveAndEnabled ? inventory : null;
+            }
+            var hideout = LocalHideoutPlayer();
+            return inventory.GetType() == typeof(InventoryScreen.HideoutInventoryScreenController) && hideout != null &&
+                ReferenceEquals(inventory.InventoryController, hideout.OriginalInventory) ? inventory : null;
+        }
+
+        internal static bool AllowsMenuArtwork => WorldFree ||
+            CurrentCharacter(EftScreenManager.Instance, ItemUiContext.Instance?.Session) != null;
+
+        internal void WakeFromHideout()
+        {
+            if (SessionReady && IsLocalHideoutView(manager.CurrentScreenController))
+                Listen();
+        }
+
+        static bool IsLocalHideoutView(object controller) =>
+            (controller is HideoutScreenRear.HideoutScreenController ||
+                controller is EftBattleUIScreen.HideoutBattleUIScreenController) && LocalHideoutPlayer() != null;
 
         void OnEnable()
         {
@@ -97,22 +149,25 @@ namespace AmmoGraph.Client
             ScreenEvents++;
             var controller = manager.CurrentScreenController;
             bool available = SessionReady;
-            var lobby = controller as InventoryScreen.LobbyInventoryScreenController;
-            bool eligible = available && kind == EEftScreenType.Inventory && lobby != null &&
-                lobby.GetType() == typeof(InventoryScreen.LobbyInventoryScreenController) && !lobby.InRaid;
+            var current = available && kind == EEftScreenType.Inventory ? CurrentCharacter(manager, ItemUiContext.Instance.Session) : null;
+            bool eligible = current != null;
             if (Admitted && (!eligible || !IsCurrent)) Close();
             if (eligible && !Admitted)
             {
                 session = ItemUiContext.Instance.Session;
-                character = lobby;
+                character = current;
                 Admitted = true;
                 client.SetCharacterAdmission(true);
             }
 
             // Native menus reachable from the lobby Character tab. This listener does not
             // remain connected to generic screen transitions during a raid.
-            if (!available || !eligible && !(controller is MenuScreen.MainMenuScreenController) &&
-                kind != EEftScreenType.Trader && kind != EEftScreenType.Traders && kind != EEftScreenType.FleaMarket)
+            bool hideout = IsLocalHideoutView(controller);
+            // Hideout can retain its world on MainMenu. CurrentCharacter checks the
+            // exact new controller separately when the user enters lobby Character.
+            bool lobby = controller is MenuScreen.MainMenuScreenController && (WorldFree || LocalHideoutPlayer() != null) ||
+                WorldFree && (kind == EEftScreenType.Trader || kind == EEftScreenType.Traders || kind == EEftScreenType.FleaMarket);
+            if (!available || !eligible && !hideout && !lobby)
                 Unlisten();
         }
 
@@ -137,6 +192,7 @@ namespace AmmoGraph.Client
             Unlisten();
             Close();
             client = null;
+            if (hideoutWake != null) Destroy(hideoutWake.gameObject);
             Destroy(gameObject);
         }
 
@@ -145,5 +201,11 @@ namespace AmmoGraph.Client
             Unlisten();
             Close();
         }
+    }
+
+    internal sealed class HideoutCharacterWake : MonoBehaviour
+    {
+        internal CharacterAdmission Admission;
+        void OnEnable() => Admission?.WakeFromHideout();
     }
 }

@@ -40,7 +40,7 @@ namespace AmmoGraph.Client
             if (disposed)
                 throw new ObjectDisposedException(nameof(NativeBallisticsAdapter));
             if (catalog == null)
-                _ = new NativeMenuContext();
+                _ = new NativeMenuContext(allowHideoutPresentation: true);
             return GetCatalog().Zones;
         }
 
@@ -76,9 +76,12 @@ namespace AmmoGraph.Client
     {
         static int mainThread;
         static bool enabled;
-        readonly object session;
+        readonly IEftSession session;
         readonly EftScreenManager manager;
         readonly EEftScreenType screen;
+        readonly InventoryScreen.InventoryScreenController hideoutCharacter;
+        readonly GameWorld hideoutWorld;
+        internal bool IsHideout => hideoutCharacter != null;
 
         internal static void CaptureMainThread()
         {
@@ -98,25 +101,33 @@ namespace AmmoGraph.Client
                 throw new InvalidOperationException("The EFT adapter must be used on the registered Unity main thread");
         }
 
-        internal NativeMenuContext()
+        internal NativeMenuContext(bool allowHideoutPresentation = false)
         {
             manager = EftScreenManager.Instance;
             session = ItemUiContext.Instance?.Session;
             if (!((manager as IScreenManager)?.CurrentScreenType is EEftScreenType activeScreen) || session == null)
                 throw new InvalidOperationException("The native simulation requires a logged-in EFT menu");
             screen = activeScreen;
+            if (allowHideoutPresentation && !CharacterAdmission.WorldFree)
+            {
+                hideoutCharacter = CharacterAdmission.CurrentCharacter(manager, session);
+                if (hideoutCharacter != null) hideoutWorld = Singleton<GameWorld>.Instance;
+            }
             if (!Valid)
                 throw new InvalidOperationException(UnavailableReason);
         }
 
         internal string UnavailableReason => Singleton<AbstractGame>.Instantiated && Singleton<AbstractGame>.Instance is HideoutGame ||
             Singleton<GameWorld>.Instantiated && Singleton<GameWorld>.Instance is HideoutGameWorld
-            ? "Hideout uses its own live world. Native bridge coexistence with that world has not been validated."
+            ? "Native flight is unavailable while the Hideout world is loaded because its isolation check would query the live default physics scene."
             : "The native simulation requires its starting out-of-raid menu and session.";
 
-        internal bool Valid => enabled && !Singleton<GameWorld>.Instantiated && !Singleton<AbstractGame>.Instantiated &&
-            ReferenceEquals(session, ItemUiContext.Instance?.Session) && (manager as IScreenManager)?.CurrentScreenType is EEftScreenType current &&
-            current == screen && IsMenuScreen(current);
+        internal bool Valid => enabled && ReferenceEquals(manager, EftScreenManager.Instance) &&
+            ReferenceEquals(session, ItemUiContext.Instance?.Session) &&
+            (manager as IScreenManager)?.CurrentScreenType is EEftScreenType current && current == screen && IsMenuScreen(current) &&
+            (hideoutCharacter == null ? CharacterAdmission.WorldFree :
+                ReferenceEquals(hideoutWorld, Singleton<GameWorld>.Instance) &&
+                ReferenceEquals(hideoutCharacter, CharacterAdmission.CurrentCharacter(manager, session)));
 
         internal void Listen(Action<EEftScreenType> handler) => manager.OnScreenChanged += handler;
         internal void Unlisten(Action<EEftScreenType> handler) => manager.OnScreenChanged -= handler;
