@@ -7,7 +7,7 @@ namespace AmmoGraph.Client
 
     internal sealed class DiagnosticSettings
     {
-        internal const string ReleaseVersion = "0.4.14";
+        internal const string ReleaseVersion = "0.4.15";
 #if AMMOGRAPH_RUNTIME_DIAGNOSTICS
         internal const bool DefaultLogging = true;
         internal const string Build = ReleaseVersion + "-Development";

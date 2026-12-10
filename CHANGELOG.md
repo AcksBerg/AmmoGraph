@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.15
+
+- Check geometric coverage on detached native equipment independently of flight-only damage patches.
+- Blend the coverage list into the Simulator and align the pellet controls with the bottom of the Reference Target viewer.
+
 ## 0.4.14
 
 - Show configured Protection items while the picker catalog loads and prioritize their native artwork.

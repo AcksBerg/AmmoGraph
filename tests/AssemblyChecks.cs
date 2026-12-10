@@ -177,8 +177,17 @@ internal static class AssemblyChecks
         Calls(addon.GetType("AmmoGraph.Client.EquipmentSpec").Methods.Single(method => method.Name == "ForArtwork"), "ForArtwork");
         Calls(editor.Methods.Single(method => method.Name == "RenderInspection"), "KeepProtectionArt");
         Calls(editorData.Methods.Single(method => method.Name == "CheckMagazineCompatibility"), "CheckCompatibility");
-        Calls(preview.Methods.Single(method => method.Name == "Inspect"), "CreateScene", "GetPhysicsScene",
-            "SetArmorPlateCollidersState", "Resolve", "Raycast", "Release");
+        var inspect = preview.Methods.Single(method => method.Name == "Inspect");
+        Calls(inspect, "RequireCompatible", "DetachedArmor", "CreateScene", "GetPhysicsScene",
+            "SetArmorPlateCollidersState", "Resolve", "ResolvePrecise", "Raycast", "Release");
+        Calls(preview.Methods.Single(method => method.Name == "DetachedArmor"), "Build", "GetPutOnArmorsNonAlloc", "GetAllItems");
+        Require(!Methods(preview).Where(method => method.HasBody).SelectMany(References).Any(call =>
+            call.DeclaringType.Name == "EffectiveNativeLayout" || call.DeclaringType.Name == "NativeRun" ||
+            call.Name == "CreateProfile" || call.Name == "SetUpPlayer" || call.Name == "ApplyDamage"),
+            "Coverage neither constructs a combatant nor crosses into the flight compatibility contract");
+        Calls(addon.GetType("AmmoGraph.Client.NativeCoverageLayout").Methods.Single(method => method.Name == "RequireCompatible"),
+            "GetPatchInfo", "Rejected");
+        Calls(addon.GetType("AmmoGraph.Client.EffectiveNativeLayout").Methods.Single(method => method.Name == "Unsupported"), "Rejected");
         Calls(addon.GetType("AmmoGraph.Client.OwnedPhysicsSceneRelease").Methods.Single(method => method.Name == "Release"),
             "UnloadScene", "UnloadSceneAsync");
         Calls(preset.Methods.Single(method => method.Name == "Import"), "Expand");

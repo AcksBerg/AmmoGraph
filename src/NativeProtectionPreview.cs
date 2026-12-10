@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Comfort.Common;
 using EFT;
+using EFT.InventoryLogic;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using Object = UnityEngine.Object;
@@ -34,6 +35,7 @@ namespace AmmoGraph.Client
         {
             NativeMenuContext.RequireMainThread();
             _ = new NativeMenuContext();
+            NativeCoverageLayout.RequireCompatible();
             var ambient = UnityEngine.Random.state;
             Scene scene = default;
             GameObject root = null;
@@ -45,6 +47,7 @@ namespace AmmoGraph.Client
                     throw new NotSupportedException("Invalid target selection");
                 bool precise = draft.TargetKind == TargetSelectionKind.Precise;
                 if (precise) catalog.RequirePreciseTarget(draft);
+                var armor = DetachedArmor(adapter, draft.Equipment);
                 scene = SceneManager.CreateScene("AmmoGraph editor coverage " + NativeBallisticsAdapter.FreshId(),
                     new CreateSceneParameters(LocalPhysicsMode.Physics3D));
                 RuntimeDiagnostics.PreviewOpened();
@@ -52,63 +55,62 @@ namespace AmmoGraph.Client
                 root = new GameObject("AmmoGraph editor coverage geometry");
                 root.SetActive(false);
                 SceneManager.MoveGameObjectToScene(root, scene);
-                using (var target = new NativeRun(adapter, null, draft.Equipment, draft.Seed, true))
+                var bodies = new List<BodyPartCollider>();
+                var plates = new List<ArmorPlateCollider>();
+                var identities = new Dictionary<Collider, string>();
+                catalog.Build(root.transform, (shape, zone) =>
                 {
-                    target.MoveToScene(scene);
-                    var bodies = new List<BodyPartCollider>();
-                    var plates = new List<ArmorPlateCollider>();
-                    var identities = new Dictionary<Collider, string>();
-                    catalog.Build(root.transform, (shape, zone) =>
+                    var body = zone.Plate == 0 ? shape.gameObject.AddComponent<BodyPartCollider>()
+                        : shape.gameObject.AddComponent<ArmorPlateCollider>();
+                    body.BodyPartType = zone.Part;
+                    body.BodyPartColliderType = zone.Collider;
+                    body.Collider = shape;
+                    if (body is ArmorPlateCollider plate)
                     {
-                        var body = zone.Plate == 0 ? shape.gameObject.AddComponent<BodyPartCollider>()
-                            : shape.gameObject.AddComponent<ArmorPlateCollider>();
-                        body.BodyPartType = zone.Part;
-                        body.BodyPartColliderType = zone.Collider;
-                        body.Collider = shape;
-                        body.SetUpPlayer(target.Target);
-                        if (body is ArmorPlateCollider plate)
-                        {
-                            plate.ArmorPlateColliderType = zone.Plate;
-                            plates.Add(plate);
-                        }
-                        bodies.Add(body);
-                        return body;
-                    }, (body, identity) => identities.Add(body.Collider, identity));
-                    var bones = target.Target.gameObject.AddComponent<PlayerBones>();
-                    bones.ArmorPlateColliders = plates.ToArray();
-                    bones.SetArmorPlateCollidersState(FlightScope.SurvivingPlateMask(target.Armor));
-                    root.SetActive(true);
-                    var physics = scene.GetPhysicsScene();
-                    if (!physics.IsValid() || physics.Equals(Physics.defaultPhysicsScene) || !target.OwnsArmor)
-                        throw new InvalidOperationException("Coverage preview requires an isolated scene and owned armor");
-                    physics.Simulate(1f / 60);
-                    var aim = precise ? catalog.ResolvePrecise(physics, identities, draft) :
-                        catalog.Resolve(physics, bodies, draft.HitZone, draft.Approach);
-                    var hits = new RaycastHit[48];
-                    int count = physics.Raycast(aim.Origin, aim.Direction, hits, precise ? NativeHitZoneCatalog.PreciseRayLength : 1.3f,
-                        EFT.Ballistics.BallisticsCalculatorConstants.HitMask, QueryTriggerInteraction.UseGlobal);
-                    if (count == hits.Length)
-                        throw new NotSupportedException("Coverage ray reached the native hit-buffer bound");
-                    var contacts = new List<ProtectionContact>();
-                    bool reachedBody = false;
-                    foreach (var hit in hits.Take(count).OrderBy(value => value.distance))
-                    {
-                        var body = hit.collider.GetComponent<BodyPartCollider>();
-                        if (body == null || !bodies.Contains(body)) continue;
-                        var plate = (body as ArmorPlateCollider)?.ArmorPlateColliderType ?? 0;
-                        var matches = target.Armor.Where(piece => piece.Repairable.Durability > Mathf.Epsilon &&
-                            piece.ShotMatches(body.BodyPartColliderType, plate)).Select(piece => ArmorState.SlotPath(piece.Item));
-                        contacts.Add(new ProtectionContact(body.BodyPartColliderType.ToString(), plate == 0 ? null : plate.ToString(), matches));
-                        if (plate == 0)
-                        {
-                            reachedBody = true;
-                            break;
-                        }
+                        plate.ArmorPlateColliderType = zone.Plate;
+                        plates.Add(plate);
                     }
-                    if (!reachedBody)
-                        throw new NotSupportedException("Native coverage ray has no selected body contact");
-                    return new NativeProtectionPreview(contacts);
+                    bodies.Add(body);
+                    return body;
+                }, (body, identity) => identities.Add(body.Collider, identity));
+                // Keep the receiver inactive so PlayerBones.Awake never registers its static body-part map.
+                var activation = new GameObject("AmmoGraph editor plate activation");
+                activation.SetActive(false);
+                activation.transform.SetParent(root.transform, false);
+                var bones = activation.AddComponent<PlayerBones>();
+                bones.ArmorPlateColliders = plates.ToArray();
+                bones.SetArmorPlateCollidersState(FlightScope.SurvivingPlateMask(armor));
+                root.SetActive(true);
+                var physics = scene.GetPhysicsScene();
+                if (!physics.IsValid() || physics.Equals(Physics.defaultPhysicsScene))
+                    throw new InvalidOperationException("Coverage preview requires an isolated physics scene");
+                physics.Simulate(1f / 60);
+                var aim = precise ? catalog.ResolvePrecise(physics, identities, draft) :
+                    catalog.Resolve(physics, bodies, draft.HitZone, draft.Approach);
+                var hits = new RaycastHit[48];
+                int count = physics.Raycast(aim.Origin, aim.Direction, hits, precise ? NativeHitZoneCatalog.PreciseRayLength : 1.3f,
+                    EFT.Ballistics.BallisticsCalculatorConstants.HitMask, QueryTriggerInteraction.UseGlobal);
+                if (count == hits.Length)
+                    throw new NotSupportedException("Coverage ray reached the native hit-buffer bound");
+                var contacts = new List<ProtectionContact>();
+                bool reachedBody = false;
+                foreach (var hit in hits.Take(count).OrderBy(value => value.distance))
+                {
+                    var body = hit.collider.GetComponent<BodyPartCollider>();
+                    if (body == null || !bodies.Contains(body)) continue;
+                    var plate = (body as ArmorPlateCollider)?.ArmorPlateColliderType ?? 0;
+                    var matches = armor.Where(piece => piece.Repairable.Durability > Mathf.Epsilon &&
+                        piece.ShotMatches(body.BodyPartColliderType, plate)).Select(piece => ArmorState.SlotPath(piece.Item));
+                    contacts.Add(new ProtectionContact(body.BodyPartColliderType.ToString(), plate == 0 ? null : plate.ToString(), matches));
+                    if (plate == 0)
+                    {
+                        reachedBody = true;
+                        break;
+                    }
                 }
+                if (!reachedBody)
+                    throw new NotSupportedException("Native coverage ray has no selected body contact");
+                return new NativeProtectionPreview(contacts);
             }
             finally
             {
@@ -121,5 +123,21 @@ namespace AmmoGraph.Client
                 finally { UnityEngine.Random.state = ambient; }
             }
         }
+        static List<ArmorComponent> DetachedArmor(NativeBallisticsAdapter adapter, IReadOnlyList<EquipmentSpec> configuration)
+        {
+            var equipment = (InventoryEquipment)adapter.Create(NativeBallisticsAdapter.EquipmentTemplateId);
+            new VirtualEquipmentBuilder(adapter, true).Build(equipment, null, configuration);
+            var inventory = new Inventory(equipment, null, null, null, null, null, null,
+                new Dictionary<EBoundItem, MongoID>(), null, new List<MongoID>(), null, false);
+            var armor = new List<ArmorComponent>();
+            inventory.GetPutOnArmorsNonAlloc(armor);
+            var ownedItems = equipment.GetAllItems().ToArray();
+            if (armor.Any(piece => piece.Item.Owner != null || !ownedItems.Any(item => ReferenceEquals(piece.Item, item))))
+                throw new InvalidOperationException("Coverage armor does not belong to the detached equipment tree");
+            if (armor.Any(piece => piece.GetType() != typeof(ArmorComponent) && piece.GetType() != typeof(CompositeArmorComponent)))
+                throw new UnsupportedBallisticsException(BallisticCapability.PrefabGeometry, "Unverified native armor component type");
+            return armor;
+        }
+
     }
 }

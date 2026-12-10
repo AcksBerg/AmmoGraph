@@ -45,6 +45,7 @@ namespace AmmoGraph.Client
         double referenceRenderMs, referenceRenderPeakMs, referenceDepthMs;
         int referenceDepthChecks;
         readonly List<Transform> ownedTransforms = new List<Transform>();
+        readonly HashSet<string> nativeCompatibility = new HashSet<string>(StringComparer.Ordinal);
         Process process;
         StreamWriter journal;
         TimeSpan? lastCpu;
@@ -172,6 +173,12 @@ namespace AmmoGraph.Client
             if (!settings.Lifecycle || !essential && lifecycleLines >= MaximumLifecycleLines) return;
             lifecycleLines++;
             Write(duration.HasValue ? message + FormattableString.Invariant($" elapsed_ms={duration:F3}") : message);
+        }
+
+        internal void NativeCompatibility(string details)
+        {
+            if (nativeCompatibility.Count < 16 && nativeCompatibility.Add(details))
+                Event("native compatibility refused " + details);
         }
 
         void Write(string message)

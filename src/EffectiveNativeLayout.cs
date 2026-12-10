@@ -120,9 +120,12 @@ namespace AmmoGraph.Client
         static Contract Original(Type type, string name, Type returns, params Type[] args) =>
             new Contract(type, name, returns, args, null, null, false);
 
-        static UnsupportedBallisticsException Unsupported(MethodInfo method) =>
-            new UnsupportedBallisticsException(BallisticCapability.NativeTrajectory,
+        static UnsupportedBallisticsException Unsupported(MethodInfo method)
+        {
+            NativePatchDiagnostics.Rejected("flight", method, Harmony.GetPatchInfo(method));
+            return new UnsupportedBallisticsException(BallisticCapability.NativeTrajectory,
                 "Flight requires verification with the installed patches on " + method.DeclaringType.Name + "." + method.Name);
+        }
 
         static bool VerifiedAssembly(Assembly assembly)
         {

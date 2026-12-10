@@ -28,7 +28,7 @@ namespace AmmoGraph.Client
             float width = EditorFlow.Rect(targetScroll).rect.width;
             float viewerHeight = Mathf.Min(Mathf.Clamp(targetScroll.viewport.rect.height - 185, 225, 490),
                 Mathf.Max(80, (width * ViewerFraction - 20) / .56f));
-            var row = flow.Row(Mathf.Max(viewerHeight, 335));
+            var row = flow.Row(viewerHeight);
             var viewer = GraphUi.Rect("Compact reference viewer", row);
             EditorFlow.Place(viewer, 0, ViewerFraction, 0, viewerHeight);
             viewer.offsetMax -= new Vector2(5, 0);
@@ -37,19 +37,25 @@ namespace AmmoGraph.Client
             else RowLabel(viewer, 0, 1, T("Editor.ReferenceUnavailable"), 15, GraphUi.Muted);
 
             var detail = GraphUi.Rect("Reference coverage and pellets", row);
-            EditorFlow.Place(detail, ViewerFraction, 1, 0, 335);
+            EditorFlow.Place(detail, ViewerFraction, 1, 0, viewerHeight);
             detail.offsetMin += new Vector2(5, 0);
             var details = new EditorFlow(ui, detail);
             details.Text(T("Editor.GeometricCoverage"), 30, 19, GraphUi.Accent);
-            var list = details.Row(6 * (CoverageRowHeight + 5) + 8, GraphUi.Background);
+            var list = details.Row(6 * (CoverageRowHeight + 5) + 8);
             coverageScroll = GraphUi.Scroll(list, "Geometric coverage list", false, true);
             GraphUi.Anchor(EditorFlow.Rect(coverageScroll), 0, 0, 1, 1);
             GraphUi.AddVerticalScrollbar(coverageScroll);
             DrawCoverageRows();
             details.Text(T("Editor.CoverageLimit"), 37, 13, GraphUi.Muted);
-            DrawPelletOptions(details);
-            if (application.State.Simulation.ResultOutdated) details.Text(T("Editor.Outdated"), 29, 13, GraphUi.Muted);
-            flow.ResizeLast(row, Mathf.Max(0, details.Height - Mathf.Max(viewerHeight, 335)));
+            var pelletGroup = GraphUi.Rect("Pellet selection group", detail);
+            var pellets = new EditorFlow(ui, pelletGroup);
+            DrawPelletOptions(pellets);
+            float pelletHeight = pellets.Height - 5;
+            float rowHeight = Mathf.Max(viewerHeight, details.Height + pelletHeight);
+            detail.offsetMin -= new Vector2(0, rowHeight - viewerHeight);
+            EditorFlow.Place(pelletGroup, 0, 1, rowHeight - pelletHeight, pelletHeight);
+            flow.ResizeLast(row, rowHeight - viewerHeight);
+            if (application.State.Simulation.ResultOutdated) flow.Text(T("Editor.Outdated"), 29, 13, GraphUi.Muted);
         }
 
         void DrawPelletOptions(EditorFlow flow)

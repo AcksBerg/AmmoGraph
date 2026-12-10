@@ -1,6 +1,6 @@
 # AmmoGraph.Client runtime diagnostics
 
-The 0.4.14 archive supports diagnostics through the existing BepInEx plugin configuration. Exit EFT before replacing the DLL. Keep any earlier DLL outside the plugins directory. The same workspace and plugin GUID are used. Diagnostic modes require no launcher arguments.
+The 0.4.15 archive supports diagnostics through the existing BepInEx plugin configuration. Exit EFT before replacing the DLL. Keep any earlier DLL outside the plugins directory. The same workspace and plugin GUID are used. Diagnostic modes require no launcher arguments.
 
 The main plugin initializes only in the authorized native Character context. The first generation can log `workspace load completed` and each coalesced synchronous menu save can log `workspace save completed`, with elapsed milliseconds. Character departure retires that generation. The next Character visit can produce a new diagnostics session. A pending edit remains detached during loading and play, so the workspace log records its save only after a new authorized menu generation. Production diagnostics are disabled by default.
 
@@ -19,6 +19,10 @@ DiagnosticStartupMode = BootstrapOnly
 ## Character transitions
 
 Lifecycle logging includes bounded Character samples at AmmoGraph selection and hide. The counts cover native `ItemView` wrappers found under the sampled Character hierarchy, their active state and invalid Unity wrappers. They can be aligned with timestamps from another plugin’s stack trace. Identifying a specific foreign stale reference still requires its method, object ownership and reproduction sequence.
+
+## Coverage and flight compatibility
+
+With `DiagnosticStartupMode = Full` and `EnableLifecycleLogging = true`, search for `native compatibility refused`. Each entry identifies the affected capability, exact original method, patch kind, owner, patch method, assembly identity and module identifier. A `capability=flight` entry covers execution of the native simulation. A `capability=geometry` entry covers the independent coverage preview. Identical records appear once per diagnostic session, subject to the 16-record limit. Report the exact entry and the action that produced it.
 
 ## Thumbnail acquisition
 
