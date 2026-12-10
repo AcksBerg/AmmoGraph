@@ -18,7 +18,7 @@ namespace AmmoGraph.Client
 {
     public sealed partial class NativeBallisticsAdapter
     {
-        const string AdapterVersion = "native-eft/0.1.2";
+        const string AdapterVersion = "native-eft/0.1.3";
         static NativeHitZoneCatalog catalog;
         NativeSimulation execution;
         bool disposed;
@@ -56,7 +56,7 @@ namespace AmmoGraph.Client
                 throw new InvalidOperationException("The previous native execution still owns resources");
             if (request == null)
                 throw new ArgumentNullException(nameof(request));
-            var context = new NativeMenuContext();
+            var context = new NativeMenuContext(allowHideoutPresentation: true);
             execution = new NativeSimulation(this, context, request, GetCatalog,
                 "Effective EFT client templates and GlobalConfiguration; Assembly-CSharp " + EftBindings.VerifiedModule, cancellation);
             return execution;
@@ -119,7 +119,7 @@ namespace AmmoGraph.Client
 
         internal string UnavailableReason => Singleton<AbstractGame>.Instantiated && Singleton<AbstractGame>.Instance is HideoutGame ||
             Singleton<GameWorld>.Instantiated && Singleton<GameWorld>.Instance is HideoutGameWorld
-            ? "Native flight is unavailable while the Hideout world is loaded because its isolation check would query the live default physics scene."
+            ? "Native execution requires the same authorized Character controller and owned local Hideout context."
             : "The native simulation requires its starting out-of-raid menu and session.";
 
         internal bool Valid => enabled && ReferenceEquals(manager, EftScreenManager.Instance) &&
@@ -181,7 +181,7 @@ namespace AmmoGraph.Client
         SimulationStatus? terminal;
         string detail;
 
-        public int FinishedRuns => results.Count;
+        public int FinishedRuns => results.Count(run => run.Status == SimulationStatus.Completed);
         public SimulationResult Result { get; private set; }
         internal bool HasLiveProjectile => run?.InFlight == true;
         internal int Leased { get; private set; }
@@ -258,7 +258,7 @@ namespace AmmoGraph.Client
                         break;
 
                     var ambient = UnityEngine.Random.state;
-                    try { Step(); }
+                    try { using (RuntimeDiagnostics.Measure(DiagnosticWork.NativeFlightOperation)) Step(); }
                     finally { UnityEngine.Random.state = ambient; }
                 } while (watch.Elapsed.TotalMilliseconds < budgetMilliseconds);
             }
@@ -413,7 +413,7 @@ namespace AmmoGraph.Client
             if (Result == null)
                 Result = new SimulationResult(adapter.Identity, inputFingerprint == null ? provenance :
                     provenance + "; sampled ballistic inputs SHA-256 " + inputFingerprint, NativeHitZoneCatalog.Pose, Assumptions,
-                    request, terminal.Value, detail, results);
+                    request, terminal.Value, detail, results, measuredImpactHealthLoss: true);
         }
 
         public void Dispose()

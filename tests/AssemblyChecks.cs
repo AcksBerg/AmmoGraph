@@ -162,7 +162,7 @@ internal static class AssemblyChecks
         Calls(editor.Methods.Single(method => method.Name == "TickVisible"), "TickReferenceCharacter", "TickCoverage", "AdvanceProtectionCatalog");
         Calls(editor.Methods.Single(method => method.Name == "DrawTarget"), "DrawCoverageRows", "DrawPelletOptions", "get_Height", "ResizeLast");
         Calls(One(editor, "DrawCoverageRows"), "CoverageSlot", "At", "Describe", "Add");
-        Calls(One(editor, "CoverageSlot", "System.String[]", "System.Int32"), "RootPresentation", "AttachmentPresentation");
+        Calls(editor.Methods.Single(method => method.Name == "CoverageSlot"), "RootPresentation", "AttachmentPresentation");
         Calls(editor.Methods.Single(method => method.Name == "TickCoverage"), "get_HasCoverageTarget", "get_Ready", "CheckCoverage");
         Calls(editor.Methods.Single(method => method.Name == "CheckCoverage"), "Inspect", "DrawCoverageRows");
         Require(!References(editor.Methods.Single(method => method.Name == "DrawTarget")).Any(call => call.Name == "CheckCoverage"),
@@ -320,6 +320,18 @@ internal static class AssemblyChecks
             call.DeclaringType.FullName == "HarmonyLib.Harmony"), "Character tabs have no Harmony detours or wrapped native coroutine");
         var application = addon.GetType("AmmoGraph.Client.ClientApplication");
         Calls(One(application, "CanSimulate"), "get_NativeFlightAvailable");
+        var flight = addon.GetType("AmmoGraph.Client.FlightMagazine");
+        Calls(One(flight, "VerifyPrivateFlight"), "GetComponentsInChildren", "MoveGameObjectToScene", "Simulate", "Enter");
+        Require(Methods(flight).Where(method => method.HasBody).SelectMany(References).All(call =>
+            call.DeclaringType.FullName != "UnityEngine.Physics" || call.Name == "get_defaultPhysicsScene"),
+            "The native flight magazine uses no default-scene physics queries");
+        var plot = addon.GetType("AmmoGraph.Client.NativeSimulationPlot");
+        Calls(plot.Methods.Single(method => method.Name == "OnPopulateMesh"), "Visible", "Plot", "Stroke");
+        var resultView = addon.GetType("AmmoGraph.Client.SimulationResultView");
+        Calls(One(resultView, "SetExtent", "System.Boolean"), "ApplyChartPreferences", "QueueGraphSave");
+        Require(Methods(resultView).Where(method => method.HasBody).SelectMany(References).All(call =>
+            call.DeclaringType.Name != "NativeBallisticsAdapter" && call.DeclaringType.Name != "SimulationApplicationService"),
+            "Result viewport, toggles and details do not reach simulation execution");
         Calls(One(application, "SaveWorkspace"), "get_IsAdmitted", "Save");
         Calls(One(application, "get_IsAdmitted"), "get_ManagedThreadId", "Invoke");
         Require(!Methods(application).Where(method => method.HasBody).SelectMany(References).Any(call =>

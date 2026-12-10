@@ -60,7 +60,7 @@ namespace AmmoGraph.Client
             hasLoggedIn = true;
             var character = CharacterAdmission.CurrentCharacter(manager, Session);
             if (character != null)
-                return new GameState(ClientGameContext.Character, ReadTab(manager), flightAllowed: CharacterAdmission.WorldFree);
+                return new GameState(ClientGameContext.Character, ReadTab(manager));
             if (screenController is InventoryScreen.MatchmakingInventoryScreenController)
                 return new GameState(ClientGameContext.Matchmaking);
             if (screenController is EftBattleUIScreen.HideoutBattleUIScreenController || IsHideout(screen))

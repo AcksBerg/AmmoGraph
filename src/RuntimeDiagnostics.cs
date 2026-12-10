@@ -13,6 +13,7 @@ namespace AmmoGraph.Client
     {
         ApplicationTick, CharacterTick, GraphTick, EditorTick, ProtectionRebuild, VirtualRows, RootSlice, RootStep,
         CatalogFilter, DescribeCandidate, RootSort, ItemFactory, Compatibility, DetachedEquipment, Characteristics, IconLookup, ProtectionArtwork, ProtectionCards, IconCapture,
+        NativeFlightSlice, NativeFlightOperation,
         Count
     }
 

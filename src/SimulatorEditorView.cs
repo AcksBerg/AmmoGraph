@@ -71,6 +71,7 @@ namespace AmmoGraph.Client
             GraphUi.AddVerticalScrollbar(targetScroll);
             gearPanel = GraphUi.Rect("Protection panel", content.content);
             magazinePanel = GraphUi.Rect("Native Magazine Presets", content.content);
+            BuildExecutionControls();
         }
 
         void LayoutPanels()
@@ -80,14 +81,14 @@ namespace AmmoGraph.Client
             layoutSize = size;
             if (size.x < 730)
             {
-                GraphUi.Anchor(EditorFlow.Rect(content), 0, .53f, 1, 1, 10, 4, -10, -48);
+                GraphUi.Anchor(EditorFlow.Rect(content), 0, .53f, 1, 1, 10, 4, -10, -74);
                 GraphUi.Anchor(EditorFlow.Rect(targetScroll), 0, 0, 1, .53f, 10, 9, -10, -4);
             }
             else
             {
                 float width = Mathf.Clamp(size.x * .41f, 362, 515);
-                GraphUi.Anchor(EditorFlow.Rect(content), 0, 0, 0, 1, 10, 9, width, -48);
-                GraphUi.Anchor(EditorFlow.Rect(targetScroll), 0, 0, 1, 1, width + 15, 9, -10, -48);
+                GraphUi.Anchor(EditorFlow.Rect(content), 0, 0, 0, 1, 10, 9, width, -74);
+                GraphUi.Anchor(EditorFlow.Rect(targetScroll), 0, 0, 1, 1, width + 15, 9, -10, -74);
             }
             gearDirty = targetDirty = true;
         }
@@ -119,6 +120,7 @@ namespace AmmoGraph.Client
                 CloseAllModals();
                 CloseReferenceCharacter();
                 dirty = true;
+                presentedResult = null;
             }
             if (native == null && !catalogFailed && application.NativeAvailabilityIssue == null)
             {
@@ -189,6 +191,12 @@ namespace AmmoGraph.Client
                     application.State.SimulatorRightSide = current.Approach == ImpactApproach.Right;
                 targetDirty |= gearChanged || loadChanged || aimChanged || previous?.PelletHitPercent != current.PelletHitPercent;
             }
+            TickExecutionControls();
+            if (showingResults)
+            {
+                resultView?.Tick();
+                return;
+            }
             ConstrainInspections();
             if (dirty || gearDirty || magazineDirty || targetDirty)
                 using (RuntimeDiagnostics.Measure(DiagnosticWork.ProtectionRebuild)) Render();
@@ -222,6 +230,7 @@ namespace AmmoGraph.Client
 
         internal void Hide()
         {
+            resultView?.ClearTransient();
             CloseAllModals();
             ClearTip();
             art.Clear();
@@ -585,6 +594,7 @@ namespace AmmoGraph.Client
             if (disposed) return;
             disposed = true;
             Hide();
+            resultView?.Dispose();
         }
     }
 

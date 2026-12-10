@@ -23,7 +23,7 @@ mcs -sdk:4.7.2 -langversion:7.2 -warnaserror \
     -out:"$output/InfrastructureChecks.exe" \
     "$project/src/SimulationContracts.cs" "$project/src/EquipmentSpec.cs" "$project/src/EditorDraft.cs" "$project/src/ReferenceContracts.cs" \
     "$project/src/ReferenceDatasetService.cs" "$project/src/ClientText.cs" "$project/src/GraphText.cs" "$project/src/EditorText.cs" "$project/src/ApplicationState.cs" \
-    "$project/src/SimulationApplicationService.cs" "$project/src/GraphCatalog.cs" "$project/src/GraphNumbers.cs" "$project/src/WorkspaceStore.cs" "$project/src/ClientJson.cs" "$project/tests/InfrastructureChecks.cs"
+    "$project/src/SimulationApplicationService.cs" "$project/src/SimulationChartData.cs" "$project/src/GraphCatalog.cs" "$project/src/GraphNumbers.cs" "$project/src/WorkspaceStore.cs" "$project/src/ClientJson.cs" "$project/tests/InfrastructureChecks.cs"
 MONO_PATH="$managed_test_refs" mono "$output/InfrastructureChecks.exe"
 for flavor in production runtime-diagnostic; do
     flags=()

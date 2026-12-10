@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.18
+
+- Run and cancel the existing ten-trial native simulation from Character.
+- Inspect immutable results in a combined interactive chart with per-cartridge and individual trial details.
+- Keep the latest complete result and independent chart preferences in the local workspace.
+- Verify native flight ownership with a private-scene probe in the lobby and local Hideout.
+
 ## 0.4.17
 
 - Show the installed item beneath interchangeable slots in geometric coverage and keep native contact order.

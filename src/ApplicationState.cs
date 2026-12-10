@@ -103,6 +103,8 @@ namespace AmmoGraph.Client
         public bool SimulatorHeadDetail { get; set; }
         public bool SimulatorRightSide { get; set; }
         public SimulationRequest Draft { get; set; }
+        public SimulationResult LatestSimulation { get; set; }
+        public SimulationChartPreferences SimulationChart { get; set; } = new SimulationChartPreferences();
         public List<SimulationPreset> Presets { get; set; } = new List<SimulationPreset>();
         public List<SavedSimulation> Results { get; set; } = new List<SavedSimulation>();
         public string SelectedPreset { get; set; }
@@ -113,6 +115,7 @@ namespace AmmoGraph.Client
     {
         public GraphPreferences Graph { get; }
         public SimulationApplicationService Simulation { get; }
+        internal SimulationChartPreferences SimulationChart { get; }
         internal bool ProtectionTilePicker { get; set; }
         internal string SimulatorCaliber { get; set; }
         internal float? ReferenceYaw { get; private set; }
@@ -136,6 +139,8 @@ namespace AmmoGraph.Client
             SimulatorRightSide = workspace.SimulatorRightSide;
             Simulation = simulation;
             Simulation.SetDraft(workspace.Draft);
+            Simulation.RestoreResult(workspace.LatestSimulation);
+            SimulationChart = workspace.SimulationChart.Copy();
             presets = new List<SimulationPreset>(workspace.Presets);
             results = new List<SavedSimulation>(workspace.Results);
             SelectedPreset = workspace.SelectedPreset;
@@ -210,6 +215,8 @@ namespace AmmoGraph.Client
             SimulatorHeadDetail = SimulatorHeadDetail,
             SimulatorRightSide = SimulatorRightSide,
             Draft = Simulation.Draft,
+            LatestSimulation = Simulation.MostRecentResult,
+            SimulationChart = SimulationChart.Copy(),
             Presets = presets.ToList(),
             Results = results.ToList(),
             SelectedPreset = SelectedPreset,

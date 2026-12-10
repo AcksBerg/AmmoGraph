@@ -20,6 +20,7 @@ internal static class InfrastructureChecks
         StateAndStorage();
         EditorConfiguration();
         NativeMagazineConfiguration();
+        SimulationChart();
         Console.WriteLine(checks + " client infrastructure checks passed");
     }
 
@@ -402,6 +403,77 @@ internal static class InfrastructureChecks
                     Array.Empty<ProjectileObservation>(), Array.Empty<ImpactObservation>())
             })).ToArray();
         return new SimulationResult("fixture", "loaded sampled fingerprint", "pose", Array.Empty<string>(), request, status, null, runs);
+    }
+
+    static void SimulationChart()
+    {
+        var sequence = new[] { Template, Missing, Template, Missing };
+        var request = new SimulationRequest(sequence, Array.Empty<EquipmentSpec>(), "Eyes");
+        var runs = Enumerable.Range(1, 10).Select(index =>
+        {
+            int fired = index <= 3 ? 2 : index <= 6 ? 3 : 4;
+            var shots = Enumerable.Range(1, fired).Select(shot => ChartCartridge(shot, sequence[shot - 1],
+                index > 6 || (shot < fired), (shot > 1), index == 10 && shot == 4)).ToArray();
+            return new MagazineResult(index, index, SimulationStatus.Completed, null, shots);
+        }).ToArray();
+        var result = new SimulationResult("fixture", "local", "reference", Array.Empty<string>(), request,
+            SimulationStatus.Completed, null, runs, measuredImpactHealthLoss: true);
+        var chart = new SimulationChartData(result);
+        var final = chart.Shots[3];
+        Require(chart.Shots.Select(shot => shot.Template).SequenceEqual(sequence) && chart.Shots.Select(shot => shot.Fired).SequenceEqual(new[] { 10, 10, 7, 4 }),
+            "chart retains the mixed firing order and excludes post-death observations from fired samples");
+        Require(final.Damage == 7.5 && final.Blunt == 2.25 && final.Impact == 5.25 && final.Blunt + final.Impact == final.Damage &&
+            final.Cumulative == 30 && final.Cohort == 10 && result.Cartridges[3].MeanCumulativeDamage == 37.5,
+            "stack adds native applied components and cumulative uses the original cohort rather than conditional samples");
+        Require(chart.Shots[0].Penetration == 0 && chart.Shots[0].PenetrationSamples == 10 && final.Penetrations == 3 &&
+            final.PenetrationSamples == 3 && final.Penetration == 100 && final.Roots == 8 && final.Selected == 4,
+            "penetration excludes inapplicable cartridges and does not divide by pellet count");
+        Require(chart.Armor.Length == 2 && chart.Armor[0].Initial.Percent == 50 && chart.Armor[0].Initial.RepairMax == 40 &&
+            final.Armor[chart.Armor[0].Id].Durability == 0 && final.Armor[chart.Armor[0].Id].Samples == 4 &&
+            final.Armor[chart.Armor[1].Id].Durability == 30,
+            "armor preserves nested paths, repair caps, initial condition, unchanged components and depletion");
+        Require(result.SuccessfulKills == 6 && result.SurvivingTargets == 4 && result.KillPercent == 60 &&
+            result.MeanDeathShot == 2.5 && result.MinimumDeathShot == 2 && result.MaximumDeathShot == 3 && chart.DeathShot == 2.5 &&
+            chart.Extent(true) == 3 && chart.Extent(false) == 4, "kill marker retains the death-only fractional mean and extent uses its ceiling");
+        var trial = new SimulationChartData(result, runs[0]);
+        Require(trial.DeathShot == 2 && trial.Shots[3].Damage == null && trial.Shots[3].Penetration == null &&
+            trial.Shots[3].Armor.Count == 0 && trial.Shots[3].Cumulative == 20,
+            "individual trial uses the observed death and the cumulative value alone carries forward");
+        var options = new SimulationChartPreferences();
+        options.Set(SimulationChartData.Cumulative, false);
+        Require(chart.HpMaximum(options) >= 10 && chart.HpMaximum(options) < 31, "visible HP axis uses visible bars");
+        options.SetAll(false);
+        options.Set(chart.Armor[1].Id, true);
+        options.UntilDeath = true;
+        Require(options.Visible(chart.Armor[1].Id) && !options.Visible(chart.Armor[0].Id) && chart.HpMaximum(options) == 4 &&
+            chart.Shots[1].Armor.Count == 2, "hidden series have stable independent keys and remain in hover observations");
+        var workspace = ClientJson.Read<LocalWorkspace>(ClientJson.Write(new LocalWorkspace { LatestSimulation = result, SimulationChart = options }), 128);
+        Require(WorkspaceStore.IsCompleted(workspace.LatestSimulation) && workspace.LatestSimulation.MeasuredImpactHealthLoss &&
+            workspace.SimulationChart.UntilDeath && workspace.SimulationChart.Visible(chart.Armor[1].Id) &&
+            !workspace.SimulationChart.Visible(SimulationChartData.Blunt), "workspace round-trip keeps latest results and independent chart preferences");
+        var legacy = ClientJson.Read<LocalWorkspace>("{\"SchemaVersion\":2}", 128);
+        Require(legacy.LatestSimulation == null && legacy.SimulationChart.Visible(SimulationChartData.Blunt),
+            "existing optional workspace fields migrate to default chart semantics");
+        var old = new SimulationResult("legacy", "local", "pose", Array.Empty<string>(), request, SimulationStatus.Completed, null, runs);
+        Require(!new SimulationChartData(old).Shots[0].Blunt.HasValue, "historical contact attribution is retained without reinterpreting it as measured health loss");
+    }
+
+    static CartridgeResult ChartCartridge(int shot, string template, bool alive, bool penetrated, bool missed)
+    {
+        var armor = new[] { new ArmorObservation("ArmorVest/Plate", Template, 4, Math.Max(0, 40 - 10 * shot),
+            Math.Max(0, 30 - 10 * shot), 40, 60), new ArmorObservation("Headwear/Mount/Insert", Template, 4, 30, 30, 40, 60) };
+        var impacts = new[]
+        {
+            new ImpactObservation(1, 0, 1, "Head", "Eyes", null, 30, 15, 3, true, true, true, true, armor),
+            new ImpactObservation(1, 0, 1, "Head", "Eyes", missed ? "Plate" : null, 30, 15, 7, true, !missed, !penetrated, false, armor)
+        };
+        if (missed && shot > 1) impacts = new[] { new ImpactObservation(1, 0, 1, "Common", "None", null, 30, 15,
+            0, false, false, false, false, armor) };
+        float before = 110 - shot * 10;
+        float after = before - (missed && shot > 1 ? 0 : 10);
+        return new CartridgeResult(shot, template, 20, before, after, alive, 2, 0, 0, Array.Empty<BodyHealth>(), armor,
+            new[] { new ProjectileObservation(1, 0, 1, false, missed && shot > 1 ? ProjectileDisposition.Miss : ProjectileDisposition.Contact),
+                new ProjectileObservation(2, 0, 2, false, ProjectileDisposition.Unselected) }, impacts);
     }
 
     sealed class Adapter : IBallisticsAdapter

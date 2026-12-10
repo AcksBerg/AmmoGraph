@@ -13,14 +13,22 @@ namespace AmmoGraph.Client
         ISimulationExecution execution;
         CancellationTokenSource cancellation;
         bool disposed;
+        bool resultOutdated;
         public SimulationRequest Draft { get; private set; }
         public SimulationResult MostRecentResult { get; private set; }
-        internal void RestoreResult(SimulationResult result) => MostRecentResult = result;
+        internal void RestoreResult(SimulationResult result)
+        {
+            MostRecentResult = WorkspaceStore.IsCompleted(result) ? result : null;
+            UpdateResultAttribution();
+        }
         public SimulationResult LastAttempt { get; private set; }
-        public bool ResultOutdated => MostRecentResult != null && !ReferenceEquals(Draft, MostRecentResult.Request);
+        public bool ResultOutdated => resultOutdated;
         public bool Running => execution != null;
+        public bool Cancelling => Running && cancellation?.IsCancellationRequested == true;
+        public SimulationRequest ActiveRequest { get; private set; }
         public int FinishedRuns { get; private set; }
         public string Issue { get; private set; }
+        public string IssueDetail { get; private set; }
         public event Action Changed;
 
         public SimulationApplicationService(Func<IBallisticsAdapter> adapterFactory, Func<bool> canStart,
@@ -34,7 +42,14 @@ namespace AmmoGraph.Client
         public void SetDraft(SimulationRequest request)
         {
             Draft = request;
+            UpdateResultAttribution();
             Changed?.Invoke();
+        }
+
+        void UpdateResultAttribution()
+        {
+            resultOutdated = MostRecentResult != null && !ReferenceEquals(Draft, MostRecentResult.Request) &&
+                (Draft == null || ClientJson.Write(Draft) != ClientJson.Write(MostRecentResult.Request));
         }
 
         public string ValidateDraft()
@@ -54,6 +69,7 @@ namespace AmmoGraph.Client
             if (disposed || Running)
                 return false;
             Issue = canStart() ? ValidateDraft() : "Native.Unavailable";
+            IssueDetail = null;
             if (Issue == null)
             {
                 try
@@ -61,17 +77,20 @@ namespace AmmoGraph.Client
                     if (adapter == null) adapter = adapterFactory();
                     cancellation = new CancellationTokenSource();
                     execution = adapter.Start(Draft, cancellation.Token);
+                    ActiveRequest = Draft;
                     FinishedRuns = 0;
                     LastAttempt = null;
                 }
-                catch (NotSupportedException)
+                catch (NotSupportedException error)
                 {
                     Issue = "Native.Unsupported";
+                    IssueDetail = error.Message;
                     ResetCancellation();
                 }
-                catch (InvalidOperationException)
+                catch (InvalidOperationException error)
                 {
                     Issue = "Native.Unavailable";
+                    IssueDetail = error.Message;
                     ResetCancellation();
                 }
             }
@@ -79,7 +98,12 @@ namespace AmmoGraph.Client
             return Running;
         }
 
-        public void Cancel() => cancellation?.Cancel();
+        public void Cancel()
+        {
+            if (!Running || Cancelling) return;
+            cancellation.Cancel();
+            Changed?.Invoke();
+        }
 
         public void Advance(double budgetMilliseconds = 2)
         {
@@ -95,9 +119,13 @@ namespace AmmoGraph.Client
                 execution.Dispose();
                 execution = null;
                 ResetCancellation();
-                if (LastAttempt?.Status == SimulationStatus.Completed)
-                    MostRecentResult = LastAttempt;
-                Issue = "Native." + (LastAttempt?.Status ?? SimulationStatus.Failed);
+                ActiveRequest = null;
+                bool complete = WorkspaceStore.IsCompleted(LastAttempt);
+                if (complete) RestoreResult(LastAttempt);
+                Issue = "Native." + (complete ? SimulationStatus.Completed :
+                    LastAttempt?.Status == SimulationStatus.Completed ? SimulationStatus.Failed :
+                    LastAttempt?.Status ?? SimulationStatus.Failed);
+                IssueDetail = LastAttempt?.Detail;
                 changed = true;
             }
             if (changed)
@@ -123,6 +151,7 @@ namespace AmmoGraph.Client
             finally
             {
                 execution = null;
+                ActiveRequest = null;
                 ResetCancellation();
             }
         }

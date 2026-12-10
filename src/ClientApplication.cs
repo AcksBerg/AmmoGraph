@@ -66,7 +66,7 @@ namespace AmmoGraph.Client
             }
             InitialStorageStatus = retained.Status;
             InstallWorkspace(retained.Workspace);
-            State.Simulation.RestoreResult(lastResult);
+            if (lastResult != null) State.Simulation.RestoreResult(lastResult);
             if (commitRetainedWorkspace) QueueGraphSave();
         }
 
@@ -93,7 +93,11 @@ namespace AmmoGraph.Client
             {
                 Game = new GameState(ClientGameContext.OtherMenu);
             }
-            State?.Simulation.Advance();
+            var simulation = State?.Simulation;
+            var previousResult = simulation?.MostRecentResult;
+            if (simulation?.Running == true)
+                using (RuntimeDiagnostics.Measure(DiagnosticWork.NativeFlightSlice)) simulation.Advance();
+            if (!ReferenceEquals(previousResult, simulation?.MostRecentResult)) QueueGraphSave();
 
             var language = ClientText.LanguageCode(localeOverride ?? LocalizationManager.Instance?.Culture);
             if (language != Language)
@@ -121,7 +125,7 @@ namespace AmmoGraph.Client
                 BeginReference(false);
         }
 
-        bool CanSimulate() => IsAdmitted && nativeEnabled && Game.NativeFlightAvailable && NativeAssemblySupported;
+        internal bool CanSimulate() => IsAdmitted && nativeEnabled && Game.NativeFlightAvailable && NativeAssemblySupported;
 
         internal NativeEditorData GetEditorData()
         {

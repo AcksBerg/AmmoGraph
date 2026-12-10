@@ -128,7 +128,7 @@ namespace AmmoGraph.Client
 
     internal sealed class EditorSymbol : MaskableGraphic
     {
-        internal enum Kind { Item, Chevron, Lock }
+        internal enum Kind { Item, Chevron, Lock, Eye }
         Kind kind;
 
         internal static EditorSymbol Put(RectTransform parent, Kind kind)
@@ -153,6 +153,14 @@ namespace AmmoGraph.Client
             {
                 Segment(mesh, center + size * new Vector2(-1, .45f), center + size * new Vector2(0, -.55f));
                 Segment(mesh, center + size * new Vector2(0, -.55f), center + size * new Vector2(1, .45f));
+            }
+            else if (kind == Kind.Eye)
+            {
+                Segment(mesh, center + size * new Vector2(-1, 0), center + size * new Vector2(0, .57f));
+                Segment(mesh, center + size * new Vector2(0, .57f), center + size * new Vector2(1, 0));
+                Segment(mesh, center + size * new Vector2(1, 0), center + size * new Vector2(0, -.57f));
+                Segment(mesh, center + size * new Vector2(0, -.57f), center + size * new Vector2(-1, 0));
+                Segment(mesh, center - Vector2.right, center + Vector2.right, 2);
             }
             else if (kind == Kind.Lock)
             {

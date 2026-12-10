@@ -122,9 +122,12 @@ namespace AmmoGraph.Client
 
         static UnsupportedBallisticsException Unsupported(MethodInfo method)
         {
-            NativePatchDiagnostics.Rejected("flight", method, Harmony.GetPatchInfo(method));
+            var layout = Harmony.GetPatchInfo(method);
+            NativePatchDiagnostics.Rejected("flight", method, layout);
+            string owners = layout == null ? "" : string.Join(", ", layout.Owners.OrderBy(value => value).Take(8));
             return new UnsupportedBallisticsException(BallisticCapability.NativeTrajectory,
-                "Flight requires verification with the installed patches on " + method.DeclaringType.Name + "." + method.Name);
+                "Flight requires verification with the installed patches on " + method.DeclaringType.Name + "." + method.Name +
+                (owners.Length == 0 ? "" : " [" + owners + "]"));
         }
 
         static bool VerifiedAssembly(Assembly assembly)

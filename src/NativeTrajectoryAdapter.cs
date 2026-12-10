@@ -20,7 +20,8 @@ namespace AmmoGraph.Client
         internal readonly EBodyPart Part;
         internal readonly ArmorObservation[] Armor;
 
-        internal FlightContact(OwnedProjectile shot, BodyPartCollider body, float healthLoss, bool applied, bool afterDeath, ArmorObservation[] armor)
+        internal FlightContact(OwnedProjectile shot, BodyPartCollider body, float healthLoss, bool applied, bool blunt,
+            bool afterDeath, ArmorObservation[] armor)
         {
             Projectile = shot.Sequence;
             Parent = (shot.Parent as OwnedProjectile)?.Sequence ?? 0;
@@ -34,7 +35,7 @@ namespace AmmoGraph.Client
             Stopped = shot.BlockedBy.HasValue || shot.DeflectedBy.HasValue;
             Applied = applied;
             AfterDeath = afterDeath;
-            Blunt = applied && Stopped;
+            Blunt = blunt;
             Forward = shot.IsForwardHit;
             AvoidAdditionalDamage = shot.AvoidAdditionalDamage;
             Armor = armor;
@@ -88,7 +89,6 @@ namespace AmmoGraph.Client
         GameObject geometryRoot;
         Vector3 launchOrigin = Origin;
         Vector3 launchDirection = Vector3.forward;
-        float isolationDistance = 4f;
         Exception callbackFailure;
         float before;
         float[] startingArmor;
@@ -148,8 +148,7 @@ namespace AmmoGraph.Client
                 scope.RefreshPlateMask();
                 local.Simulate(TickDuration);
                 selectLine?.Invoke(this);
-                if (Physics.defaultPhysicsScene.Raycast(launchOrigin, launchDirection, isolationDistance, BallisticsCalculatorConstants.HitMask))
-                    throw new InvalidOperationException("The private diagnostic collider line intersects the default physics scene");
+                VerifyPrivateFlight();
             }
             catch
             {
@@ -173,8 +172,42 @@ namespace AmmoGraph.Client
         internal void AimPrecise(NativeHitZoneCatalog catalog, SimulationRequest request)
         {
             var line = catalog.ResolvePrecise(PhysicsScene, ShapeIdentities, request);
-            isolationDistance = NativeHitZoneCatalog.PreciseRayLength;
             Aim(line.Origin, line.Direction);
+        }
+
+        void VerifyPrivateFlight()
+        {
+            if (target.Target.gameObject.scene != scene || root.scene != scene || target.Target.gameObject.activeInHierarchy ||
+                root.GetComponentsInChildren<Collider>(true).Any(shape => shape.gameObject.scene != scene || !scope.Shapes.Contains(shape)) ||
+                scope.Shapes.Any(shape => shape == null || shape.gameObject.scene != scene || !shape.transform.IsChildOf(root.transform)))
+                throw new InvalidOperationException("Native flight objects do not belong exclusively to the private physics scene");
+
+            var probe = new GameObject("AmmoGraph private flight probe");
+            probe.SetActive(false);
+            try
+            {
+                SceneManager.MoveGameObjectToScene(probe, scene);
+                var location = Origin + Vector3.up * 12;
+                probe.transform.position = location;
+                var collider = probe.AddComponent<BoxCollider>();
+                scope.Shapes.Add(collider);
+                probe.SetActive(true);
+                scope.PhysicsScene.Simulate(TickDuration);
+                int queries = scope.LocalQueries;
+                scope.Enter(() =>
+                {
+                    if (!PhysicsExtensions.LinecastInBothSides(location - Vector3.forward * 2, location + Vector3.forward * 2,
+                        out var hit, out _, 1 << probe.layer, 1 << probe.layer, scope.RayHits, null) ||
+                        hit.collider != collider || scope.LocalQueries <= queries)
+                        throw new InvalidOperationException("The verified native linecast did not resolve its private ownership probe");
+                });
+            }
+            finally
+            {
+                probe.SetActive(false);
+                scope.Shapes.Remove(probe.GetComponent<Collider>());
+                Object.Destroy(probe);
+            }
         }
 
         internal void RegisterShape(BodyPartCollider body, string identity) => shapeIdentities.Add(body.Collider, identity);
@@ -320,16 +353,21 @@ namespace AmmoGraph.Client
                 if (body != null && !scope.Colliders.Contains(body))
                     throw new InvalidOperationException("Unowned body collider returned by scoped physics");
 
-                scope.AppliedHealth = 0;
+                scope.AppliedBlunt = null;
                 var armorBefore = target.Armor.Select(piece => piece.Repairable.Durability).ToArray();
                 bool afterDeath = !target.Alive;
                 bool applied = body != null && shot.IsForwardHit && !shot.AvoidAdditionalDamage && target.Alive;
+                float healthLoss = 0;
                 if (applied)
                 {
+                    float beforeHit = target.Health(EBodyPart.Common);
                     var damage = new DamageInfo(EDamageType.Bullet, shot);
                     body.ApplyHit(damage, new ShotId(shot.Ammo.Id, shot.FragmentIndex));
+                    healthLoss = beforeHit - target.Health(EBodyPart.Common);
+                    if (healthLoss != 0 && !scope.AppliedBlunt.HasValue)
+                        throw new InvalidOperationException("Native contact changed health outside the observed damage application");
                 }
-                contacts.Add(new FlightContact(owned, body, scope.AppliedHealth, applied, afterDeath,
+                contacts.Add(new FlightContact(owned, body, healthLoss, applied, scope.AppliedBlunt == true, afterDeath,
                     target.Armor.Select((piece, index) => target.ObserveArmor(index, armorBefore[index])).ToArray()));
             }
             catch (Exception error)

@@ -1,8 +1,8 @@
 # AmmoGraph.Client
 
-An independent BepInEx addon for [AmmoGraph](https://github.com/AcksBerg/AmmoGraph) and SPT. Version 0.4.17 activates from the native out-of-raid Character tab in the lobby and local Hideout. Native flight is available in the lobby while no game world is loaded. EFT can retain the Hideout world after returning to the lobby. Hideout Character supports editing, the reference model and geometric coverage. It suspends its app when you leave Character and restores your workspace when you return. Diagnostics ship with logging disabled. [Runtime diagnostics](docs/runtime-diagnostics.md)
+An independent BepInEx addon for [AmmoGraph](https://github.com/AcksBerg/AmmoGraph) and SPT. Version 0.4.18 activates from the native out-of-raid Character tab in the lobby and local Hideout. Run and cancel ten native ballistic trials from the Ballistics Simulator, then inspect the combined results chart. The existing private flight scene supports both lobby Character and the authorized local Hideout Character, including a retained local Hideout world. It suspends its app when you leave Character and restores your workspace when you return. Diagnostics ship with logging disabled. [Runtime diagnostics](docs/runtime-diagnostics.md)
 
-Open **Ballistics Simulator** to configure virtual protection, review the expanded firing order, and choose a native hit zone and approach. The same tab also includes the ammunition graph, comparison table, and saved preferences. Running simulations and inspecting results from the player-facing UI are planned for Phase 5.
+Open **Ballistics Simulator** to configure virtual protection, review the firing order, and choose a precise target point. Select **Run simulation** to start ten native trials. **Results** shows the recorded configuration, damage, penetration, armor condition, and individual trials. Use **Graph attributes** and the two extent controls to change the chart display. The most recent complete result is saved with the local workspace.
 
 ## Reference Target
 

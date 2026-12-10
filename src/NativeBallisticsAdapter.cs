@@ -139,9 +139,11 @@ namespace AmmoGraph.Client
             var flight = FlightScope.Current;
             if (flight == null || !ReferenceEquals(flight.Target, this))
                 throw new InvalidOperationException("Diagnostic contact is outside its owning flight scope");
-            flight.AppliedHealth = _healthController.IsAlive
-                ? ((ActiveHealthController)_healthController).ApplyDamage(part, damage.Damage, damage)
-                : 0;
+            if (!_healthController.IsAlive) return;
+            if (flight.AppliedBlunt.HasValue && flight.AppliedBlunt.Value != damage.Blunt)
+                throw new InvalidOperationException("Native contact supplied conflicting damage classifications");
+            flight.AppliedBlunt = damage.Blunt;
+            ((ActiveHealthController)_healthController).ApplyDamage(part, damage.Damage, damage);
         }
 
         public override void ShotReactions(DamageInfo damage, EBodyPart part) { }

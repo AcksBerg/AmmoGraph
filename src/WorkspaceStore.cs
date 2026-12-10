@@ -179,6 +179,9 @@ namespace AmmoGraph.Client
                 data.SimulatorCaliber != null && !ValidLabel(data.SimulatorCaliber) ||
                 !ValidRequest(data.Draft) || data.Presets == null || data.Results == null || data.ComparisonResults == null ||
                 data.Presets.Count > MaximumPresets || data.Results.Count > MaximumResults ||
+                data.SimulationChart?.Series == null || data.SimulationChart.Series.Count > 8192 ||
+                data.SimulationChart.Series.Keys.Any(key => !ValidLabel(key)) ||
+                data.LatestSimulation != null && !IsCompleted(data.LatestSimulation) ||
                 data.Presets.Any(preset => preset == null || !ValidLabel(preset.Id) || !ValidLabel(preset.Name) ||
                     preset.Request == null || !ValidRequest(preset.Request)) ||
                 data.Presets.Select(preset => preset.Id).Distinct().Count() != data.Presets.Count ||
@@ -237,7 +240,12 @@ namespace AmmoGraph.Client
                 {
                     var observed = run.Cartridges[shot];
                     if (observed == null || observed.Index != shot + 1 || observed.Template != result.Request.FiringOrder[shot] ||
-                        !Finite(observed.HealthBefore) || !Finite(observed.HealthAfter) || !observed.Alive && shot != run.Cartridges.Count - 1)
+                        !Finite(observed.HealthBefore) || !Finite(observed.HealthAfter) || !observed.Alive && shot != run.Cartridges.Count - 1 ||
+                        observed.Impacts.Any(hit => hit == null || !Finite(hit.AppliedHealthLoss) || !Finite(hit.IncomingDamage)) ||
+                        observed.Body.Any(part => part == null || !ValidLabel(part.Part) || !Finite(part.Current)) ||
+                        observed.Projectiles.Any(projectile => projectile == null || !Enum.IsDefined(typeof(ProjectileDisposition), projectile.Disposition)) ||
+                        observed.Armor.Any(part => part == null || !ValidLabel(part.Template) || !ValidLabel(part.SlotPath) ||
+                            !Finite(part.Before) || !Finite(part.After) || !Finite(part.Max) || !Finite(part.OriginalMax)))
                         return false;
                 }
                 if (!run.DeathShot.HasValue && run.Cartridges.Count != result.Request.FiringOrder.Count)

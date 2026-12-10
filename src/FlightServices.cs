@@ -59,7 +59,7 @@ namespace AmmoGraph.Client
         readonly Stack<OwnedProjectile> projectiles = new Stack<OwnedProjectile>();
 
         internal Item Ammo;
-        internal float AppliedHealth;
+        internal bool? AppliedBlunt;
         internal int Roots, Children, FragmentedChildren, Released, HighWater, SuppressedEvents, LocalQueries;
         internal bool Spawning;
         internal int SpawnRootSequence;
