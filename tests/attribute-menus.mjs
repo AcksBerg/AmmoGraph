@@ -187,24 +187,19 @@ try {
     assert.equal(await tip.isVisible(), false);
     assert.equal(await menu('tooltip').evaluate(e => e.open), false);
     await ammoSearch.clear();
-    await focusPoint();
-    await openAttributeMenu(page, 'tooltip');
-    await page.locator('[data-view-toggle]').evaluate(button => button.click());
-    await page.locator('[data-simulator]').waitFor();
-    assert.equal(await tip.isVisible(), false);
-    assert.equal(await menu('tooltip').evaluate(e => e.open), false);
-    await page.locator('[data-view-toggle]').click();
     await page.locator('.ag-chart').waitFor();
-    console.log('PASS Tooltip pinning, keyboard and pointer input, scrolling, Escape, outside click, filtering, view switching and independent preferences');
+    await page.waitForFunction(async path => (await (await import(path)).load())?.search === '', preferenceModule);
+    assert.equal(await page.locator('[data-view-toggle], [data-simulator]').count(), 0);
+    console.log('PASS Tooltip pinning, keyboard and pointer input, scrolling, Escape, outside click, filtering and independent preferences');
 
     // Load the same cookie fields used by earlier releases, with non-catalog order.
-    await page.evaluate(async path => {
+    assert.equal(await page.evaluate(async path => {
         const preferences = await import(path);
         const current = preferences.load();
-        preferences.save({ ...current, tooltipColumns: ['InitialSpeed', 'Name', 'Damage'],
+        return preferences.save({ ...current, tooltipColumns: ['InitialSpeed', 'Name', 'Damage'],
             detailColumns: ['PenetrationPower', 'Caliber', 'Damage'],
             xColumns: ['InitialSpeed', 'Damage'], yColumns: ['Damage', 'PenetrationPower'] });
-    }, preferenceModule);
+    }, preferenceModule), true);
     await page.reload();
     await ready();
     assert.deepEqual(await options('x'), ['InitialSpeed', 'Damage', 'PenetrationPower']);
@@ -226,18 +221,51 @@ try {
     await reset('details').click();
     await page.waitForFunction(order => Array.from(document.querySelectorAll('.ag-details .ag-primary-values'), e => e.dataset.detail).join() === order, defaults.join());
     await pressEscape();
-    await page.evaluate(async path => {
+    await page.waitForFunction(async path => {
+        const current = (await import(path)).load();
+        const defaults = 'Damage,PenetrationPower,InitialSpeed';
+        return current?.detailColumns?.join() === defaults && current?.tooltipColumns?.join() === defaults;
+    }, preferenceModule);
+    assert.equal(await page.evaluate(async path => {
         const preferences = await import(path);
         const current = preferences.load();
         delete current.xColumns;
         delete current.yColumns;
-        preferences.save({ ...current, xAxis: 'AmmoRec' });
-    }, preferenceModule);
+        return preferences.save({ ...current, xAxis: 'AmmoRec' });
+    }, preferenceModule), true);
     await page.reload();
     await ready();
     assert.equal(await page.locator('#ag-x').inputValue(), 'AmmoRec');
     assert.ok((await options('y')).includes('AmmoRec'));
     console.log('PASS Ordered legacy cookie restoration, appended choices, defaults and legacy axis migration');
+
+    await page.setViewportSize({ width: 1024, height: 800 });
+    await page.locator('.ag-ammo-name').first().click();
+    await page.locator('.ag-all-values').click();
+    await page.locator('.ag-extra-values').waitFor();
+    const detailsPanel = page.locator('.ag-details');
+    for (const locale of ['en', 'de', 'fr', 'ru', 'ar', 'ja']) {
+        await language(locale);
+        await page.locator('.ag-extra-values').waitFor();
+        assert.ok(await detailsPanel.evaluate(element => element.scrollHeight > element.clientHeight), locale);
+        const layout = await summary('details').evaluate(button => {
+            const text = button.querySelector('span');
+            const range = document.createRange();
+            range.selectNodeContents(text);
+            const lines = [...range.getClientRects()];
+            const bounds = button.getBoundingClientRect();
+            const panel = button.closest('.ag-details');
+            return {
+                lines: lines.length,
+                fits: lines.every(line => line.left >= bounds.left - 1 && line.right <= bounds.right + 1),
+                panelOverflow: panel.scrollWidth - panel.clientWidth
+            };
+        });
+        assert.deepEqual(layout, { lines: 1, fits: true, panelOverflow: 0 }, locale);
+    }
+    await page.locator('.ag-all-values').click();
+    await page.locator('.ag-extra-values').waitFor({ state: 'detached' });
+    console.log('PASS Full details attribute label fits on one line with a scrollbar in six locales');
 
     for (const { width, height, lang, theme } of [
         { width: 1440, height: 900, lang: 'en', theme: 'dark' },

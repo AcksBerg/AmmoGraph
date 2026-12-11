@@ -1,0 +1,9 @@
+# Phase 8 · Unified AmmoGraph release candidate
+
+Phase 6 is accepted. Ship one locally validated `AmmoGraph-1.0.0-rc.1.zip` with the original server and client installation paths and workspace formats. The .NET 10 server and .NET Standard 2.1 Unity client remain separate assemblies with one product version and the existing server GUID for Forge compliance. Preserve both histories and local rollback packages. External releases, repository migration and executable uploads require separate authorization.
+
+Remove the interactive web simulator and its assets. The browser comparison graph, native graphs and simulator, physical item imports, v1 reference API and all server reference Shots to Kill remain supported. On identical loaded data, every localized reference DTO must match 0.25.7 apart from the product version and revision. Old browser settings must restore the graph and retain unrelated preferences.
+
+The final binary pair must pass clean and upgrade installation, compatible browser and API regressions, representative native execution and cancellation, source-item isolation, actual playable-raid inactivity, shutdown, and connected Fika host-only, peer-only and both-equipped cases. Separate unsupported states and untested environments from passing evidence. Inspect native seed reproducibility using physical observations and preserve ambient game RNG. Record actual endurance workloads and metrics. The detailed gates appear in the [release matrix](release-gates.md).
+
+Phase 7 remains cancelled. Retain the single latest native result, workspace and previously supported data. Provide English public materials and a German review summary, actual feature captures and an offline-format German acceptance for the eventual ready archive. Manual acceptance and public submission are separate milestones.

@@ -1,5 +1,7 @@
 # Ballistics simulator
 
+> Historical guide to the analytical browser simulator in AmmoGraph 0.25.x. AmmoGraph 1.0 uses the [native Ballistics Simulator](../README.md#use-ammograph) and preserves [reference Shots to Kill](shots-to-kill.md).
+
 [Project overview](../README.md) · [Usage](usage.md) · [Interface tour](ui.md)
 
 The cartridge button in the header opens the simulator. The graph button returns to the ammunition graph, preserving its axes, selected ammunition and caliber selection. No client plugin or running game is required.

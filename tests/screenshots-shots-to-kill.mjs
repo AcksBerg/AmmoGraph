@@ -30,7 +30,7 @@ try {
         prefs.save({ ...prefs.load(), language: 'en', calibers: setup.calibers.map(c => c.id),
             includedDefaultAmmo: setup.ammo, includedDefaultCalibers: setup.calibers.map(c => c.id),
             excludedAmmo: [], excludedCalibers: [], showPellets: false, search: '',
-            columns: ['Name', 'Caliber', key], showTable: true, simulationMode: false });
+            columns: ['Name', 'Caliber', key], showTable: true });
     }, { setup, key });
     await page.reload(); await ready();
     const items = await page.locator('tbody tr[data-ammo]').evaluateAll((rows, { setup, key }) => rows.map(row => {
@@ -54,7 +54,7 @@ try {
             xColumns: ['Damage', 'PenetrationPower', key], yColumns: ['Damage', 'PenetrationPower', key],
             tooltipColumns: ['Damage', key], detailColumns: ['Damage', 'PenetrationPower', key],
             xAxis: key, yAxis: 'Damage', sortKey: key, descending: false,
-            showTable: true, showDetails: true, simulationMode: false });
+            showTable: true, showDetails: true });
     }, { key, calibers, selectedId: successful.id, fixture });
     await page.reload(); await ready();
     assert.equal(await page.locator('.ag-app').getAttribute('lang'), 'en');

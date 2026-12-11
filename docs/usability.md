@@ -1,5 +1,7 @@
 # Usability improvements
 
+> Historical usability report for the 0.25.x web interface. See [current graph usage](usage.md) and the [unified README](../README.md) for AmmoGraph 1.0.
+
 These changes address the moderated test observations in P1, P2, then P3 order. Ballistic formulas, simulation requests/results, ammunition models, random sampling, and existing series defaults are unchanged.
 
 ## Errors and automatic saving

@@ -17,10 +17,6 @@ async function until(fn) { for (let i = 0; i < 150; i++) { if (await fn()) retur
 async function check(name, fn) { await fn(); passed.push(name); console.log('PASS', name); }
 const saved = () => page.evaluate(async () => (await import('/ammo-graph/preferences.js?v=26.1')).load());
 const names = () => page.getByRole('checkbox', { name: 'Show all names', exact: true });
-async function result() {
-    await page.waitForTimeout(450);
-    await until(async () => await page.locator('.ag-sim-results').count() === 1 && await page.locator('.ag-sim-error').count() === 0 && await page.locator('.ag-sim-stale').count() === 0 && await page.locator('[data-simulator]').getAttribute('data-running') === 'false');
-}
 await mkdir(artifacts, { recursive: true });
 try {
     await page.goto(url); await ready();
@@ -102,77 +98,12 @@ try {
         await until(async () => !(await page.locator('[data-save-status]').textContent()));
         await page.locator('.ag-table-panel').screenshot({ path: artifacts + 'usability-table.png' });
     });
-    await check('Simulator navigation is labeled and invalid recipes stay red and accessible near the editor', async () => {
-        assert.ok((await page.locator('[data-view-toggle]').textContent()).toLowerCase().includes('ballistics simulator'));
-        await page.locator('[data-view-toggle]').click();
-        await page.locator('[data-simulator]').waitFor();
-        assert.ok((await page.locator('[data-view-toggle]').textContent()).includes('Ammo Graph'));
-        const error = page.locator('#ag-magazine-error');
-        await error.waitFor({ state: 'visible' });
-        assert.equal(await error.getAttribute('role'), 'alert');
-        assert.equal(await page.locator('.ag-magazine-editor').getAttribute('aria-describedby'), 'ag-magazine-error');
-        const color = await error.evaluate(e => getComputedStyle(e).borderLeftColor);
-        assert.equal(color, 'rgb(255, 112, 112)');
-        await page.emulateMedia({ colorScheme: 'light' });
-        assert.equal(await error.evaluate(e => getComputedStyle(e).borderLeftColor), 'rgb(180, 35, 54)');
-        await page.emulateMedia({ colorScheme: 'dark' });
-        await page.locator('.ag-armor-editor input[type=search]').fill('armor');
-        assert.equal(await error.isVisible(), true);
-        await page.locator('#ag-language').selectOption('de');
-        await page.locator('.ag-app[lang=de]').waitFor();
-        assert.ok((await error.textContent()).includes('Mittelmuster'));
-        await page.locator('#ag-language').selectOption('en');
-        await page.locator('.ag-armor-editor input[type=search]').fill('');
-        await page.locator('.ag-caliber[data-caliber=Caliber545x39] input').check();
-        assert.ok(await page.locator('tr[data-ammo]').first().locator('td').first().evaluate(e => e.classList.contains('ag-sim-table-actions')));
-        await page.locator('tr[data-ammo]').first().locator('.ag-sim-table-actions button').nth(1).click();
-        await result();
-        assert.equal(await error.count(), 0);
-    });
-    await check('Chart legend includes units and threshold; help, names and keyboard shot selection work', async () => {
-        await page.locator('[data-armor]').selectOption('5e4ac41886f77406a511c9a8'); await result();
-        const legend = await page.locator('.ag-sim-legend').textContent();
-        assert.ok(legend.includes('85 HP cumulative mean damage threshold'));
-        assert.ok(legend.includes('Penetration probability (%)'));
-        assert.ok(legend.includes('Durability (% of original maximum)'));
-        assert.ok(legend.includes('HP'));
-        await page.locator('.ag-sim-help>summary').click();
-        assert.equal(await page.locator('.ag-sim-help li:visible').count(), 6);
-        assert.ok((await page.locator('.ag-sim-help').textContent()).includes('not a kill probability'));
-        assert.equal(await page.locator('[data-sim-ammo-names]').isChecked(), true);
-        assert.ok(await page.locator('.ag-sim-ammo-name:visible').count() > 0);
-        await page.locator('.ag-sim-help>summary').click();
-        await until(async () => !(await page.locator('[data-save-status]').textContent()));
-        await page.locator('.ag-sim-results').screenshot({ path: artifacts + 'usability-chart-overview.png' });
-        await page.locator('[data-shot="1"]').focus(); await page.keyboard.press('ArrowRight');
-        await until(async () => (await page.locator('.ag-sim-shot-details h3').textContent()).includes('2'));
-        await page.locator('[data-sim-ammo-names]').uncheck();
-        await until(async () => (await saved()).simAmmoNames === false);
-        assert.equal(await page.locator('.ag-sim-ammo-name').count(), 0);
-        await page.reload(); await ready(); await result();
-        assert.equal(await page.locator('[data-sim-ammo-names]').isChecked(), false);
-        await page.locator('[data-sim-ammo-names]').check();
-        await page.locator('[data-show-after-death]').check();
-        await page.locator('[data-magazine-capacity]').fill('100'); await page.locator('[data-magazine-capacity]').press('Tab'); await result();
-        assert.equal(await page.locator('.ag-sim-ammo-name:visible').count(), 0, 'Crowded names hide until zoomed');
-        for (let i = 0; i < 4; i++) await page.locator('[data-sim-nav=in]').click();
-        await until(async () => await page.locator('.ag-sim-ammo-name:visible').count() > 0);
-        const boxes = await page.locator('.ag-sim-ammo-name:visible').evaluateAll(nodes => nodes.map(n => n.getBoundingClientRect()).map(b => ({ left: b.left, right: b.right })));
-        for (let i = 1; i < boxes.length; i++) assert.ok(boxes[i].left >= boxes[i - 1].right, 'Names do not overlap after zoom');
-        await until(async () => !(await page.locator('[data-save-status]').textContent()));
-        await page.locator('.ag-sim-results').screenshot({ path: artifacts + 'usability-chart.png' });
-    });
-    await check('Table remove action clears ammunition and exposes recipe validation', async () => {
-        const remove = page.locator('.ag-sim-table-actions button').filter({ hasText: 'Remove' }).and(page.locator('button:enabled')).first();
-        await remove.click();
-        await page.locator('#ag-magazine-error').waitFor({ state: 'visible' });
-        assert.equal(await page.locator('[data-middle-index]').count(), 0);
-    });
     await check('Narrow viewports keep labeled navigation, menus and a bounded scrollable table', async () => {
         for (const width of [320, 390, 768]) {
             await page.setViewportSize({ width, height: 740 });
-            await page.locator('[data-view-toggle]').scrollIntoViewIfNeeded();
-            assert.equal(await page.locator('[data-view-toggle] span').isVisible(), true);
+            await page.locator('.ag-header-actions .ag-language').scrollIntoViewIfNeeded();
+            assert.equal(await page.locator('#ag-language').isVisible(), true);
+            assert.equal(await page.locator('[data-view-toggle]').count(), 0);
             const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
             assert.ok(overflow <= 1, `No page overflow at ${width}px: ${overflow}`);
             await openSettingsSection(page, 'view');
@@ -194,6 +125,38 @@ try {
         await until(async () => await legacy.evaluate(() => document.cookie.includes('spt-ammo-graph.v2')));
         assert.equal(await legacy.evaluate(() => localStorage.getItem('spt-ammo-graph.preferences.v1')), null);
         await legacyContext.close();
+    });
+    await check('The former simulator cookie opens the graph and preserves graph settings', async () => {
+        const oldContext = await browser.newContext({ ignoreHTTPSErrors: true });
+        try {
+            const graph = {
+                language: 'en', calibers: ['Caliber545x39'], xAxis: 'InitialSpeed', yAxis: 'Damage', dynamicScale: true,
+                showNames: false, showPellets: true, search: '7N40', caliberSearch: '5.45', sortKey: 'Damage', descending: true,
+                selectedId: null, columns: ['Name', 'Caliber', 'Damage'], tooltipColumns: ['Damage'], detailColumns: ['Damage'],
+                xColumns: ['InitialSpeed', 'Damage'], yColumns: ['InitialSpeed', 'Damage'], theme: 'light', tableHeight: 420,
+                caliberNames: { '545x39': '5.45 fixture alias' }, excludedAmmo: ['000000000000000000000001']
+            };
+            const old = { ...graph, simulationMode: true, simulator: { caliberId: 'other', magazine: null },
+                simulatorSearch: 'ignore obsolete search', simAmmoNames: false };
+            await oldContext.addCookies([{ name: 'spt-ammo-graph.v2', value: Buffer.from(JSON.stringify(old)).toString('base64'), url }]);
+            const restored = await oldContext.newPage();
+            await restored.goto(url);
+            await restored.locator('.ag-app[data-ready="true"]').waitFor();
+            assert.equal(await restored.locator('[data-view-toggle], [data-simulator]').count(), 0);
+            assert.equal(await restored.locator('#ag-x').inputValue(), 'InitialSpeed');
+            assert.equal(await restored.locator('#ag-y').inputValue(), 'Damage');
+            assert.equal(await restored.locator('.ag-table-heading .ag-input').inputValue(), '7N40');
+            assert.equal(await restored.locator('.ag-sidebar>.ag-input').inputValue(), '5.45');
+            assert.equal(await restored.locator('.ag-app').getAttribute('data-theme'), 'light');
+            assert.equal(await restored.locator('[data-table-height]').inputValue(), '420');
+            assert.ok(await restored.getByText('5.45 fixture alias', { exact: true }).count());
+            const graphSettings = await restored.evaluate(async () => (await import('/ammo-graph/preferences.js')).load());
+            assert.ok(graphSettings.excludedAmmo.includes(graph.excludedAmmo[0]));
+            for (const setting of ['simulationMode', 'simulator', 'simulatorSearch', 'simAmmoNames'])
+                assert.equal(Object.hasOwn(graphSettings, setting), false);
+            const obsolete = await oldContext.request.get(new URL('/ammo-graph/simulation-navigation.js', url).href);
+            assert.equal(obsolete.status(), 404);
+        } finally { await oldContext.close(); }
     });
     assert.deepEqual(errors, []);
     await writeFile(artifacts + 'usability-checks.json', JSON.stringify({ passed, errors }, null, 2));

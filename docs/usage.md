@@ -1,24 +1,8 @@
 ﻿# Usage and configuration
 
-Use the labeled header cartridge button to open the [ballistics simulator](simulation.md), or the graph button to return to ammunition comparison. It runs with the SPT server alone and displays its model assumptions beside the configuration.
+The browser interface provides ammunition graphs, comparison and standardized armor-class reference results. Open the **AmmoGraph** Character tab for the [native simulator and read-only imports](../README.md#use-ammograph).
 
-AmmoGraph is a server mod with a Blazor interface at `/AmmoGraph`, compatible with **SPT 4.1.4 and later / .NET 10**. It has been tested in clean and modded installations; the local development installation uses SPT 4.1.6. The page displays ammunition data from that server instance without a Python export, Realism file parser, or separate web server.
-
-> Back to the [project overview](../README.md). See the [developer guide](development.md) for code explanations and the [interface tour](ui.md) for screenshots.
-
-## Building and installing
-
-Stop the server before updating the DLL. Run this command from the shared workspace directory:
-
-```powershell
-./AmmoGraph/build.ps1 -Install
-```
-
-The script uses libraries from `../SPT_Runtime` and installs `AmmoGraph.dll`, debug symbols, and `wwwroot` into `SPT_Runtime/user/mods/AmmoGraph`. It also creates `config/caliber-names.json` and `config/default-exclusions.json` if they do not exist. Existing configuration files are preserved during updates. Existing server libraries are not replaced. Use `-RuntimePath 'C:/SPT/SPT_Runtime'` to select another runtime directory.
-
-Start the server normally, then open **https://localhost:6969/AmmoGraph**, for example. The mod also appears among the mod pages in the SPT web panel. Other players use the same route at the reachable server address. AmmoGraph follows SPT's existing HTTPS, network, and authentication configuration.
-
-The local test installation binds to `127.0.0.1`, which is reachable only on that machine. Access from other devices depends on the host's FIKA/SPT network configuration; AmmoGraph does not change it. No additional client mod is required. An actual FIKA multiplayer session was not tested here because no FIKA server mod was installed.
+[Project overview](../README.md) · [Interface tour](ui.md) · [Unified build and installation](../BUILD.md)
 
 ## Data and startup behavior
 
@@ -102,7 +86,7 @@ The upper bound is exactly `Maximum + min(abs(Maximum) × 0.1, 10)`. The lower b
 
 Overlapping points are grouped. The hover tooltip shows one compact card per cartridge, with vertical attribute/value rows. By default it includes the symbol, caliber, name, damage, penetration, and bullet velocity. Units are attached to attribute names and numeric values are right-aligned.
 
-The tooltip also opens on keyboard focus and stays open when the pointer moves into the card. Press F2 on a focused chart point or simulator ammunition target to reach the tooltip’s **Attributes** button. Press Enter to open the menu, Tab to reach its checkboxes, and Space to toggle an attribute. Escape closes the menu first. Press Escape again to dismiss the tooltip. Hovering a grouped point fans its cartridges out around their common location, with dashed connectors back to the actual data point. Select one of these symbols directly, or choose a cartridge in the main table. **Show all names** also labels every fanned member; switching it off hides these labels again. Large stacks use multiple rings. Leaving the fan, pressing Escape, zooming, or panning collapses it. Tab focuses a group, Enter moves into its individual symbols, and Enter or Space selects a focused symbol.
+The tooltip also opens on keyboard focus and stays open when the pointer moves into the card. Press F2 on a focused chart point to reach the tooltip’s **Attributes** button. Press Enter to open the menu, Tab to reach its checkboxes, and Space to toggle an attribute. Escape closes the menu first. Press Escape again to dismiss the tooltip. Hovering a grouped point fans its cartridges out around their common location, with dashed connectors back to the actual data point. Select one of these symbols directly, or choose a cartridge in the main table. **Show all names** also labels every fanned member; switching it off hides these labels again. Large stacks use multiple rings. Leaving the fan, pressing Escape, zooming, or panning collapses it. Tab focuses a group, Enter moves into its individual symbols, and Enter or Space selects a focused symbol.
 
 Symbol, caliber, and ammunition name form a fixed header in both the tooltip and details panel, outside the configurable metric selection. In the tooltip, the symbol always sits immediately beside the caliber. Saved attribute lists from older versions are reduced to metrics while preserving their order.
 
@@ -140,7 +124,7 @@ Higher damage, penetration, armor damage, accuracy, or bleeding are rated as bet
 
 Ricochet, fragmentation, base misfire, misfire, and feed-failure chances, along with bleeding deltas, are normalized from server fractions by multiplying by 100 for display. These same values are used for axes, tables, sorting, tooltips, and differences. Values already stored as percentages, such as armor damage, accuracy, and recoil, remain unchanged.
 
-Differences between percentages are absolute percentage points; bleeding deltas remain additive modifiers. Server data is not changed. The interactive simulator models armor penetration and wear; Shots to Kill provides a separate, fixed reference-armor comparison. Both use captured server data and the shared ballistic engine.
+Differences between percentages are absolute percentage points; bleeding deltas remain additive modifiers. Server data is not changed. Shots to Kill provides a fixed reference-armor comparison from captured server data. The in-game simulator measures native results for the current virtual configuration.
 
 ## Shots to Kill
 
@@ -148,7 +132,7 @@ Enable **Shots to Kill · Armor Class N** in **Axis Attributes** or in the **Att
 
 A number is the upward-rounded average of successful trials, provided at least eight of ten deterministic trials kill an 85 HP chest target within 100 shots. `100+` means that success threshold was not met; it is not a measured kill count or a numeric graph coordinate. It remains visible in tables, tooltips and details, with no extra notice below the graph. `—` means no usable result. Comparisons involving a capped value show direction without an invented numeric difference.
 
-The reference calculation starts with fresh representative armor in every trial and uses 75% average pellet hits for buckshot. These inputs are independent of the interactive simulator's armor, magazine and pellet-hit settings. Pellet rows still describe shots of the whole cartridge. Results are computed once at startup and shared across visitors and languages. See [calculation details and assumptions](shots-to-kill.md) and the [illustrated interface tour](ui.md#shots-to-kill).
+The reference calculation starts with fresh representative armor in every trial and uses 75% average pellet hits for buckshot. These inputs are independent of the in-game simulator's armor, magazine and pellet-selection settings. Pellet rows still describe shots of the whole cartridge. Results are computed once at startup and shared across visitors and languages. See [calculation details and assumptions](shots-to-kill.md) and the [illustrated interface tour](ui.md#shots-to-kill).
 
 ## Server configuration
 

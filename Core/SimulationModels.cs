@@ -33,27 +33,6 @@ public sealed record MagazineRecipe(AmmoBlock? Start, AmmoBlock[] Middle, AmmoBl
 public enum HitZone { Front, Back, Left, Right }
 public sealed record SimulatorDraft(string CaliberId, MagazineRecipe Magazine, string? ArmorId,
     Dictionary<string, string?> Slots, HitZone Zone = HitZone.Front, int Seed = 12345, double PelletHitPercent = 100);
-public sealed class SimulatorWorkspace
-{
-    public Dictionary<string, SimulatorDraft> Drafts { get; } = new(StringComparer.Ordinal);
-    public Dictionary<string, SimulationResult> Results { get; } = new(StringComparer.Ordinal);
-    private SimulatorDraft? _equipment;
-    public SimulatorDraft Get(string caliber)
-    {
-        var draft = Drafts.TryGetValue(caliber, out var value) ? value : new(caliber, MagazineRecipe.Empty, null, new());
-        // Equipment, capacity, and pellet accuracy are shared; ammunition patterns remain independent.
-        if (_equipment is { } equipment)
-            draft = draft with { ArmorId = equipment.ArmorId, Slots = new(equipment.Slots), Zone = equipment.Zone,
-                Magazine = draft.Magazine.Capacity == equipment.Magazine.Capacity ? draft.Magazine : draft.Magazine.WithCapacity(equipment.Magazine.Capacity),
-                PelletHitPercent = equipment.PelletHitPercent };
-        return Drafts[caliber] = draft;
-    }
-    public void Update(SimulatorDraft draft)
-    {
-        _equipment = draft with { Slots = new(draft.Slots) };
-        Drafts[draft.CaliberId] = draft;
-    }
-}
 public sealed class SimulationException(string key, string? detail = null) : Exception(detail ?? key)
 {
     public string Key { get; } = key;

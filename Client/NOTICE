@@ -1,0 +1,11 @@
+AmmoGraph.Client is a separate BepInEx addon for the MIT-licensed AmmoGraph project
+by AcksBerg and contributors. See https://github.com/AcksBerg/AmmoGraph.
+
+The addon uses the AmmoGraph server's prepared reference data, localized labels,
+metric directions, effective exclusion defaults and reference Shots-to-Kill
+states through the versioned client interface. Client terminology and locale alias
+handling follow the source project's conventions. The LICENSE file preserves the
+original MIT copyright and permission notice.
+
+EFT, Unity, BepInEx, HarmonyX and SPT assemblies are development/runtime dependencies
+supplied by the installed environment. They are outside this distribution.

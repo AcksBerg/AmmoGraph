@@ -1,0 +1,15 @@
+# Compatibility
+
+The unified target is SPT 4.1.6 with EFT 0.16.9.40743, Unity 2022.3.43f1 Mono and BepInEx 5.4.23.5. The native integration verifies the installed named EFT assembly `cc2d80b0-6d5b-4cb1-a581-6d2cc901d4c7`. The web graph runs on the SPT server and can be used by a browser without the BepInEx client.
+
+| Environment | Scope |
+|---|---|
+| Stock SPT | Reference environment for both components. |
+| Fika Client 2.4.6 and Server 2.4.2 | Use one server component on the Fika backend. The candidate reached playable raids with AmmoGraph on the host only, joining client only and both clients. |
+| UIFixes 6.0.4 and Improved Tab UI 1.0.0 | Native item navigation passed with UIFixes. The combined WTT fixture also passed native tab switching, magazine interactions and authorized Hideout with Improved Tab UI enabled. |
+| Rupture 1.5.4 and ORBIT 3.4.0 | Native flight accepts the verified layouts. ORBIT Performance logging must be disabled to use its verified isolated layout. |
+| WTT CommonLib 3.0.8, Content Backport 2.0.7, Armory 2.0.5 and PackNStrap/BeltSlot 2.1.1 | Tested modded ammunition, an equipped Backport carrier with preserved repair state, Armory native flight and a combined Gear/Character/Hideout smoke with BeltSlot loaded. The supplied Armory archive filename says 3.0.0, while the actual metadata reports 2.0.5. |
+
+The native simulator uses a static reference pose and immediate damage. It requires a supported projectile, hit zone, equipment configuration and native patch layout. A same-seed simulation is a way to control addon inputs. It does not by itself establish bit-identical native playback. Native Windows and individual optional combinations need their own runtime evidence. [Release validation](docs/phases/phase-8/validation.md)
+
+If the Fika server enforces client mod matching, include `com.acksberg.ammograph` in its existing optional client mods list. The connected fixture used this policy. The client participates only in local out-of-raid presentation and simulation. The server continues to host the browser graph for players without the client component. [Fika and raid evidence](docs/phases/phase-8/validation.md#connected-fika)

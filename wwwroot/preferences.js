@@ -4,20 +4,6 @@ const saveOwner = Symbol('ammo-graph-preferences');
 const legacyKey = 'spt-ammo-graph.preferences.v1';
 const options = `; Path=/; Max-Age=31536000; SameSite=Lax${location.protocol === 'https:' ? '; Secure' : ''}`;
 const read = name => document.cookie.split('; ').find(c => c.startsWith(name + '='))?.slice(name.length + 1);
-function validSimulator(value) {
-    const id = v => typeof v === 'string' && v.length > 0 && v.length <= 128;
-    const block = v => v && id(v.templateId) && Number.isInteger(v.count) && Math.abs(v.count) <= 1000;
-    return value == null || (id(value.caliberId) && (value.armorId == null || id(value.armorId))
-        && Number.isInteger(value.seed) && value.seed >= -2147483648 && value.seed <= 2147483647
-        && Number.isInteger(value.zone) && value.zone >= 0 && value.zone <= 3
-        && (value.pelletHitPercent == null || (typeof value.pelletHitPercent === 'number' && Number.isFinite(value.pelletHitPercent) && value.pelletHitPercent >= 0 && value.pelletHitPercent <= 100))
-        && value.magazine && (value.magazine.start == null || block(value.magazine.start))
-        && (value.magazine.end == null || block(value.magazine.end))
-        && (value.magazine.capacity == null || (Number.isInteger(value.magazine.capacity) && value.magazine.capacity >= 1 && value.magazine.capacity <= 100))
-        && Array.isArray(value.magazine.middle) && value.magazine.middle.length <= 100 && value.magazine.middle.every(block)
-        && value.slots && typeof value.slots === 'object' && !Array.isArray(value.slots)
-        && Object.keys(value.slots).length <= 64 && Object.entries(value.slots).every(([k,v]) => id(k) && (v == null || id(v))));
-}
 function valid(value) {
     return value && Array.isArray(value.calibers) && value.calibers.every(c => typeof c === 'string')
         && typeof value.xAxis === 'string' && typeof value.yAxis === 'string'
@@ -25,11 +11,9 @@ function valid(value) {
         && ['language', 'search', 'caliberSearch', 'sortKey'].every(k => typeof value[k] === 'string')
         && (value.selectedId === null || typeof value.selectedId === 'string')
         && ['columns', 'excludedCalibers', 'excludedAmmo', 'includedDefaultAmmo', 'includedDefaultCalibers', 'tooltipColumns', 'detailColumns', 'xColumns', 'yColumns'].every(k => value[k] == null || (Array.isArray(value[k]) && value[k].every(s => typeof s === 'string')))
-        && ['showFilters', 'showTable', 'showDetails', 'simAmmoNames'].every(k => value[k] == null || typeof value[k] === 'boolean')
+        && ['showFilters', 'showTable', 'showDetails'].every(k => value[k] == null || typeof value[k] === 'boolean')
         && (value.tableHeight == null || (Number.isInteger(value.tableHeight) && value.tableHeight >= 160 && value.tableHeight <= 760))
         && (value.theme == null || ['system', 'light', 'dark'].includes(value.theme))
-        && (value.simulationMode == null || typeof value.simulationMode === 'boolean')
-        && validSimulator(value.simulator)
         && (value.caliberNames == null || (typeof value.caliberNames === 'object' && !Array.isArray(value.caliberNames) && Object.entries(value.caliberNames).every(([k,v]) => k.length>0 && k.length<=128 && (v===null || (typeof v==='string' && v.length<=128)))));
 }
 function encode(value) { return btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(value)))); }
@@ -110,10 +94,7 @@ export function bindMenus() {
     const root = document.querySelector('.ag-app');
     if (!root) return;
     function closeOutside(event) {
-        const tooltipTarget = event.target.closest?.('.ag-tooltip')
-            ? root.querySelector('[aria-details="ag-tooltip"]') : null;
-        for (const menu of root.querySelectorAll('details.ag-icon-menu[open], .ag-armor-filters details[open], details.ag-ammo-picker[open]')) {
-            if (menu.matches('.ag-ammo-picker') && menu.contains(tooltipTarget)) continue;
+        for (const menu of root.querySelectorAll('details.ag-icon-menu[open]')) {
             if (!menu.contains(event.target)) menu.open = false;
         }
     }
@@ -128,7 +109,7 @@ export function bindMenus() {
     }
     function escape(event) {
         if (event.key !== 'Escape') return;
-        for (const menu of root.querySelectorAll('details.ag-icon-menu[open], .ag-armor-filters details[open], details.ag-ammo-picker[open]')) {
+        for (const menu of root.querySelectorAll('details.ag-icon-menu[open]')) {
             menu.open = false;
             menu.querySelector('summary')?.focus();
         }
@@ -197,29 +178,9 @@ export function bindMenus() {
         }
         positionMenu(menu);
     }
-    function chooseAmmo(event) { if (event.target.closest?.('[data-ammo-choice]')) { const picker = event.target.closest('details.ag-ammo-picker'); if (picker) picker.open = false; } }
-    function ammoKeys(event) {
-        const picker = event.target.closest?.('details.ag-ammo-picker');
-        if (!picker || !['ArrowDown','ArrowUp','Home','End'].includes(event.key)) return;
-        const choices = [...picker.querySelectorAll('[data-ammo-choice]')];
-        if (!choices.length) return;
-        event.preventDefault();
-        const wasOpen = picker.open;
-        picker.open = true;
-        const current = choices.indexOf(document.activeElement);
-        let index = current;
-        if (!wasOpen || current < 0) index = Math.max(0, choices.findIndex(e => e.getAttribute('aria-selected') === 'true'));
-        else if (event.key === 'ArrowDown') index = Math.min(choices.length - 1, current + 1);
-        else if (event.key === 'ArrowUp') index = Math.max(0, current - 1);
-        if (event.key === 'Home') index = 0;
-        if (event.key === 'End') index = choices.length - 1;
-        choices[index].focus(); choices[index].scrollIntoView({block:'nearest'});
-    }
     document.addEventListener('click', retrySave);
     window.addEventListener('pagehide', flushSave);
     window.addEventListener('ag-preferences-saved', externalSave);
-    document.addEventListener('keydown', ammoKeys);
-    document.addEventListener('click', chooseAmmo);
     document.addEventListener('pointerdown', closeOutside);
     document.addEventListener('keydown', escapeAttributes, true);
     document.addEventListener('keydown', escape);
@@ -232,8 +193,6 @@ export function bindMenus() {
         document.removeEventListener('click', retrySave);
         window.removeEventListener('pagehide', flushSave);
         window.removeEventListener('ag-preferences-saved', externalSave);
-        document.removeEventListener('keydown', ammoKeys);
-        document.removeEventListener('click', chooseAmmo);
         document.removeEventListener('pointerdown', closeOutside);
         document.removeEventListener('keydown', escapeAttributes, true);
         document.removeEventListener('keydown', escape);
