@@ -47,7 +47,7 @@ namespace AmmoGraph.Client
         ReferenceAmmo tooltipAmmo;
         string tooltipBaseline;
         int tooltipGroupSize;
-        float tooltipWidth, tooltipHeight;
+        float tooltipWidth, tooltipHeight, tooltipAvailableWidth;
         float layoutHeight, layoutWidth;
         float rebuildAt = float.PositiveInfinity;
         RectTransform modal;
@@ -80,12 +80,9 @@ namespace AmmoGraph.Client
             GraphUi.Paint(root, GraphUi.Background, true);
             graphTab = Ui.Button(root, "Ammo Graph", () => Show(TabGraphMode.Graph), 20);
             simulatorTab = Ui.Button(root, "Ballistics Simulator", () => Show(TabGraphMode.Simulator), 20);
-            GraphUi.Top(Rect(graphTab), 12, 9, 187, 39);
-            GraphUi.Top(Rect(simulatorTab), 203, 9, 270, 39);
             settingsButton = Ui.Button(root, "Settings", () => OpenSettings(0), 19);
             GraphUi.Anchor(Rect(settingsButton), 1, 1, 1, 1, -166, -48, -12, -9);
             saveStatus = Ui.Label(root, size: 15, alignment: TextAlignmentOptions.MidlineRight);
-            GraphUi.Anchor(saveStatus.rectTransform, 0.46f, 1, 1, 1, 0, -47, -179, -9);
 
             body = GraphUi.Rect("Workspace", root);
             GraphUi.Anchor(body, 0, 0, 1, 1, 12, 30, -12, -61);
@@ -351,6 +348,12 @@ namespace AmmoGraph.Client
             simulatorTab.GetComponent<Image>().color = simulator ? GraphUi.Selected : GraphUi.Field;
             Caption(graphTab, T("Graph.Title"));
             Caption(simulatorTab, T("Graph.Simulator"));
+            float graphWidth = TabWidth(graphTab, 187);
+            float simulatorLeft = 12 + graphWidth + 4;
+            float simulatorWidth = TabWidth(simulatorTab, 270);
+            GraphUi.Top(Rect(graphTab), 12, 9, graphWidth, 39);
+            GraphUi.Top(Rect(simulatorTab), simulatorLeft, 9, simulatorWidth, 39);
+            GraphUi.Anchor(saveStatus.rectTransform, 0, 1, 1, 1, simulatorLeft + simulatorWidth + 12, -47, -179, -9);
             Caption(settingsButton, T("Graph.Settings"));
             Caption(referenceRetry, T("Graph.Retry"));
             Caption(columnsButton, T("Graph.Columns"));
@@ -363,6 +366,9 @@ namespace AmmoGraph.Client
             referenceRetry.interactable = application.Reference.Status != ReferenceStatus.Loading;
             UpdateFooter();
         }
+
+        static float TabWidth(Button button, float minimum) =>
+            Mathf.Max(minimum, Mathf.Ceil(button.GetComponentInChildren<TMP_Text>().GetPreferredValues().x) + 24);
 
         void UpdateFooter()
         {
@@ -588,24 +594,33 @@ namespace AmmoGraph.Client
                 tooltipFrame.gameObject.SetActive(false);
                 return;
             }
-            float width = Mathf.Min(375, visible.width - 8);
+            float availableWidth = visible.width - 8;
             if (tooltipAmmo != options[0] || tooltipBaseline != preferences.ComparisonVariant ||
-                tooltipGroupSize != options.Count || Mathf.Abs(tooltipWidth - width) > .1f)
+                tooltipGroupSize != options.Count || Mathf.Abs(tooltipAvailableWidth - availableWidth) > .1f)
             {
                 tooltipAmmo = options[0];
                 tooltipBaseline = preferences.ComparisonVariant;
                 tooltipGroupSize = options.Count;
-                tooltipWidth = width;
+                tooltipAvailableWidth = availableWidth;
                 EditorFlow.Clear(tooltipRows);
                 var flow = new EditorFlow(Ui, tooltipRows);
-                float contentWidth = width - 12;
-                flow.Wrapped(tooltipAmmo.Name, contentWidth, GraphUi.Accent, 17);
+                var heading = Ui.Label(flow.Row(23), tooltipAmmo.Name, 17);
+                heading.color = GraphUi.Accent;
+                heading.overflowMode = TextOverflowModes.Overflow;
+                GraphUi.Anchor(heading.rectTransform, 0, 0, 1, 1, 6, 0, -6, 0);
+                float nameWidth = Mathf.Ceil(heading.GetPreferredValues(tooltipAmmo.Name, float.PositiveInfinity, float.PositiveInfinity).x);
+                const float headingPadding = 24;
+                tooltipWidth = Mathf.Min(availableWidth, Mathf.Max(375, nameWidth + headingPadding));
+                float headingWidth = tooltipWidth - headingPadding;
+                if (nameWidth > headingWidth) heading.fontSize *= headingWidth / nameWidth;
+                float contentWidth = tooltipWidth - 12;
                 if (options.Count > 1)
                     flow.Wrapped(string.Format(catalog.Culture, T("Graph.GroupHint"), options.Count), contentWidth, GraphUi.Muted);
                 AddReferenceMetrics(flow, tooltipAmmo, catalog.Reference.FindVariant(tooltipBaseline),
                     catalog.TooltipKeys(preferences), contentWidth, false);
                 tooltipHeight = flow.Height + 9;
             }
+            float width = tooltipWidth;
             float height = Mathf.Min(visible.height - 4, tooltipHeight);
             Vector2 marker = point ?? new Vector2(visible.xMax, visible.yMax);
             float left = marker.x + 14 + width <= visible.xMax ? marker.x + 14 : marker.x - width - 14;

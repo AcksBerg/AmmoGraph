@@ -83,9 +83,11 @@ namespace AmmoGraph.Client
         readonly GameWorld hideoutWorld;
         internal bool IsHideout => hideoutCharacter != null;
 
+        internal static void RegisterMainThread() => mainThread = Thread.CurrentThread.ManagedThreadId;
+
         internal static void CaptureMainThread()
         {
-            mainThread = Thread.CurrentThread.ManagedThreadId;
+            RegisterMainThread();
             enabled = true;
         }
 

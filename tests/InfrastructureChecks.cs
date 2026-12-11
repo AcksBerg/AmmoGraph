@@ -396,6 +396,11 @@ internal static class InfrastructureChecks
         Require(state.TakeNavigation().Magazine == import && simulation.Draft.FiringOrder.SequenceEqual(import.FiringOrder) &&
             simulation.Draft.HitZone == target.HitZone && simulation.Draft.Equipment[0] == target.Equipment[0] && !simulation.Running,
             "magazine navigation edits only magazine values and retains target and equipment");
+        Require(state.TakeNavigation() == null, "detached magazine navigation is consumed once");
+        var afterImport = simulation.Draft;
+        state.Navigate(new NavigationRequest(variantId: Missing));
+        Require(state.TakeNavigation().VariantId == Missing && ReferenceEquals(simulation.Draft, afterImport),
+            "ammunition navigation cannot replace the physical magazine or simulator draft");
         state.SimulatorCaliber = "Caliber9x19PARA";
         state.SimulatorRightSide = state.SimulatorHeadDetail = true;
         var restored = ClientJson.Read<LocalWorkspace>(ClientJson.Write(state.Snapshot()), 64);

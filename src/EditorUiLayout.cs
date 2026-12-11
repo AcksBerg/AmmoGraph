@@ -39,6 +39,7 @@ namespace AmmoGraph.Client
             var label = ui.Label(row, value, size);
             label.color = color;
             label.enableWordWrapping = true;
+            label.overflowMode = TextOverflowModes.Overflow;
             GraphUi.Anchor(label.rectTransform, 0, 0, 1, 1, 5, 0, -5, 0);
             float height = label.GetPreferredValues(value, Mathf.Max(30, width - 10), 10000).y + 3;
             if (height > 18) ResizeLast(row, height - 18);

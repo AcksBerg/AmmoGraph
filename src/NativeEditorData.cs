@@ -58,7 +58,7 @@ namespace AmmoGraph.Client
         }
     }
 
-    internal sealed class NativeEditorData
+    internal sealed class NativeEditorData : IDisposable
     {
         readonly ItemFactory factory;
         readonly ItemTemplate[] templates;
@@ -136,6 +136,25 @@ namespace AmmoGraph.Client
 
         InventoryEquipment EquipmentRoot() => Create(NativeBallisticsAdapter.EquipmentTemplateId) as InventoryEquipment
             ?? throw new NotSupportedException("Native equipment root is unavailable");
+
+        internal static EquipmentSpec CaptureProtection(Item source)
+        {
+            if (!NativeItemImport.HasProtection(source)) throw NativeItemImport.Refuse("Import.EquipmentUnsupported");
+            var factory = Singleton<ItemFactory>.Instance;
+            if (factory == null) throw NativeItemImport.Refuse("Import.Unsupported");
+            var detached = NativeBallisticsAdapter.CreateDetached(factory, source.StringTemplateId);
+            var equipment = NativeBallisticsAdapter.CreateDetached(factory, NativeBallisticsAdapter.EquipmentTemplateId) as InventoryEquipment;
+            if (equipment == null) throw NativeItemImport.Refuse("Import.Unsupported");
+            var matches = new[] { EquipmentSlot.Headwear, EquipmentSlot.FaceCover, EquipmentSlot.TacticalVest,
+                EquipmentSlot.ArmorVest, EquipmentSlot.Eyewear }
+                .Select(equipment.GetSlot).Where(slot => slot != null && !slot.Locked && CheckSlotCompatibility(slot, detached))
+                .Select(slot => slot.ID).ToArray();
+            var sourceSlot = source.CurrentAddress?.Container as Slot;
+            string root = sourceSlot?.ParentItem is InventoryEquipment && matches.Contains(sourceSlot.ID)
+                ? sourceSlot.ID : matches.Length == 1 ? matches[0] : null;
+            if (root == null) throw NativeItemImport.Refuse(matches.Length == 0 ? "Import.EquipmentUnsupported" : "Import.EquipmentAmbiguous");
+            return VirtualEquipmentBuilder.Capture(root, source);
+        }
 
         // The installed ItemFilter matches an exact ID or a TypeTable class for every filter.
         // This is a leaf-template prefilter. Native CheckCompatibility and Slot.Add remain authoritative.
@@ -480,6 +499,6 @@ namespace AmmoGraph.Client
         internal IReadOnlyList<HitZoneDescriptor> Zones() => Adapter().GetHitZones();
         internal NativeBallisticsAdapter Adapter() => disposed ? throw new ObjectDisposedException(nameof(NativeEditorData)) :
             adapter ?? (adapter = new NativeBallisticsAdapter());
-        internal void Dispose() { disposed = true; StopRootScan(); adapter?.Dispose(); }
+        public void Dispose() { disposed = true; StopRootScan(); adapter?.Dispose(); }
     }
 }

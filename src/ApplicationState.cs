@@ -231,6 +231,7 @@ namespace AmmoGraph.Client
         public string VariantId { get; }
         public SimulationRequest Simulation { get; }
         public MagazineImport Magazine { get; }
+        internal EquipmentSpec Protection { get; }
 
         public NavigationRequest(string variantId = null, SimulationRequest simulation = null)
         {
@@ -241,6 +242,11 @@ namespace AmmoGraph.Client
         public NavigationRequest(MagazineImport magazine)
         {
             Magazine = magazine ?? throw new ArgumentNullException(nameof(magazine));
+        }
+
+        internal NavigationRequest(EquipmentSpec protection)
+        {
+            Protection = protection ?? throw new ArgumentNullException(nameof(protection));
         }
     }
 

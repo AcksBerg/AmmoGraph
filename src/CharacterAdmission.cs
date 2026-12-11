@@ -1,8 +1,11 @@
 using System.Collections;
+using System;
+using System.Collections.Generic;
 using System.Reflection;
 using Comfort.Common;
 using EFT;
 using EFT.Hideout;
+using EFT.InventoryLogic;
 using EFT.UI;
 using EFT.UI.Screens;
 using UnityEngine;
@@ -14,6 +17,7 @@ namespace AmmoGraph.Client
         const BindingFlags Fields = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
         static readonly FieldInfo CharacterButton = typeof(MenuScreen).GetField("_playerButton", Fields);
         static readonly FieldInfo ReconnectAvailable = typeof(MenuScreen).GetField("_reconnectAvailable", Fields);
+        static readonly FieldInfo TaskbarButtons = typeof(MenuTaskBar).GetField("_toggleButtons", Fields);
         ClientPlugin client;
         EftScreenManager manager;
         MenuScreen menu;
@@ -21,6 +25,10 @@ namespace AmmoGraph.Client
         InventoryScreen.InventoryScreenController character;
         HideoutCharacterWake hideoutWake;
         bool listening;
+        NativeItemMenus itemMenus;
+        NavigationRequest pendingItem;
+        IEftSession pendingSession;
+        float pendingUntil;
         internal bool Admitted { get; private set; }
         internal bool IsCurrent => Admitted && SessionReady && ReferenceEquals(session, ItemUiContext.Instance?.Session) &&
             character != null && ReferenceEquals(character, CurrentCharacter(manager, session));
@@ -44,6 +52,7 @@ namespace AmmoGraph.Client
                     child.SetActive(false);
                     child.transform.SetParent(button.transform, false);
                     var receiver = child.AddComponent<CharacterAdmission>();
+                    NativeMenuContext.RegisterMainThread();
                     receiver.manager = manager;
                     receiver.menu = menu;
                     receiver.client = client;
@@ -86,16 +95,15 @@ namespace AmmoGraph.Client
                 !Equals(ReconnectAvailable?.GetValue(menu), false))
                 return null;
             if (inventory.GetType() == typeof(InventoryScreen.LobbyInventoryScreenController))
-            {
-                if (WorldFree) return inventory;
-                // Leaving Hideout can retain the local game and world behind the menu.
-                return LocalHideoutPlayer() != null && manager.TryGetScreen(EEftScreenType.Hideout, out var rearScreen) &&
-                    rearScreen is HideoutScreenRear rear && rear != null && !rear.isActiveAndEnabled ? inventory : null;
-            }
+                return WorldFreeOrRetainedHideout(manager) ? inventory : null;
             var hideout = LocalHideoutPlayer();
             return inventory.GetType() == typeof(InventoryScreen.HideoutInventoryScreenController) && hideout != null &&
                 ReferenceEquals(inventory.InventoryController, hideout.OriginalInventory) ? inventory : null;
         }
+
+        static bool WorldFreeOrRetainedHideout(EftScreenManager manager) => WorldFree ||
+            LocalHideoutPlayer() != null && manager.TryGetScreen(EEftScreenType.Hideout, out var rearScreen) &&
+            rearScreen is HideoutScreenRear rear && rear != null && !rear.isActiveAndEnabled;
 
         internal static bool AllowsMenuArtwork => WorldFree ||
             CurrentCharacter(EftScreenManager.Instance, ItemUiContext.Instance?.Session) != null;
@@ -147,6 +155,7 @@ namespace AmmoGraph.Client
         void ScreenChanged(EEftScreenType kind)
         {
             ScreenEvents++;
+            itemMenus?.RetireMenu();
             var controller = manager.CurrentScreenController;
             bool available = SessionReady;
             var current = available && kind == EEftScreenType.Inventory ? CurrentCharacter(manager, ItemUiContext.Instance.Session) : null;
@@ -159,6 +168,21 @@ namespace AmmoGraph.Client
                 Admitted = true;
                 client.SetCharacterAdmission(true);
             }
+            if (pendingItem != null)
+            {
+                var request = pendingItem;
+                bool accepted = eligible && ReferenceEquals(pendingSession, session) && Time.realtimeSinceStartup <= pendingUntil;
+                ClearItemRequest();
+                if (accepted) client.ApplyItemNavigation(request);
+            }
+
+            if (available && (eligible || HasShopSession(ItemUiContext.Instance.Session)))
+            {
+                if (itemMenus == null && client.ItemMenusEnabled)
+                    try { itemMenus = new NativeItemMenus(this, client.ReportItemMenuError); }
+                    catch (Exception error) { client.ReportItemMenuError(error); }
+            }
+            else ReleaseItemMenus();
 
             // Native menus reachable from the lobby Character tab. This listener does not
             // remain connected to generic screen transitions during a raid.
@@ -166,9 +190,102 @@ namespace AmmoGraph.Client
             // Hideout can retain its world on MainMenu. CurrentCharacter checks the
             // exact new controller separately when the user enters lobby Character.
             bool lobby = controller is MenuScreen.MainMenuScreenController && (WorldFree || LocalHideoutPlayer() != null) ||
-                WorldFree && (kind == EEftScreenType.Trader || kind == EEftScreenType.Traders || kind == EEftScreenType.FleaMarket);
+                WorldFreeOrRetainedHideout(manager) && (kind == EEftScreenType.Trader || kind == EEftScreenType.Traders || kind == EEftScreenType.FleaMarket);
             if (!available || !eligible && !hideout && !lobby)
                 Unlisten();
+        }
+
+        bool HasShopSession(IEftSession active)
+        {
+            if (active == null || !WorldFreeOrRetainedHideout(manager)) return false;
+            var controller = manager.CurrentScreenController;
+            if (controller is TraderScreensGroup.TraderScreenController trader)
+                return trader.GetType() == typeof(TraderScreensGroup.TraderScreenController) && ReferenceEquals(trader.Session, active);
+            return controller is TradingScreen.RagfairScreenController flea &&
+                flea.GetType() == typeof(TradingScreen.RagfairScreenController) && ReferenceEquals(flea.Session, active);
+        }
+
+        internal bool AllowsItemSource(ItemUiContext context, ItemContext source)
+        {
+            if (!listening || !SessionReady || context == null || !ReferenceEquals(context, ItemUiContext.Instance) ||
+                context.Session == null || source?.Item == null)
+                return false;
+            if (IsCurrent)
+            {
+                switch (source.ViewType)
+                {
+                    case EItemViewType.Inventory:
+                    case EItemViewType.InventoryWithoutDiscard:
+                    case EItemViewType.Search:
+                    case EItemViewType.SearchMinimal:
+                    case EItemViewType.Hideout:
+                    case EItemViewType.HideoutAreaStash:
+                        return ReferenceEquals(source.Item.Owner, character.InventoryController);
+                }
+            }
+            if (!HasShopSession(context.Session)) return false;
+            if (manager.CurrentScreenController is TraderScreensGroup.TraderScreenController trader)
+                return source.ViewType == EItemViewType.TradingTrader ||
+                    source.ViewType == EItemViewType.TradingPlayer && ReferenceEquals(source.Item.Owner, trader.StashController);
+            return source.ViewType == EItemViewType.Ragfair;
+        }
+
+        internal void NavigateFromItem(IEftSession sourceSession, NavigationRequest request)
+        {
+            ClearItemRequest();
+            if (!SessionReady || !ReferenceEquals(sourceSession, ItemUiContext.Instance.Session))
+            {
+                NativeItemMenus.Warn("Import.SourceChanged");
+                return;
+            }
+            if (IsCurrent)
+            {
+                client.ApplyItemNavigation(request);
+                return;
+            }
+            var taskbar = FindObjectOfType<MenuTaskBar>();
+            if (!HasShopSession(sourceSession) || taskbar == null ||
+                !(TaskbarButtons?.GetValue(taskbar) is Dictionary<EMenuType, AnimatedToggle> buttons) ||
+                !buttons.TryGetValue(EMenuType.Player, out var button) || button == null || !button.isActiveAndEnabled)
+            {
+                NativeItemMenus.Warn("Import.NavigationUnavailable");
+                return;
+            }
+            pendingItem = request;
+            pendingSession = sourceSession;
+            pendingUntil = Time.realtimeSinceStartup + 5;
+            try { button.onValueChanged.Invoke(true); }
+            catch
+            {
+                ClearItemRequest();
+                throw;
+            }
+            if (pendingItem != null) StartCoroutine(ExpireItemRequest(request));
+        }
+
+        IEnumerator ExpireItemRequest(NavigationRequest request)
+        {
+            yield return new WaitForSecondsRealtime(5);
+            if (ReferenceEquals(pendingItem, request))
+            {
+                ClearItemRequest();
+                if (SessionReady && HasShopSession(ItemUiContext.Instance.Session))
+                    NativeItemMenus.Warn("Import.NavigationUnavailable");
+            }
+        }
+
+        void ClearItemRequest()
+        {
+            pendingItem = null;
+            pendingSession = null;
+        }
+
+        void ReleaseItemMenus()
+        {
+            var lease = itemMenus;
+            itemMenus = null;
+            try { lease?.Dispose(); }
+            catch (Exception error) { client?.ReportItemMenuError(error); }
         }
 
         internal void Close()
@@ -182,9 +299,20 @@ namespace AmmoGraph.Client
 
         void Unlisten()
         {
+            StopAllCoroutines();
+            ClearItemRequest();
+            ReleaseItemMenus();
             if (!listening) return;
             manager.OnScreenChanged -= ScreenChanged;
             listening = false;
+        }
+
+        void OnApplicationQuit() => Unlisten();
+
+        internal void RevokePluginAdmission()
+        {
+            Unlisten();
+            Close();
         }
 
         internal void Release()

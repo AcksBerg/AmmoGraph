@@ -18,6 +18,8 @@ namespace AmmoGraph.Client
         WorkspaceLoad retainedWorkspace;
         bool commitRetainedWorkspace;
         SimulationResult retainedResult;
+        NavigationRequest pendingItemNavigation;
+        float pendingItemDeadline;
         bool bootstrapped;
 #if AMMOGRAPH_DIAGNOSTICS
         CharacterUiDiagnostic diagnostic;
@@ -90,7 +92,7 @@ namespace AmmoGraph.Client
             if (shutdown) return;
             if (admission?.IsCurrent != true)
             {
-                if (admission?.Admitted == true) admission.Close();
+                if (admission?.Admitted == true) admission.RevokePluginAdmission();
                 else enabled = false;
                 return;
             }
@@ -107,7 +109,10 @@ namespace AmmoGraph.Client
             try
             {
                 if (character != null)
+                {
                     using (RuntimeDiagnostics.Measure(DiagnosticWork.CharacterTick)) character.Tick();
+                    ApplyPendingItemNavigation();
+                }
             }
             catch (System.Exception error)
             {
@@ -135,6 +140,76 @@ namespace AmmoGraph.Client
 
         internal void BindCharacterAdmission(CharacterAdmission receiver) => admission = receiver;
 
+        internal bool ItemMenusEnabled => !quitting && (startupSettings == null || startupSettings.Character && startupSettings.Application);
+
+        internal void ReportItemMenuError(Exception error) => Logger.LogWarning("AmmoGraph item menu: " + error.Message);
+
+        internal void ApplyItemNavigation(NavigationRequest request)
+        {
+            if (admission?.IsCurrent != true || character == null || Application?.State == null)
+            {
+                NativeItemMenus.Warn("Import.NavigationUnavailable");
+                return;
+            }
+            pendingItemNavigation = request;
+            pendingItemDeadline = UnityEngine.Time.realtimeSinceStartup + 5;
+        }
+
+        void ApplyPendingItemNavigation()
+        {
+            if (pendingItemNavigation == null) return;
+            if (UnityEngine.Time.realtimeSinceStartup > pendingItemDeadline)
+            {
+                pendingItemNavigation = null;
+                NativeItemMenus.Warn("Import.NavigationUnavailable");
+                return;
+            }
+            if (!character.Attached) return;
+            var request = pendingItemNavigation;
+            pendingItemNavigation = null;
+            try { CommitItemNavigation(request); }
+            catch (Exception error)
+            {
+                ReportItemMenuError(error);
+                NativeItemMenus.Warn("Import.Unsupported");
+            }
+        }
+
+        void CommitItemNavigation(NavigationRequest request)
+        {
+            var state = Application.State;
+            var simulation = state.Simulation;
+            if (request.Magazine != null || request.Protection != null)
+            {
+                if (simulation.Running)
+                {
+                    NativeItemMenus.Warn("Import.SimulationRunning");
+                    return;
+                }
+                var draft = simulation.Draft ?? EditorDraft.Empty;
+                using (var native = new NativeEditorData())
+                {
+                    var candidate = request.Magazine != null ? EditorDraft.Import(draft, request.Magazine) :
+                        EditorDraft.WithEquipment(draft, EditorDraft.Replace(draft.Equipment, new[] { request.Protection.Slot }, request.Protection));
+                    var issue = request.Magazine != null ? native.MagazineIssue(candidate) : native.EquipmentIssue(candidate.Equipment, true);
+                    if (issue != null)
+                    {
+                        runtime?.Event("item import refused key=" + issue.Key);
+                        NativeItemMenus.Warn(issue.Key, issue.Detail);
+                        return;
+                    }
+                    if (request.Protection != null) request = new NavigationRequest(simulation: candidate);
+                    else
+                    {
+                        string caliber = native.Describe(request.Magazine.FiringOrder[0])?.Caliber;
+                        if (!string.IsNullOrEmpty(caliber)) state.SimulatorCaliber = caliber;
+                    }
+                }
+            }
+            state.Navigate(request);
+            character.Activate();
+        }
+
         internal void SetCharacterAdmission(bool active)
         {
             if (this == null || quitting || enabled == active) return;
@@ -152,6 +227,7 @@ namespace AmmoGraph.Client
         void OnDisable()
         {
             runtime?.Event("plugin OnDisable entry", essential: true);
+            if (admission?.Admitted == true) admission.RevokePluginAdmission();
             Shutdown();
         }
 
@@ -166,6 +242,7 @@ namespace AmmoGraph.Client
         {
             if (shutdown) return;
             shutdown = true;
+            pendingItemNavigation = null;
             var tabs = character;
             character = null;
             var application = Application;

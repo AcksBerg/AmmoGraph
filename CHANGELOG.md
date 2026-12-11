@@ -1,7 +1,13 @@
 # Changelog
 
+## 0.4.23
+
+- Add native out-of-raid context actions for reference ammunition, ammunition packages, loaded magazines and supported protective equipment.
+- Preserve the source item and import the physical magazine order or configured protection as detached workspace data.
+
 ## 0.4.22
 
+- Size the Ammo Graph tab to its localized caption. The graph tooltip grows to fit the full ammunition name on one line and reduces the heading font only when the plot limits its width.
 - Give the Simulator chart more vertical space and put trial selection next to the death statistics. Identical aggregate death shots share one marker. The compact hover tooltip includes reference PEN and DMG and replaces the cartridge detail popup.
 - Show Ammo Graph metrics in aligned rows. The ammunition table uses a continuous header and right-aligned values with deltas against the pinned ammunition.
 - Remove hover explanations from magazine count and reorder buttons.

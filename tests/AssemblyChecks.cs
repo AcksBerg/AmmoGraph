@@ -307,7 +307,8 @@ internal static class AssemblyChecks
         Calls(One(receiver, "get_IsCurrent"), "get_SessionReady", "CurrentCharacter");
         Calls(One(receiver, "get_SessionReady"), "get_Session", "GetValue");
         var current = receiver.Methods.Single(method => method.Name == "CurrentCharacter");
-        Calls(current, "get_CurrentScreenController", "get_InRaid", "get_WorldFree", "LocalHideoutPlayer", "get_OriginalInventory");
+        Calls(current, "get_CurrentScreenController", "get_InRaid", "WorldFreeOrRetainedHideout", "LocalHideoutPlayer", "get_OriginalInventory");
+        Calls(One(receiver, "WorldFreeOrRetainedHideout", "EFT.UI.Screens.EftScreenManager"), "get_WorldFree", "LocalHideoutPlayer", "TryGetScreen");
         Calls(One(receiver, "LocalHideoutPlayer"), "get_Status", "get_PlayerOwner", "get_IsGuest", "get_HideoutPlayer");
         var localView = One(receiver, "IsLocalHideoutView", "System.Object");
         Calls(localView, "LocalHideoutPlayer");
@@ -323,7 +324,23 @@ internal static class AssemblyChecks
             "Hideout re-entry uses only a passive native screen activation signal");
         var plugin = addon.GetType("AmmoGraph.Client.ClientPlugin");
         Calls(One(plugin, "OnEnable"), "get_IsCurrent", "Bootstrap", "set_enabled");
-        Calls(One(plugin, "Update"), "get_IsCurrent", "Close", "Tick");
+        Calls(One(plugin, "Update"), "get_IsCurrent", "RevokePluginAdmission", "Tick");
+        Calls(One(receiver, "RevokePluginAdmission"), "Unlisten", "Close");
+        Calls(One(receiver, "Unlisten"), "ReleaseItemMenus", "ClearItemRequest");
+        var sourceMenu = addon.GetType("AmmoGraph.Client.NativeItemMenus");
+        var menuContext = game.GetType("EFT.UI.ItemUiContext");
+        Calls(One(menuContext, "ShowContextMenu", "EFT.InventoryLogic.ItemContext", "UnityEngine.Vector2"), "GetItemContextInteractions", "Show");
+        Calls(One(sourceMenu, "Dispose"), "RetireMenu", "Unpatch");
+        var itemImport = addon.GetType("AmmoGraph.Client.NativeItemImport");
+        var readMagazine = One(itemImport, "ReadMagazine", "EFT.InventoryLogic.Magazine");
+        Calls(readMagazine, "get_Cartridges", "get_Items", "FirstRealAmmo");
+        Require(readMagazine.Body.Instructions.Select(instruction => instruction.Operand).OfType<FieldReference>()
+            .Any(field => field.Name == "StackObjectsCount"), "Physical magazine snapshots read exact native stack counts");
+        Require(Methods(itemImport).Where(method => method.HasBody).SelectMany(References).All(call =>
+            call.DeclaringType.Namespace != "EFT.InventoryLogic" ||
+            !(call.Name.StartsWith("set_", StringComparison.Ordinal) || call.Name == "PopToNowhere" ||
+              call.Name == "Add" || call.Name == "Remove" || call.Name == "Apply")),
+            "The live source readers do not invoke native inventory mutation");
         var tabs = addon.GetType("AmmoGraph.Client.CharacterTabs");
         Calls(One(tabs, "Tick"), "CurrentCharacter");
         Calls(One(tabs, "Show"), "CurrentCharacter");

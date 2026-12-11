@@ -106,7 +106,8 @@ namespace AmmoGraph.Client
             patternIssue = null;
             if (LegacyLoad(draft))
             {
-                if (eligible.Any(item => item.Id == draft.MagazineTemplate) && TryMigrateMagazine(draft, caliber, out var migrated))
+                if (!draft.ImportedMagazineCapacity.HasValue && eligible.Any(item => item.Id == draft.MagazineTemplate) &&
+                    TryMigrateMagazine(draft, caliber, out var migrated))
                     Commit(migrated);
             }
             else if (draft.MagazineTemplate == null && eligible.Length != 0)
@@ -226,7 +227,8 @@ namespace AmmoGraph.Client
 
             DrawMagazineControls(flow);
             bool legacy = LegacyLoad(Draft);
-            if (legacy) flow.Text(T("Editor.LegacyMagazine"), 35, 14, GraphUi.Muted);
+            if (legacy) flow.Text(T(Draft.ImportedMagazineCapacity.HasValue ? "Import.PhysicalOrder" : "Editor.LegacyMagazine"),
+                35, 14, GraphUi.Muted);
             DrawLoadingCells(flow);
             if (reference == null) flow.Text(T("Editor.MagazineReferenceMissing"), 36, 14, GraphUi.Muted);
             else if (catalogIssue != null) flow.Text(catalogIssue.Text(text), 36, 14, GraphUi.Negative);
