@@ -239,6 +239,34 @@ try {
     assert.ok((await options('y')).includes('AmmoRec'));
     console.log('PASS Ordered legacy cookie restoration, appended choices, defaults and legacy axis migration');
 
+    await page.setViewportSize({ width: 1024, height: 800 });
+    await page.locator('.ag-ammo-name').first().click();
+    await page.locator('.ag-all-values').click();
+    await page.locator('.ag-extra-values').waitFor();
+    const detailsPanel = page.locator('.ag-details');
+    for (const locale of ['en', 'de', 'fr', 'ru', 'ar', 'ja']) {
+        await language(locale);
+        await page.locator('.ag-extra-values').waitFor();
+        assert.ok(await detailsPanel.evaluate(element => element.scrollHeight > element.clientHeight), locale);
+        const layout = await summary('details').evaluate(button => {
+            const text = button.querySelector('span');
+            const range = document.createRange();
+            range.selectNodeContents(text);
+            const lines = [...range.getClientRects()];
+            const bounds = button.getBoundingClientRect();
+            const panel = button.closest('.ag-details');
+            return {
+                lines: lines.length,
+                fits: lines.every(line => line.left >= bounds.left - 1 && line.right <= bounds.right + 1),
+                panelOverflow: panel.scrollWidth - panel.clientWidth
+            };
+        });
+        assert.deepEqual(layout, { lines: 1, fits: true, panelOverflow: 0 }, locale);
+    }
+    await page.locator('.ag-all-values').click();
+    await page.locator('.ag-extra-values').waitFor({ state: 'detached' });
+    console.log('PASS Full details attribute label fits on one line with a scrollbar in six locales');
+
     for (const { width, height, lang, theme } of [
         { width: 1440, height: 900, lang: 'en', theme: 'dark' },
         { width: 768, height: 600, lang: 'de', theme: 'light' },

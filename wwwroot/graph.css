@@ -1104,10 +1104,10 @@ the surrounding SPT web panel is unchanged. */
 .ag-axis-controls>label { min-width:80px; }
 .ag-axis-controls select { min-width:0; width:100%; }
 .ag-axis-controls>.ag-attribute-menu { max-width:100%; }
-.ag-details-heading { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-block-end:20px; }
-.ag-details-heading > h2 { margin:0; overflow-wrap:anywhere; }
-.ag-app .ag-details .ag-attribute-menu { flex:0 1 auto; min-width:0; max-width:60%; }
-.ag-app .ag-details .ag-attribute-menu > summary { padding:7px 10px; height:auto; min-height:36px; overflow-wrap:anywhere; }
+.ag-details-heading { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-block-end:20px; }
+.ag-details-heading > h2 { flex:1 1 min-content; min-width:0; margin:0; overflow-wrap:break-word; }
+.ag-details-heading > .ag-attribute-menu { margin-inline-start:auto; }
+.ag-app .ag-details .ag-attribute-menu > summary { padding:7px 10px; height:auto; min-height:36px; white-space:nowrap; }
 .ag-app .ag-details .ag-attribute-menu h2 { text-transform:none; letter-spacing:normal; color:var(--text); }
 @media (max-width:600px) {
     .ag-app .ag-details .ag-attribute-menu > summary { min-height:34px; }

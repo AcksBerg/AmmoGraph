@@ -6,9 +6,11 @@ The accepted starting server was `ebea8b116091f50dc12f5f8b5f62c822270368b1` and 
 
 | Local artifact | SHA-256 |
 |---|---|
-| `artifacts/release-1.0.0-rc.1/AmmoGraph-1.0.0-rc.1.zip` | `07dcc3fc577567eff7690cfef752babe325b6c4fd5097be1f9c8b6dd93ffc09e` |
-| `SPT_Runtime/user/mods/AmmoGraph/AmmoGraph.dll` | `6e2a9c751494739ad9ea5b6035342aa7c7b525a1da789e10031216f0313e761b` |
+| `artifacts/release-1.0.0-rc.1-browser-fix/AmmoGraph-1.0.0-rc.1.zip` | `faf20abd1465f27168891ac935695243a06a658deb1b27e02b1a07ab4e5bda3f` |
+| `SPT_Runtime/user/mods/AmmoGraph/AmmoGraph.dll` | `1914ff7b78071912bb21103842ba99e3ccd37fb138bc4ecd79e2e6bea86f4f3f` |
 | `BepInEx/plugins/AmmoGraph.Client/AmmoGraph.Client.dll` | `c19909bc75f38da05bfb5c69bfdd60ff35f0da5a80f8e7def36ea063cb9f566b` |
+
+The browser acceptance correction keeps the details-panel Attributes label on one line when all values are expanded. The server DLL embeds the corrected stylesheet. The client DLL is bit-identical to the initial RC. The original archive is retained in `artifacts/release-1.0.0-rc.1` with SHA-256 `07dcc3fc577567eff7690cfef752babe325b6c4fd5097be1f9c8b6dd93ffc09e`. [Focused validation](validation.md#browser-acceptance-follow-up)
 
 ## Production changes
 
