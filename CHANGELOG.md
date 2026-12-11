@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.21
+
+- Show each contacted armor component on one hover row with remaining durability, original maximum and percentage. Cartridge details retain repair limits, projectile misses, fragment counts and contacts.
+- Set the right HP axis from the visible damage bars and cumulative damage across the selected trials, with 10% headroom rounded up in 50 HP increments.
+
 ## 0.4.20
 
 - Show only natively contacted armor in the combined plot, permanent interactive legend and cartridge observations. Historical results preserve their equipment and require a fresh run for verified armor contacts.

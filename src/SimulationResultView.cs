@@ -360,7 +360,7 @@ namespace AmmoGraph.Client
             if (needed > 17) flow.ResizeLast(row, needed - 17);
         }
 
-        void AddMetrics(EditorFlow flow, SimulationChartShot shot, float width)
+        void AddMetrics(EditorFlow flow, SimulationChartShot shot, float width, bool detailed = false)
         {
             if (data.Trial == null)
                 Metric(flow, T("Results.FiredTrials"), T("Results.OutOf", shot.Fired, shot.Cohort), width);
@@ -370,18 +370,26 @@ namespace AmmoGraph.Client
             Metric(flow, T("Results.Cumulative"), N(shot.Cumulative, " HP"), width);
             string penetration = T("Results.Missing");
             if (shot.PenetrationSamples > 0)
-                penetration = data.Trial == null ? N(shot.Penetration, "%") + " · " + T("Results.OutOf", shot.Penetrations, shot.PenetrationSamples) :
+            {
+                string outcome = data.Trial == null ? N(shot.Penetration, "%") :
                     T(shot.Penetrations > 0 ? "Results.UnblockedBody" : "Results.NoUnblockedBody");
+                penetration = outcome + " · " + T("Results.OutOf", shot.Penetrations, shot.PenetrationSamples);
+            }
             Metric(flow, T(data.Trial == null ? "Results.Penetration" : "Results.ObservedPenetration"), penetration, width);
             Metric(flow, T("Results.RootsSelected"), T("Results.OutOf", shot.Selected, shot.Roots), width);
-            Metric(flow, T("Results.RootMisses"), shot.Misses.ToString(culture), width);
-            Metric(flow, T("Results.Fragments"), shot.Fragments.ToString(culture), width);
-            Metric(flow, T("Results.Contacts"), shot.Contacts.ToString(culture), width);
+            if (detailed)
+            {
+                Metric(flow, T("Results.RootMisses"), shot.Misses.ToString(culture), width);
+                Metric(flow, T("Results.Fragments"), shot.Fragments.ToString(culture), width);
+                Metric(flow, T("Results.Contacts"), shot.Contacts.ToString(culture), width);
+            }
             foreach (var armor in data.Armor)
             {
                 bool observed = shot.Armor.TryGetValue(armor.Id, out var item);
-                Metric(flow, ArmorName(armor.Path, armor.Template), observed ? N(item.Percent, "%") : T("Results.Missing"), width);
-                if (!observed) continue;
+                string condition = observed ? N(item.Durability) + "/" + N(item.OriginalMax) + " (" + N(item.Percent, "%") + ")" :
+                    T("Results.Missing");
+                Metric(flow, ArmorName(armor.Path, armor.Template), condition, width);
+                if (!detailed || !observed) continue;
                 Metric(flow, T("Results.Condition"), N(item.Durability) + " / " + N(item.RepairMax), width);
                 Metric(flow, T("Results.OriginalMax"), N(item.OriginalMax), width);
                 if (data.Trial == null) Metric(flow, T("Results.ConditionSamples"), item.Samples.ToString(culture), width);
@@ -538,7 +546,7 @@ namespace AmmoGraph.Client
             var scroll = MenuScroll(frame, 42);
             var flow = new EditorFlow(ui, scroll.content);
             float width = Mathf.Min(755, root.rect.width - 20) - 45;
-            AddMetrics(flow, shot, width);
+            AddMetrics(flow, shot, width, detailed: true);
             if (data.Trial is MagazineResult trial && index < trial.Cartridges.Count)
             {
                 var observed = trial.Cartridges[index];

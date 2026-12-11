@@ -199,10 +199,8 @@ namespace AmmoGraph.Client
                 max = Math.Max(max, (blunt ? shot.Blunt ?? 0 : 0) + (impact ? shot.Impact ?? 0 : 0));
                 if (cumulative) max = Math.Max(max, shot.Cumulative);
             }
-            if (max <= 0) return 4;
-            double step = Math.Pow(10, Math.Floor(Math.Log10(max / 4)));
-            double scaled = max / (4 * step);
-            return 4 * step * (scaled <= 1 ? 1 : scaled <= 2 ? 2 : scaled <= 5 ? 5 : 10);
+            // Apply the 10% margin and 50 HP step as an exact ratio before rounding.
+            return Math.Max(50d, Math.Ceiling(max * 11d / 500d) * 50d);
         }
     }
 }

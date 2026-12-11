@@ -21,6 +21,7 @@ internal static class InfrastructureChecks
         EditorConfiguration();
         NativeMagazineConfiguration();
         SimulationChart();
+        SimulationHpAxis();
         Console.WriteLine(checks + " client infrastructure checks passed");
     }
 
@@ -469,13 +470,13 @@ internal static class InfrastructureChecks
             "an unprotected surviving cohort shows all actual shots and no lethal markers");
         var options = new SimulationChartPreferences();
         options.Set(SimulationChartData.Cumulative, false);
-        Require(chart.HpMaximum(options) >= 10 && chart.HpMaximum(options) < 31, "visible HP axis uses visible bars");
+        Require(chart.HpMaximum(options) == 50, "small visible stacks use the 50 HP floor");
         options.Set("armor/never-present", false);
         options.SetAll(new[] { SimulationChartData.Blunt, SimulationChartData.Impact, SimulationChartData.Cumulative,
             chart.Armor[0].Id, chart.Armor[1].Id }, false);
         options.Set(chart.Armor[1].Id, true);
         options.Set(SimulationChartData.MeanDeath, false);
-        Require(options.Visible(chart.Armor[1].Id) && !options.Visible(chart.Armor[0].Id) && chart.HpMaximum(options) == 4 &&
+        Require(options.Visible(chart.Armor[1].Id) && !options.Visible(chart.Armor[0].Id) && chart.HpMaximum(options) == 50 &&
             !options.Visible("armor/never-present") && options.Visible(SimulationChartData.EarliestDeath) &&
             chart.Shots[1].Armor.Count == 2, "hidden series have stable independent keys and remain in hover observations");
         var workspace = ClientJson.Read<LocalWorkspace>(ClientJson.Write(new LocalWorkspace { LatestSimulation = result, SimulationChart = options }), 128);
@@ -493,6 +494,71 @@ internal static class InfrastructureChecks
         Require(!new SimulationChartData(old).Shots[0].Blunt.HasValue && !new SimulationChartData(old).MeasuredArmorContacts &&
             new SimulationChartData(old).Armor.Length == 0 && old.Runs[0].Cartridges[0].Armor.Count == 3,
             "historical armor stays stored and requires a rerun before showing contacted armor");
+    }
+
+    static void SimulationHpAxis()
+    {
+        var limits = new[]
+        {
+            new KeyValuePair<float, int>(0, 50), new KeyValuePair<float, int>(25, 50),
+            new KeyValuePair<float, int>(45, 50), new KeyValuePair<float, int>(50, 100),
+            new KeyValuePair<float, int>(85, 100), new KeyValuePair<float, int>(100, 150),
+            new KeyValuePair<float, int>(157, 200), new KeyValuePair<float, int>(250, 300),
+            new KeyValuePair<float, int>(425, 500), new KeyValuePair<float, int>(700, 800),
+            new KeyValuePair<float, int>(499.99f, 550), new KeyValuePair<float, int>(500, 550),
+            new KeyValuePair<float, int>(500.01f, 600), new KeyValuePair<float, int>(1500, 1650)
+        };
+        var preferences = new SimulationChartPreferences();
+        foreach (var limit in limits)
+        {
+            var chart = new SimulationChartData(HpResult(new[] { HpCartridge(1, 2000, limit.Key, 0) }));
+            Require(chart.HpMaximum(preferences) == limit.Value, $"axis maps {limit.Key} HP to {limit.Value} HP");
+        }
+
+        var stacked = new SimulationChartData(HpResult(new[]
+        {
+            HpCartridge(1, 1000, 80, 80), HpCartridge(2, 840, 60, 60)
+        }));
+        Require(stacked.HpMaximum(preferences) == 350, "cumulative damage uses all fired positions and can set the axis");
+        preferences.Set(SimulationChartData.Cumulative, false);
+        Require(stacked.HpMaximum(preferences) == 200, "both visible segments contribute to the stack");
+        preferences.Set(SimulationChartData.Blunt, false);
+        Require(stacked.HpMaximum(preferences) == 100, "impact alone sets the axis");
+        preferences.Set(SimulationChartData.Blunt, true);
+        preferences.Set(SimulationChartData.Impact, false);
+        Require(stacked.HpMaximum(preferences) == 100, "blunt alone sets the axis");
+        preferences.Set(SimulationChartData.Blunt, false);
+        Require(stacked.HpMaximum(preferences) == 50, "all HP series hidden leaves the 50 HP floor");
+        preferences.Set(SimulationChartData.Cumulative, true);
+        Require(stacked.HpMaximum(preferences) == 350, "cumulative alone sets the axis");
+
+        var mixed = HpResult(new[] { HpCartridge(1, 1000, 425, 0) }, new[] { HpCartridge(1, 1000, 25, 0) });
+        preferences = new SimulationChartPreferences();
+        Require(new SimulationChartData(mixed).HpMaximum(preferences) == 100 &&
+            new SimulationChartData(mixed, mixed.Runs[0]).HpMaximum(preferences) == 500 &&
+            new SimulationChartData(mixed, mixed.Runs[1]).HpMaximum(preferences) == 50,
+            "axis uses aggregated cartridge measurements or the selected trial");
+    }
+
+    static SimulationResult HpResult(CartridgeResult[] first, CartridgeResult[] remaining = null)
+    {
+        var request = new SimulationRequest(Enumerable.Repeat(Template, first.Length), Array.Empty<EquipmentSpec>(), "Eyes");
+        var runs = Enumerable.Range(1, SimulationRequest.MagazineRuns).Select(index =>
+            new MagazineResult(index, index, SimulationStatus.Completed, null, index == 1 ? first : remaining ?? first));
+        return new SimulationResult("fixture", "local", "pose", Array.Empty<string>(), request, SimulationStatus.Completed, null,
+            runs, measuredImpactHealthLoss: true);
+    }
+
+    static CartridgeResult HpCartridge(int shot, float before, float blunt, float impact)
+    {
+        var armor = Array.Empty<ArmorObservation>();
+        var hits = new[]
+        {
+            new ImpactObservation(1, 0, 1, "Head", "Eyes", null, 30, blunt, blunt, true, true, true, true, armor),
+            new ImpactObservation(1, 0, 1, "Head", "Eyes", null, 30, impact, impact, true, true, false, false, armor)
+        };
+        return new CartridgeResult(shot, Template, 20, before, before - (blunt + impact), true, 1, 0, 0,
+            Array.Empty<BodyHealth>(), armor, new[] { new ProjectileObservation(1, 0, 1, false, ProjectileDisposition.Contact) }, hits);
     }
 
     static CartridgeResult ChartCartridge(int shot, string template, bool alive, bool penetrated, bool missed, int trial)

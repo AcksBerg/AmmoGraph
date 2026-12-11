@@ -1,14 +1,16 @@
 # AmmoGraph.Client
 
-An independent BepInEx addon for [AmmoGraph](https://github.com/AcksBerg/AmmoGraph) and SPT. Version 0.4.20 activates from the native out-of-raid Character tab in the lobby and local Hideout. Run and cancel ten native ballistic trials from the Ballistics Simulator, then inspect the combined results chart. The private flight scene supports lobby Character and authorized local Hideout Character, including a retained local Hideout world. The addon suspends its app when you leave Character and restores your workspace when you return. Diagnostics ship with logging disabled. [Runtime diagnostics](docs/runtime-diagnostics.md)
+An independent BepInEx addon for [AmmoGraph](https://github.com/AcksBerg/AmmoGraph) and SPT. Version 0.4.21 activates from the native out-of-raid Character tab in the lobby and local Hideout. Run and cancel ten native ballistic trials from the Ballistics Simulator, then inspect the combined results chart. The private flight scene supports lobby Character and authorized local Hideout Character, including a retained local Hideout world. The addon suspends its app when you leave Character and restores your workspace when you return. Diagnostics ship with logging disabled. [Runtime diagnostics](docs/runtime-diagnostics.md)
 
 Native flight supports the verified Rupture 1.5.4 and ORBIT 3.4.0 health registrations. ORBIT's **Performance logging** setting must be off for isolated flight. Unknown layouts identify the affected native method and patch owners in the simulator.
 
 Open **Ballistics Simulator** to configure virtual protection, review the firing order, and choose a precise target point. Select **Run simulation** to start ten native trials. **Results** shows damage, penetration, condition of contacted armor, lethal-shot markers and individual trials up to the last actual fired cartridge. Use the permanent legend to toggle series and click a chart position to inspect its observations. Input edits disable Results until the current configuration completes a successful run. The workspace keeps the last complete result and visibility preferences. Older results require a fresh simulation to display verified armor contacts.
 
+The cartridge tooltip shows remaining durability out of the original maximum for each contacted component. Click the cartridge for repair limits and detailed native observations. The right HP axis adds 10% headroom to the visible HP series and rounds up in 50 HP increments.
+
 ## Reference Target
 
-Open **Character → AmmoGraph → Ballistics Simulator**. Click the character to select an impact point or drag horizontally to rotate. Rotation is saved as a display preference and preserves the confirmed ray. The simulator shows an unavailable state if the preview cannot initialize safely. Older zone-based drafts require a new point selection. Saved history remains readable.
+Open **Character → AmmoGraph → Ballistics Simulator**. Click the character to select an impact point or drag horizontally to rotate. Rotation is saved as a display preference and preserves the confirmed ray. The simulator shows an unavailable state if the preview cannot initialize safely. Older zone-based drafts require a new point selection. The workspace keeps backward compatibility with existing saved records.
 
 The Magazine editor shows Repeating rows in the same order as the native EFT preset window. Existing patterns and imported presets retain their native cell values and actual feed order.
 
@@ -16,7 +18,7 @@ Workspace edits save together after a short pause while Character is open. If yo
 
 AmmoGraph uses EFT's native Character tab layout. [Hj’s Improved Tab UI](https://sp-mod.com/mod/3412/hjs-improved-tab-ui) is an optional recommendation for tab ordering, visibility, navigation and overflow. Install it separately if you want those features.
 
-The AmmoGraph server mod still runs its website independently. Install a server build that exposes the v1 reference endpoint for server-sourced comparisons. Local presets, saved results, and supported native simulation calls can work without that endpoint.
+The AmmoGraph server mod still runs its website independently. Install a server build that exposes the v1 reference endpoint for Ammo Graph ammunition comparisons. The current simulator workspace, latest complete result and supported native execution remain available without that endpoint.
 
 ## Build and install
 
@@ -30,7 +32,7 @@ SPT_ROOT=/path/to/SPT bash package.sh
 dotnet build AmmoGraph.Client.csproj -c Release -p:SptRoot=/path/to/SPT -p:BuildDiagnostics=false
 ```
 
-Extract the zip over the SPT client root. It places the plugin and its attribution files in `BepInEx/plugins/AmmoGraph.Client/`. Launch SPT and open Character → AmmoGraph. Reference data uses the existing v1 interface and was tested with AmmoGraph server 0.25.7. The plugin GUID is `com.acksberg.ammograph.client`. Remove that plugin directory to uninstall. Settings and saved results are stored separately under `BepInEx/config/AmmoGraph.Client/` and can be kept for reinstalling. The zip contains only the client binary, README, LICENSE and NOTICE.
+Extract the zip over the SPT client root. It places the plugin and its attribution files in `BepInEx/plugins/AmmoGraph.Client/`. Launch SPT and open Character → AmmoGraph. Reference data uses the existing v1 interface and was tested with AmmoGraph server 0.25.7. The plugin GUID is `com.acksberg.ammograph.client`. Remove that plugin directory to uninstall. The local workspace is stored separately under `BepInEx/config/AmmoGraph.Client/` and can be kept for reinstalling. The zip contains only the client binary, README, LICENSE and NOTICE.
 
 Fika is optional. The verified native layout is Fika Client 2.4.6 with Server 2.4.2 on the SPT version above. A Fika server using an explicit client mod list must permit `com.acksberg.ammograph.client` as optional for hosts and peers to install it independently. Normal Fika mod and CRC checks apply. The native adapter refuses an unverified effective patch layout.
 
