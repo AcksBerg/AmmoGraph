@@ -1,7 +1,5 @@
 # AmmoGraph for SPT
 
-Replacement Forge listing draft for review. It draws on the existing public listing and project README. The earlier privately supplied description can be reconciled if it becomes available.
-
 ## English
 
 AmmoGraph lets you compare the ammunition loaded by your SPT installation in your browser and in the native Character menu. Configure a virtual target in the in-game Ballistics Simulator to see how your actual loading pattern performs against its protection.

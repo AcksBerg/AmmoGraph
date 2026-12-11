@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.0.0-rc.1
+## 1.0.0
 
 ### English
 
@@ -21,7 +21,7 @@
 
 ## Previous public releases
 
-The repository comparison baseline is 0.25.7. The existing Forge listing shows 0.25.5 as its latest listed file. [Repository releases](https://github.com/AcksBerg/AmmoGraph/releases) · [Forge release history](https://sp-mod.com/mod/3393/ammo-graph)
+The comparison baseline for 1.0.0 is the public GitHub release 0.25.7. The preceding version listed on The Forge was 0.25.5. [Repository releases](https://github.com/AcksBerg/AmmoGraph/releases) · [Forge release history](https://sp-mod.com/mod/3393/ammo-graph)
 
 - [0.25.7](docs/release-0.25.7.md)
 - [0.25.6](docs/release-0.25.6.md)

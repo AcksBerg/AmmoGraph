@@ -1,6 +1,6 @@
 # AmmoGraph features
 
-These images come from the packaged `1.0.0-rc.1` server and the native client in disposable SPT 4.1.6 installations. Corrections and technical validation are recorded separately. [Release validation](docs/phases/phase-8/validation.md)
+These images come from the packaged `1.0.0-rc.1` server and native client in disposable SPT 4.1.6 installations. The accepted UI carries forward to `1.0.0`. [Validation](docs/phases/phase-8/validation.md)
 
 | Feature | Runtime view |
 |---|---|

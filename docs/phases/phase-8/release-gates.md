@@ -9,7 +9,7 @@
 | E · Unified installation | PASS | Exact clean and upgrade package, retained workspace and diagnostic settings, obsolete asset removal and explicit missing-server fallback. [Evidence](validation.md#clean-installation-and-first-upgrade-check) |
 | F · Website and reference | PASS | Actual SPT server, all 31 locale payloads and 39,990 localized reference outcomes compared, six exact-server browser suites and separate reference rendering suite passed. [Evidence](validation.md#server-and-browser) |
 | G · Local release material | PASS | Exact package and member hashes, archived source, build and installation, public drafts, real screenshots of all twelve subjects, licensing and offline-tested German acceptance. [Delivery report](delivery.md) |
-| H · User acceptance | OPEN | The user evaluates the actual ready package. |
-| Public submission | OPEN | External actions require authorization, including publication and applicable executable scan evidence. |
+| H · User acceptance | PASS | On 2026-12-11 the user accepted the final RC and authorized the 1.0.0 release. [Accepted archive](delivery.md#source-and-archive) |
+| Public submission | OPEN | The user authorized publication. The final executable scan evidence and authenticated publication access are tracked in the [1.0.0 release record](../../release-1.0.0.md). |
 
 [Evidence log](validation.md)

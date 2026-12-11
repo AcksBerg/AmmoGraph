@@ -5,7 +5,7 @@ Compare ammunition loaded by your SPT installation in the browser or from the na
 ## Install on SPT 4.1.6
 
 1. Close EFT and stop the SPT server.
-2. Extract `AmmoGraph-1.0.0-rc.1.zip` into the SPT root containing `SPT_Runtime` and `BepInEx`. Check for `SPT_Runtime/user/mods/AmmoGraph/AmmoGraph.dll` and `BepInEx/plugins/AmmoGraph.Client/AmmoGraph.Client.dll`.
+2. Extract `AmmoGraph-1.0.0.zip` into the SPT root containing `SPT_Runtime` and `BepInEx`. Check for `SPT_Runtime/user/mods/AmmoGraph/AmmoGraph.dll` and `BepInEx/plugins/AmmoGraph.Client/AmmoGraph.Client.dll`.
 3. Start the server and EFT. Open the **AmmoGraph** link from SPT's web panel, or choose **AmmoGraph** in the out-of-raid Character screen.
 
 The ZIP contains both production components. SPT supplies their runtime dependencies. [Compatibility and optional mods](COMPATIBILITY.md)
