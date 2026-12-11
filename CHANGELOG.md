@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.19
+
+- Admit the verified Rupture 1.5.4 and ORBIT 3.4.0 health layouts for detached native flight. ORBIT Performance logging must be off.
+- Keep Rupture's injury tracking outside the detached health contact while preserving native health, armor, redistribution and death processing. Unknown health layouts still report Unsupported.
+
 ## 0.4.18
 
 - Run and cancel the existing ten-trial native simulation from Character.

@@ -79,7 +79,7 @@ internal static class AssemblyChecks
         var stack = game.GetType("EFT.InventoryLogic.StackSlot");
         Calls(stack.Methods.Single(method => method.Name == "PopToNowhere"), "Last", "Remove", "SplitToNowhere");
         var fire = addon.GetType("AmmoGraph.Client.NativeRun").Methods.Single(method => method.Name == "Fire");
-        Calls(fire, "GetAmmoPenetrationPower", "SetShotStatus", "ProcessArmor", "ApplyDamage");
+        Calls(fire, "GetAmmoPenetrationPower", "SetShotStatus", "ProcessArmor", "RequireHealth", "ApplyContact");
         Calls(addon.GetType("AmmoGraph.Client.DiagnosticTarget").Methods.Single(method => method.Name == "ProcessArmor"),
             "ProceedDamageThroughArmor");
         var calls = addon.GetTypes().SelectMany(type => type.Methods).Where(method => method.HasBody)
@@ -198,6 +198,17 @@ internal static class AssemblyChecks
         Require(install.Body.Instructions.Any(instruction => instruction.Operand is FieldReference field && field.Name == "Container"),
             "The effective native item address is checked against the owned destination slot");
         Calls(addon.GetType("AmmoGraph.Client.EffectiveNativeLayout").Methods.Single(method => method.Name == "Unsupported"), "Rejected");
+        var healthLayout = addon.GetType("AmmoGraph.Client.VerifiedDamageLayout");
+        var healthContact = healthLayout.Methods.Single(method => method.Name == "ApplyContact");
+        Calls(healthContact, "RequireOrbitDiagnosticsIdle", "VerifyTarget", "SetHealth", "ApplyDamage");
+        Require(healthContact.Body.ExceptionHandlers.Any(handler => handler.HandlerType == Mono.Cecil.Cil.ExceptionHandlerType.Finally &&
+            healthContact.Body.Instructions.Where(i => i.Offset >= handler.HandlerStart.Offset &&
+                (handler.HandlerEnd == null || i.Offset < handler.HandlerEnd.Offset))
+                .Any(i => i.Operand is MethodReference m && m.Name == "SetHealth")),
+            "The exact Rupture path restores the detached health back-reference in finally");
+        Require(!Methods(healthLayout).Where(method => method.HasBody).SelectMany(References).Any(call =>
+            call.DeclaringType.FullName == "HarmonyLib.Harmony" && call.Name != "GetPatchInfo"),
+            "Health compatibility inspects registration metadata without manipulating foreign Harmony patches");
         Calls(addon.GetType("AmmoGraph.Client.OwnedPhysicsSceneRelease").Methods.Single(method => method.Name == "Release"),
             "UnloadScene", "UnloadSceneAsync");
         Calls(preset.Methods.Single(method => method.Name == "Import"), "Expand");
@@ -321,6 +332,7 @@ internal static class AssemblyChecks
         var application = addon.GetType("AmmoGraph.Client.ClientApplication");
         Calls(One(application, "CanSimulate"), "get_NativeFlightAvailable");
         var flight = addon.GetType("AmmoGraph.Client.FlightMagazine");
+        Calls(One(flight, "BeginCartridge", "System.String"), "VerifyArmor");
         Calls(One(flight, "VerifyPrivateFlight"), "GetComponentsInChildren", "MoveGameObjectToScene", "Simulate", "Enter");
         Require(Methods(flight).Where(method => method.HasBody).SelectMany(References).All(call =>
             call.DeclaringType.FullName != "UnityEngine.Physics" || call.Name == "get_defaultPhysicsScene"),
@@ -340,7 +352,8 @@ internal static class AssemblyChecks
         Require(!References(One(application, "Shutdown", "System.Action`1<System.String>")).Any(call =>
             call.Name == "SaveWorkspace" || call.Name == "Save" || call.Name == "SaveLocal"),
             "Character departure performs no workspace commit");
-        Require(!addon.AssemblyReferences.Any(reference => reference.Name == "Fika.Core"), "Fika remains optional at assembly load");
+        Require(!addon.AssemblyReferences.Any(reference => reference.Name == "Fika.Core" || reference.Name == "Rupture" ||
+            reference.Name == "ORBIT"), "Fika, Rupture and ORBIT remain optional at assembly load");
     }
 
     static IEnumerable<MethodDefinition> Methods(TypeDefinition type) =>

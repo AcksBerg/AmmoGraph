@@ -59,6 +59,7 @@ namespace AmmoGraph.Client
         readonly Stack<OwnedProjectile> projectiles = new Stack<OwnedProjectile>();
 
         internal Item Ammo;
+        internal VerifiedDamageLayout DamageLayout;
         internal bool? AppliedBlunt;
         internal int Roots, Children, FragmentedChildren, Released, HighWater, SuppressedEvents, LocalQueries;
         internal bool Spawning;

@@ -13,7 +13,7 @@ using UnityEngine;
 
 namespace AmmoGraph.Client
 {
-    // Research contract for EFT 40743 and the exact installed Fika client binary.
+    // Flight contracts for EFT 40743 and the verified foreign runtime layouts.
     // These are preflight checks. No foreign patch is ever installed or removed here.
     internal static class EffectiveNativeLayout
     {
@@ -66,13 +66,12 @@ namespace AmmoGraph.Client
             Original(typeof(ArmorComponent), "Deflects", typeof(bool), typeof(Vector3), typeof(Vector3), typeof(Shot)),
             Original(typeof(BodyPartCollider), "ApplyHit", typeof(PlayerHitInfo), typeof(DamageInfo), typeof(ShotId)),
             Original(typeof(ArmorPlateCollider), "ApplyHit", typeof(PlayerHitInfo), typeof(DamageInfo), typeof(ShotId)),
-            Original(typeof(ActiveHealthController), "ApplyDamage", typeof(float), typeof(EBodyPart), typeof(float), typeof(DamageInfo)),
             Original(typeof(Inventory), "GetPutOnArmorsNonAlloc", typeof(void), ArmorList),
             Original(typeof(PlayerBones), "SetArmorPlateCollidersState", typeof(void), typeof(EArmorPlateCollider))
         };
         static Assembly verifiedFikaAssembly;
 
-        internal static bool RequireCompatible()
+        static bool RequireCompatible(out VerifiedDamageLayout damage)
         {
             // Look at the actual patch descriptions on bounded admission/cartridge boundaries.
             // Requiring the complete cache-dependent layout avoids accepting partial installs.
@@ -81,15 +80,22 @@ namespace AmmoGraph.Client
                 contract.Verify(fika);
             foreach (var contract in Plain)
                 contract.Verify(false);
-            if (Revival.HasForeignPatch && !fika)
-                throw Unsupported(Revival.Method);
-            Revival.Verify(Revival.HasForeignPatch);
+            damage = VerifiedDamageLayout.Read(fika, Revival.Match);
             return fika;
+        }
+
+        internal static void RequireCompatible() => RequireCompatible(out _);
+
+        internal static VerifiedDamageLayout RequireHealth(DiagnosticTarget target)
+        {
+            var damage = VerifiedDamageLayout.Read(FikaArmor.Any(contract => contract.HasForeignPatch), Revival.Match);
+            damage.VerifyTarget(target);
+            return damage;
         }
 
         internal static void InitializeArmor(DiagnosticTarget target, IReadOnlyList<ArmorComponent> expected)
         {
-            bool fika = RequireCompatible();
+            bool fika = RequireCompatible(out _);
             if (target.IsYourPlayer || target.GetType() != typeof(DiagnosticTarget) ||
                 target.HealthController.GetType() != typeof(PlayerHealthController) || target.gameObject.activeInHierarchy)
                 throw new InvalidOperationException("The private native target must remain inactive and non-local");
@@ -101,10 +107,12 @@ namespace AmmoGraph.Client
             VerifyOwnedArmor(target, expected, cache);
         }
 
-        internal static void VerifyArmor(DiagnosticTarget target, IReadOnlyList<ArmorComponent> expected)
+        internal static VerifiedDamageLayout VerifyArmor(DiagnosticTarget target, IReadOnlyList<ArmorComponent> expected)
         {
-            if (RequireCompatible())
+            if (RequireCompatible(out var damage))
                 VerifyOwnedArmor(target, expected, (List<ArmorComponent>)ArmorCache.GetValue(target));
+            damage.VerifyTarget(target);
+            return damage;
         }
 
         static void VerifyOwnedArmor(DiagnosticTarget target, IReadOnlyList<ArmorComponent> expected, List<ArmorComponent> cache)
@@ -120,27 +128,37 @@ namespace AmmoGraph.Client
         static Contract Original(Type type, string name, Type returns, params Type[] args) =>
             new Contract(type, name, returns, args, null, null, false);
 
-        static UnsupportedBallisticsException Unsupported(MethodInfo method)
+        internal static UnsupportedBallisticsException Unsupported(MethodInfo method, string reason = null)
         {
             var layout = Harmony.GetPatchInfo(method);
             NativePatchDiagnostics.Rejected("flight", method, layout);
             string owners = layout == null ? "" : string.Join(", ", layout.Owners.OrderBy(value => value).Take(8));
             return new UnsupportedBallisticsException(BallisticCapability.NativeTrajectory,
                 "Flight requires verification with the installed patches on " + method.DeclaringType.Name + "." + method.Name +
-                (owners.Length == 0 ? "" : " [" + owners + "]"));
+                (owners.Length == 0 ? "" : " [" + owners + "]") + (reason == null ? "" : ". " + reason));
         }
 
         static bool VerifiedAssembly(Assembly assembly)
         {
-            if (ReferenceEquals(assembly, verifiedFikaAssembly)) return true;
-            if (assembly.GetName().Name != "Fika.Core" || assembly.ManifestModule.ModuleVersionId != FikaModule ||
+            return VerifiedAssembly(assembly, "Fika.Core", FikaModule, FikaDigest, ref verifiedFikaAssembly);
+        }
+
+        internal static bool VerifiedAssembly(Assembly assembly, string name, Guid module, string digest, ref Assembly cached)
+        {
+            if (ReferenceEquals(assembly, cached)) return true;
+            if (assembly.GetName().Name != name || assembly.ManifestModule.ModuleVersionId != module ||
                 string.IsNullOrEmpty(assembly.Location)) return false;
-            using (var stream = File.OpenRead(assembly.Location))
-            using (var sha = SHA256.Create())
+            try
             {
-                if (BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", "") != FikaDigest) return false;
+                using (var stream = File.OpenRead(assembly.Location))
+                using (var sha = SHA256.Create())
+                {
+                    if (BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", "") != digest) return false;
+                }
             }
-            verifiedFikaAssembly = assembly;
+            catch (IOException) { return false; }
+            catch (UnauthorizedAccessException) { return false; }
+            cached = assembly;
             return true;
         }
 
@@ -177,25 +195,27 @@ namespace AmmoGraph.Client
                     (prefix ? layout.Transpilers.Count : layout.Prefixes.Count) != 0)
                     throw Unsupported(Method);
                 var patches = prefix ? layout.Prefixes : layout.Transpilers;
-                if (patches.Count != 1) throw Unsupported(Method);
-                var patch = patches[0];
+                if (patches.Count != 1 || !Match(patches[0])) throw Unsupported(Method);
+            }
+
+            internal bool Match(Patch patch)
+            {
                 var body = patch.PatchMethod;
                 if (patch.owner != owner || patch.priority != Priority.Normal || patch.before.Length != 0 || patch.after.Length != 0 ||
                     body.DeclaringType.FullName != "Fika.Core.Main.Patches." + patchType ||
                     body.Name != (prefix ? "Prefix" : "Transpile") || !body.IsStatic ||
                     body.ReturnType != (prefix ? typeof(bool) : typeof(IEnumerable<CodeInstruction>)) ||
                     !VerifiedAssembly(body.Module.Assembly))
-                    throw Unsupported(Method);
+                    return false;
                 var actual = body.GetParameters().Select(parameter => parameter.ParameterType);
                 if (owner == RevivalOwner)
                 {
                     var receiver = body.Module.Assembly.GetType("Fika.Core.Main.ClientClasses.ClientHealthController", false);
-                    if (receiver == null || !actual.SequenceEqual(new[] { receiver, typeof(EDamageType) }) ||
-                        !typeof(ActiveHealthController).IsAssignableFrom(receiver) ||
-                        receiver.GetMethod("Kill", new[] { typeof(EDamageType) }) != Method)
-                        throw Unsupported(Method);
+                    return receiver != null && actual.SequenceEqual(new[] { receiver, typeof(EDamageType) }) &&
+                        typeof(ActiveHealthController).IsAssignableFrom(receiver) &&
+                        receiver.GetMethod("Kill", new[] { typeof(EDamageType) }) == Method;
                 }
-                else if (!actual.SequenceEqual(arguments)) throw Unsupported(Method);
+                return actual.SequenceEqual(arguments);
             }
         }
     }

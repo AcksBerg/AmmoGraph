@@ -239,7 +239,7 @@ namespace AmmoGraph.Client
         {
             if (disposed || InFlight || !target.Alive)
                 throw new InvalidOperationException("A native cartridge requires a live idle magazine target");
-            EffectiveNativeLayout.VerifyArmor(target.Target, target.Armor);
+            scope.DamageLayout = EffectiveNativeLayout.VerifyArmor(target.Target, target.Armor);
             var ammo = adapter.Create(template) as Ammo;
             if (ammo == null || ammo.ProjectileCount < 1 || ammo.ProjectileCount > 32 ||
                 ammo.GetItemComponent<ExplosiveAmmoComponent>() != null)
@@ -291,6 +291,8 @@ namespace AmmoGraph.Client
             if (!InFlight)
                 throw new InvalidOperationException("No outstanding cartridge");
             scope.Enter(() => calculator.ManualUpdate(TickDuration));
+            if (callbackFailure is UnsupportedBallisticsException unsupported)
+                throw unsupported;
             if (callbackFailure != null || scope.NativeFailure != null)
                 throw new InvalidOperationException("Scoped native flight failed", callbackFailure ?? scope.NativeFailure);
             if (scope.Active.Count != 0)

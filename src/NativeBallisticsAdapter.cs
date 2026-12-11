@@ -143,7 +143,7 @@ namespace AmmoGraph.Client
             if (flight.AppliedBlunt.HasValue && flight.AppliedBlunt.Value != damage.Blunt)
                 throw new InvalidOperationException("Native contact supplied conflicting damage classifications");
             flight.AppliedBlunt = damage.Blunt;
-            ((ActiveHealthController)_healthController).ApplyDamage(part, damage.Damage, damage);
+            flight.DamageLayout.ApplyContact(this, (ActiveHealthController)_healthController, part, damage);
         }
 
         public override void ShotReactions(DamageInfo damage, EBodyPart part) { }
@@ -243,6 +243,7 @@ namespace AmmoGraph.Client
             if (disposed || !Alive)
                 throw new InvalidOperationException("A shot requires a live diagnostic target");
 
+            var damageLayout = EffectiveNativeLayout.RequireHealth(target);
             var ammo = adapter.Create(template) as Ammo
                 ?? throw new NotSupportedException("Not a loaded cartridge template " + template);
             if (ammo.ProjectileCount != 1)
@@ -279,7 +280,7 @@ namespace AmmoGraph.Client
                     "Projectile passed the plate. Native continuation and underlying body contact are required");
             target.ProcessArmor(ref damage, zone);
 
-            float applied = health.ApplyDamage(zone.Part, damage.Damage, damage);
+            float applied = damageLayout.ApplyContact(target, health, zone.Part, damage);
             return new ShotObservation(initialDamage, pen, damage.Damage, applied, stopped, Alive, matching,
                 armor.Select((component, index) => ObserveArmor(index, armorBefore[index])).ToArray(),
                 NativeBallisticsAdapter.Parts.Select(Health).ToArray(), NativeBallisticsAdapter.Parts.Where(Destroyed).ToArray());

@@ -18,7 +18,7 @@ namespace AmmoGraph.Client
 {
     public sealed partial class NativeBallisticsAdapter
     {
-        const string AdapterVersion = "native-eft/0.1.3";
+        const string AdapterVersion = "native-eft/0.1.4";
         static NativeHitZoneCatalog catalog;
         NativeSimulation execution;
         bool disposed;

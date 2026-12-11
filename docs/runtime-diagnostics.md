@@ -1,6 +1,6 @@
 # AmmoGraph.Client runtime diagnostics
 
-The 0.4.18 archive supports diagnostics through the existing BepInEx plugin configuration. Exit EFT before replacing the DLL. Keep any earlier DLL outside the plugins directory. The same workspace and plugin GUID are used. Diagnostic modes require no launcher arguments.
+The 0.4.19 archive supports diagnostics through the existing BepInEx plugin configuration. Exit EFT before replacing the DLL. Keep any earlier DLL outside the plugins directory. The same workspace and plugin GUID are used. Diagnostic modes require no launcher arguments.
 
 The main plugin initializes only in the authorized native Character context. The first generation can log `workspace load completed` and each coalesced synchronous menu save can log `workspace save completed`, with elapsed milliseconds. Character departure retires that generation. The next Character visit can produce a new diagnostics session. A pending edit remains detached during loading and play, so the workspace log records its save only after a new authorized menu generation. Production diagnostics are disabled by default.
 
@@ -24,7 +24,9 @@ For Hideout reports, record whether Character was opened from the overhead view 
 
 ## Coverage and flight compatibility
 
-With `DiagnosticStartupMode = Full` and `EnableLifecycleLogging = true`, search for `native compatibility`. Each entry identifies the affected capability, exact original method, patch kind, owner, patch method, assembly identity and module identifier. A `refused` entry indicates that the capability stopped before executing the unverified method. An `effective-equipment` entry records a patch on a construction or slot operation used through the native API. The detached result is checked during that operation. Identical records appear once per diagnostic session, subject to the 16-record limit. Report the exact entry and the action that produced it.
+With `DiagnosticStartupMode = Full` and `EnableLifecycleLogging = true`, search for `native compatibility`. Each entry identifies the affected capability, exact original method, patch kind, owner, patch method, assembly and module identity, Harmony priority, before/after constraints and order within its kind. A `refused` entry identifies the incompatible layout or effective context. An `effective-equipment` entry describes a native construction or slot patch whose detached result is checked. Identical records appear once per diagnostic session, subject to the 16-record limit. Report the exact entry and the action that produced it.
+
+The verified Rupture 1.5.4 and ORBIT 3.4.0 health layouts work in admitted Character. ORBIT must have its **Performance logging** setting off because the installed wrappers count native calls in shared diagnostics even outside a Ghost Mode victim scope. The simulator displays that setting requirement separately in the refusal detail. Other ORBIT settings and the native raid lifecycle keep their normal behavior.
 
 ## Thumbnail acquisition
 
