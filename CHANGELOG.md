@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.24
+
+- Show the Simulator's equipment-conflict confirmation when importing protective equipment from a native item context menu. Confirming replaces the conflicting virtual equipment and preserves the imported item's configuration and condition.
+- Shorten template search placeholders. Align cartridge tooltip attributes, values and comparison deltas in columns, and display the explicit firing order as a table.
+
 ## 0.4.23
 
 - Add native out-of-raid context actions for reference ammunition, ammunition packages, loaded magazines and supported protective equipment.

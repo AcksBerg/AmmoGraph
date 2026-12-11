@@ -333,23 +333,45 @@ namespace AmmoGraph.Client
                     Error(new EditorIssue("Editor.SlotRejected", path.Last()));
                     return false;
                 }
-                var equipment = EditorDraft.Replace(baseline.Equipment, path, native.Default(path.Last(), id));
-                var issue = native.EquipmentIssue(equipment, false);
-                if (issue == null)
-                {
-                    InvalidateInspections(path);
-                    Commit(EditorDraft.WithEquipment(baseline, equipment));
-                    return true;
-                }
-                if (issue.Key == "Editor.Conflict" && ProposeConflict(baseline, equipment, path, id, issue)) return false;
-                Error(issue);
-                return false;
+                return ApplyEquipment(baseline, path, native.Default(path.Last(), id), requireComplete: false);
             }
             catch (Exception error)
             {
                 Error(NativeEditorData.Issue(error));
                 return false;
             }
+        }
+
+        internal void ImportProtection(EquipmentSpec protection)
+        {
+            if (application.State.Simulation.Running)
+            {
+                NativeItemMenus.Warn("Import.SimulationRunning");
+                return;
+            }
+            ShowResults(false);
+            if (native == null)
+            {
+                Error(serviceIssue ?? new EditorIssue(application.NativeAvailabilityIssue ?? "Editor.CatalogLoading"));
+                return;
+            }
+            try { ApplyEquipment(Draft, new[] { protection.Slot }, protection, requireComplete: true); }
+            catch (Exception error) { Error(NativeEditorData.Issue(error)); }
+        }
+
+        bool ApplyEquipment(SimulationRequest baseline, string[] path, EquipmentSpec item, bool requireComplete)
+        {
+            var equipment = EditorDraft.Replace(baseline.Equipment, path, item);
+            var issue = native.EquipmentIssue(equipment, requireComplete);
+            if (issue != null)
+            {
+                if (issue.Key != "Editor.Conflict" || !ProposeConflict(baseline, equipment, path, item.Template, issue, requireComplete))
+                    Error(issue);
+                return false;
+            }
+            InvalidateInspections(path);
+            Commit(EditorDraft.WithEquipment(baseline, equipment));
+            return true;
         }
 
         EditorSlot SlotAt(IReadOnlyList<EquipmentSpec> equipment, string[] path)

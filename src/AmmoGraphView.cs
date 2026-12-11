@@ -290,13 +290,14 @@ namespace AmmoGraph.Client
             if (request != null && (catalog != null || request.VariantId == null))
             {
                 application.State.TakeNavigation();
-                if ((request.Simulation != null || request.Magazine != null) && request.VariantId == null)
+                if (request.VariantId != null)
+                    Navigate(request.VariantId);
+                else if (request.Protection != null || request.Simulation != null || request.Magazine != null)
                 {
                     Show(TabGraphMode.Simulator);
-                    application.QueueGraphSave();
+                    if (request.Protection != null) editor.ImportProtection(request.Protection);
+                    else application.QueueGraphSave();
                 }
-                else if (request.VariantId != null)
-                    Navigate(request.VariantId);
             }
 
             if (Mode == TabGraphMode.Simulator)
@@ -604,20 +605,11 @@ namespace AmmoGraph.Client
                 tooltipAvailableWidth = availableWidth;
                 EditorFlow.Clear(tooltipRows);
                 var flow = new EditorFlow(Ui, tooltipRows);
-                var heading = Ui.Label(flow.Row(23), tooltipAmmo.Name, 17);
-                heading.color = GraphUi.Accent;
-                heading.overflowMode = TextOverflowModes.Overflow;
-                GraphUi.Anchor(heading.rectTransform, 0, 0, 1, 1, 6, 0, -6, 0);
-                float nameWidth = Mathf.Ceil(heading.GetPreferredValues(tooltipAmmo.Name, float.PositiveInfinity, float.PositiveInfinity).x);
-                const float headingPadding = 24;
-                tooltipWidth = Mathf.Min(availableWidth, Mathf.Max(375, nameWidth + headingPadding));
-                float headingWidth = tooltipWidth - headingPadding;
-                if (nameWidth > headingWidth) heading.fontSize *= headingWidth / nameWidth;
+                tooltipWidth = flow.TooltipHeading(tooltipAmmo.Name, availableWidth);
                 float contentWidth = tooltipWidth - 12;
                 if (options.Count > 1)
                     flow.Wrapped(string.Format(catalog.Culture, T("Graph.GroupHint"), options.Count), contentWidth, GraphUi.Muted);
-                AddReferenceMetrics(flow, tooltipAmmo, catalog.Reference.FindVariant(tooltipBaseline),
-                    catalog.TooltipKeys(preferences), contentWidth, false);
+                flow.ReferenceMetrics(catalog, tooltipAmmo, preferences, text, contentWidth);
                 tooltipHeight = flow.Height + 9;
             }
             float width = tooltipWidth;
@@ -631,17 +623,6 @@ namespace AmmoGraph.Client
             GraphUi.Anchor(tooltipFrame, plotPanel.pivot.x, plotPanel.pivot.y, plotPanel.pivot.x, plotPanel.pivot.y,
                 origin.x, origin.y, origin.x + width, origin.y + height);
             tooltipFrame.gameObject.SetActive(true);
-        }
-
-        void AddReferenceMetrics(EditorFlow flow, ReferenceAmmo ammo, ReferenceAmmo baseline,
-            IEnumerable<string> keys, float width, bool showUnits)
-        {
-            foreach (string key in keys)
-            {
-                var delta = catalog.Compare(baseline, ammo, key);
-                flow.Metric(catalog.MetricLabel(key, text), catalog.Display(ammo, key, preferences, text, showUnits),
-                    width, baseline == null ? null : catalog.DeltaText(delta).TrimStart(), delta?.Quality ?? 0);
-            }
         }
 
         void UpdateDetails()
@@ -675,7 +656,8 @@ namespace AmmoGraph.Client
             var flow = new EditorFlow(Ui, detailsScroll.content);
             float width = Mathf.Max(150, details.rect.width - 26);
             if (baseline != null) flow.Wrapped(T("Graph.Pinned") + " " + baseline.Name, width, GraphUi.Ink);
-            AddReferenceMetrics(flow, ammo, baseline, stats.Distinct().Where(key => catalog.Metric(key) != null), width, true);
+            flow.ReferenceMetrics(catalog, ammo, preferences, text, width,
+                stats.Distinct().Where(key => catalog.Metric(key) != null), showUnits: true);
             if (localObservation != null && localObservation.Status == LocalTemplateStatus.Different)
             {
                 var values = new Dictionary<string, object>

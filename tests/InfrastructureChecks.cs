@@ -123,12 +123,14 @@ internal static class InfrastructureChecks
         preferences.YAxis = "DisabledAxis";
         preferences.AxisAttributes = new[] { "Damage" };
         preferences.TooltipAttributes = Array.Empty<string>();
-        Require(catalog.AmmoTooltip(sorted[0], preferences, localization) == "Candidate\nDamage 64",
+        Require(catalog.TooltipKeys(preferences).SequenceEqual(new[] { "Damage" }),
             "shared tooltip falls back to the effective plotted axes when stored axes are unavailable");
         preferences.TooltipAttributes = new[] { "ShotsToKillClass1", "Damage", "Damage", "missing-metric" };
         Require(catalog.TooltipKeys(preferences).SequenceEqual(new[] { "ShotsToKillClass1", "Damage" }) &&
-            catalog.AmmoTooltip(sorted[0], preferences, localization) == "Candidate\nSTK 100\nDamage 64",
-            "structured and plain tooltip consumers share valid configured keys in order");
+            catalog.TooltipKeys(preferences).Select(key => catalog.Display(sorted[0], key, preferences, localization))
+                .SequenceEqual(new[] { "100", "64" }), "tooltip metrics preserve configured order and display values");
+        Require(localization["Editor.Search"] == "Search..." && new ClientText("de")["Editor.Search"] == "Suchen...",
+            "all template pickers share a short localized search placeholder");
         Require(GraphCatalog.AmmoPickerStat(catalog, reference.FindCartridge(Missing), "Damage", "Editor.DamageAbbreviation",
                 preferences, localization) == "DMG 64" &&
             GraphCatalog.AmmoPickerStat(catalog, reference.FindCartridge("missing-cartridge"), "Damage", "Editor.DamageAbbreviation",

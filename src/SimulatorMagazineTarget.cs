@@ -359,8 +359,7 @@ namespace AmmoGraph.Client
                 {
                     if (ReferenceEquals(DisplayPattern.Cells[index], group)) SetPatternCell(index, null);
                 };
-                var ammo = reference?.Reference.Data.Ammunition.FirstOrDefault(entry =>
-                    entry.Variant != "pellet" && entry.TemplateId == group.Template);
+                var ammo = reference?.Reference.FindCartridge(group.Template);
                 if (ammo != null)
                     input.Tooltip = over =>
                     {
@@ -454,8 +453,9 @@ namespace AmmoGraph.Client
             ClearProtectionTip();
             var entries = FiringRows().ToArray();
             if (entries.Length == 0) return;
+            const int headingHeight = 62, rowHeight = 28;
             float width = Mathf.Min(388, root.rect.width - 8);
-            float height = Mathf.Min(310, root.rect.height - 8, 41 + entries.Length * 28);
+            float height = Mathf.Min(310, root.rect.height - 8, headingHeight + 4 + entries.Length * rowHeight);
             var bounds = PopupBounds(anchor);
             float x = bounds.xMax + 4 + width <= root.rect.width ? bounds.xMax + 4 : bounds.xMin - width - 4;
             if (x < 0 && (bounds.yMax + height + 4 < root.rect.height || bounds.yMin > height + 4))
@@ -472,10 +472,12 @@ namespace AmmoGraph.Client
             var top = GraphUi.Rect("Firing order header", firingPopup);
             EditorFlow.Place(top, 0, 1, 0, 34);
             RowLabel(top, 0, 1, T("Editor.Order") + " · " + Draft.FiringOrder.Count, 16, GraphUi.Accent);
+            var columns = GraphUi.Rect("Firing order columns", firingPopup);
+            GraphUi.Anchor(columns, 0, 1, 1, 1, 3, -headingHeight, -18, -34);
+            DrawFiringRow(columns, T("Editor.OrderShots"), T("Editor.OrderCartridge"), null, GraphUi.Muted, GearBackground);
             var scroll = GraphUi.Scroll(firingPopup, "Firing groups", false, true);
-            GraphUi.Anchor(EditorFlow.Rect(scroll), 0, 0, 1, 1, 3, 3, -3, -37);
-            if (41 + entries.Length * 28 > height) GraphUi.AddVerticalScrollbar(scroll);
-            ContinuousRows.Attach(scroll, 28).Set(entries, false);
+            GraphUi.Anchor(EditorFlow.Rect(scroll), 0, 0, 1, 1, 3, 3, -3, -headingHeight);
+            ContinuousRows.Attach(scroll, rowHeight).Set(entries, false);
         }
 
         void TickFiringOrder()
@@ -502,10 +504,27 @@ namespace AmmoGraph.Client
             {
                 int first = shot;
                 shot += group.Count;
-                yield return new ContinuousRows.Entry("shot" + first, row => RowLabel(row, 0, 1,
-                    Prefix(first, group.Count) + "   " + (native.Describe(group.Template)?.ShortName ?? group.Template) +
-                    (first == 1 ? "  ·  " + T("Editor.First") : ""), 15, first == 1 ? GraphUi.Accent : GraphUi.Ink));
+                yield return new ContinuousRows.Entry("shot" + first, row => DrawFiringRow(row, Prefix(first, group.Count),
+                    native.Describe(group.Template)?.ShortName ?? group.Template, first == 1 ? T("Editor.First") : null,
+                    first == 1 ? GraphUi.Accent : GraphUi.Ink, GraphUi.Panel));
             }
+        }
+
+        void DrawFiringRow(RectTransform parent, string shots, string cartridge, string note, Color color, Color background)
+        {
+            var row = GraphUi.Rect("Firing order row", parent);
+            GraphUi.Anchor(row, 0, 0, 1, 1);
+            GraphUi.Paint(row, background);
+            var position = ui.Label(row, shots, 15, TextAlignmentOptions.MidlineRight);
+            position.color = color;
+            GraphUi.Anchor(position.rectTransform, 0, 0, 0, 1, 6, 0, 83, 0);
+            var name = ui.Label(row, cartridge, 15);
+            name.color = color;
+            GraphUi.Anchor(name.rectTransform, 0, 0, 1, 1, 98, 0, note == null ? -8 : -105, 0);
+            if (note == null) return;
+            var annotation = ui.Label(row, note, 13, TextAlignmentOptions.MidlineRight);
+            annotation.color = GraphUi.Muted;
+            GraphUi.Anchor(annotation.rectTransform, 1, 0, 1, 1, -101, 0, -6, 0);
         }
 
         void OpenGamePresets(RectTransform anchor)

@@ -1,6 +1,6 @@
 # AmmoGraph.Client
 
-An independent BepInEx addon for [AmmoGraph](https://github.com/AcksBerg/AmmoGraph) and SPT. Version 0.4.23 activates from the native out-of-raid Character tab in the lobby and local Hideout. Run and cancel ten native ballistic trials from the Ballistics Simulator, then inspect the combined results chart. The private flight scene supports lobby Character and authorized local Hideout Character, including a retained local Hideout world. The addon suspends its app when you leave Character and restores your workspace when you return. Diagnostics ship with logging disabled. [Runtime diagnostics](docs/runtime-diagnostics.md)
+An independent BepInEx addon for [AmmoGraph](https://github.com/AcksBerg/AmmoGraph) and SPT. Version 0.4.24 activates from the native out-of-raid Character tab in the lobby and local Hideout. Run and cancel ten native ballistic trials from the Ballistics Simulator, then inspect the combined results chart. The private flight scene supports lobby Character and authorized local Hideout Character, including a retained local Hideout world. The addon suspends its app when you leave Character and restores your workspace when you return. Diagnostics ship with logging disabled. [Runtime diagnostics](docs/runtime-diagnostics.md)
 
 Native flight supports the verified Rupture 1.5.4 and ORBIT 3.4.0 health registrations. ORBIT's **Performance logging** setting must be off for isolated flight. Unknown layouts identify the affected native method and patch owners in the simulator.
 
@@ -20,7 +20,7 @@ Workspace edits save together after a short pause while Character is open. If yo
 
 Right-click a supported cartridge or filled ammunition box and choose **Show in Ammo Graph**. For a box with several cartridge types, choose the entry for the cartridge and count you want. Graph navigation uses the server reference catalog and can temporarily reveal a cartridge hidden by your exclusions.
 
-Choose **Import into Ballistics Simulator** on a loaded magazine or supported protective item. A magazine keeps its exact firing order and loaded count. Protective equipment replaces its matching virtual root and keeps its installed components, condition and supported toggles. Conflicting configurations display an error and retain the current draft. Run the simulation manually from the existing Simulator controls.
+Choose **Import into Ballistics Simulator** on a loaded magazine or supported protective item. A magazine keeps its exact firing order and loaded count. Protective equipment replaces its matching virtual root and keeps its installed components, condition and supported toggles. If the equipment conflicts with another virtual item, the Simulator asks before removing that item. Cancel keeps the current equipment. Run the simulation manually from the existing Simulator controls.
 
 AmmoGraph uses EFT's native Character tab layout. [Hj’s Improved Tab UI](https://sp-mod.com/mod/3412/hjs-improved-tab-ui) is an optional recommendation for tab ordering, visibility, navigation and overflow. Install it separately if you want those features.
 

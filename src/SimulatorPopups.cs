@@ -134,19 +134,14 @@ namespace AmmoGraph.Client
 
         void ShowMagazineAmmoTip(RectTransform owner, ReferenceAmmo ammo, bool loadingCell = false)
         {
-            if (reference == null) return;
-            var content = reference.AmmoTooltip(ammo, application.State.Graph, text);
-            if (string.IsNullOrWhiteSpace(content)) return;
-            BeginProtectionTip(owner);
-            const int width = 300;
-            var tooltip = ui.Label(protectionTip, content, 15, TextAlignmentOptions.TopLeft);
-            tooltip.enableWordWrapping = true;
-            float height = tooltip.GetPreferredValues(content, width - 18, 4096).y + 16;
-            GraphUi.Anchor(tooltip.rectTransform, 0, 0, 1, 1, 9, 5, -9, -6);
+            if (reference == null || root.rect.width <= 38) return;
+            var flow = BeginProtectionTip(owner);
+            float width = flow.TooltipHeading(ammo.Name, root.rect.width - 8);
+            flow.ReferenceMetrics(reference, ammo, application.State.Graph, text, width);
             var bounds = PopupBounds(owner);
             float x = loadingCell ? bounds.center.x :
                 bounds.xMax + width + 6 < root.rect.width ? bounds.xMax + 6 : bounds.xMin - width - 6;
-            PlaceWindow(protectionTip, new Vector2(x, bounds.yMin), width, height);
+            PlaceWindow(protectionTip, new Vector2(x, bounds.yMin), width, flow.Height + 4);
         }
 
         void DrawCatalogImage(RectTransform parent, string template)
@@ -162,7 +157,8 @@ namespace AmmoGraph.Client
             internal EquipmentSpec Item;
         }
 
-        bool ProposeConflict(SimulationRequest baseline, EquipmentSpec[] proposed, string[] selected, string candidate, EditorIssue problem)
+        bool ProposeConflict(SimulationRequest baseline, EquipmentSpec[] proposed, string[] selected, string candidate,
+            EditorIssue problem, bool requireComplete)
         {
             var alternatives = Removable(baseline.Equipment, Array.Empty<string>(), selected)
                 .OrderBy(item => Descendants(item.Item).Count()).Take(48).ToArray();
@@ -172,7 +168,7 @@ namespace AmmoGraph.Client
                 if (++checks > 96) break;
                 IReadOnlyList<EquipmentSpec> result = proposed;
                 foreach (var removal in removals) result = EditorDraft.Replace(result, removal.Path, null);
-                if (native.EquipmentIssue(result, false) != null) continue;
+                if (native.EquipmentIssue(result, requireComplete) != null) continue;
                 var outcome = result;
                 var names = removals.Select(removal => new
                 {
@@ -188,7 +184,8 @@ namespace AmmoGraph.Client
                 RuntimeDiagnostics.Current?.Event("Protection conflict: " + detail.Substring(0, Math.Min(detail.Length, 280)));
                 Confirm(T("Editor.ConflictTitle"), message, () =>
                 {
-                    if (!ReferenceEquals(Draft, baseline) || native.EquipmentIssue(outcome, false) != null)
+                    if (!ReferenceEquals(Draft, baseline) || application.State.Simulation.Running ||
+                        native.EquipmentIssue(outcome, requireComplete) != null)
                     {
                         Error(new EditorIssue("Editor.ConflictChanged"));
                         return;

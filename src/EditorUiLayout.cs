@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using EFT.InventoryLogic;
 using TMPro;
 using UnityEngine;
@@ -43,6 +44,31 @@ namespace AmmoGraph.Client
             GraphUi.Anchor(label.rectTransform, 0, 0, 1, 1, 5, 0, -5, 0);
             float height = label.GetPreferredValues(value, Mathf.Max(30, width - 10), 10000).y + 3;
             if (height > 18) ResizeLast(row, height - 18);
+        }
+
+        internal float TooltipHeading(string caption, float availableWidth)
+        {
+            var heading = ui.Label(Row(23), caption, 17);
+            heading.color = GraphUi.Accent;
+            heading.overflowMode = TextOverflowModes.Overflow;
+            GraphUi.Anchor(heading.rectTransform, 0, 0, 1, 1, 6, 0, -6, 0);
+            float nameWidth = Mathf.Ceil(heading.GetPreferredValues(caption, float.PositiveInfinity, float.PositiveInfinity).x);
+            const float padding = 24;
+            float width = Mathf.Min(availableWidth, Mathf.Max(375, nameWidth + padding));
+            if (nameWidth > width - padding) heading.fontSize *= (width - padding) / nameWidth;
+            return width;
+        }
+
+        internal void ReferenceMetrics(GraphCatalog catalog, ReferenceAmmo ammo, GraphPreferences preferences, ClientText text,
+            float width, IEnumerable<string> keys = null, bool showUnits = false)
+        {
+            var baseline = catalog.Reference.FindVariant(preferences.ComparisonVariant);
+            foreach (string key in keys ?? catalog.TooltipKeys(preferences))
+            {
+                var delta = catalog.Compare(baseline, ammo, key);
+                Metric(catalog.MetricLabel(key, text), catalog.Display(ammo, key, preferences, text, showUnits),
+                    width, baseline == null ? null : catalog.DeltaText(delta).TrimStart(), delta?.Quality ?? 0);
+            }
         }
 
         internal void Metric(string name, string value, float width, string difference = null, int quality = 0)

@@ -179,31 +179,25 @@ namespace AmmoGraph.Client
         {
             var state = Application.State;
             var simulation = state.Simulation;
-            if (request.Magazine != null || request.Protection != null)
+            if ((request.Magazine != null || request.Protection != null) && simulation.Running)
             {
-                if (simulation.Running)
-                {
-                    NativeItemMenus.Warn("Import.SimulationRunning");
-                    return;
-                }
+                NativeItemMenus.Warn("Import.SimulationRunning");
+                return;
+            }
+            if (request.Magazine != null)
+            {
                 var draft = simulation.Draft ?? EditorDraft.Empty;
                 using (var native = new NativeEditorData())
                 {
-                    var candidate = request.Magazine != null ? EditorDraft.Import(draft, request.Magazine) :
-                        EditorDraft.WithEquipment(draft, EditorDraft.Replace(draft.Equipment, new[] { request.Protection.Slot }, request.Protection));
-                    var issue = request.Magazine != null ? native.MagazineIssue(candidate) : native.EquipmentIssue(candidate.Equipment, true);
+                    var issue = native.MagazineIssue(EditorDraft.Import(draft, request.Magazine));
                     if (issue != null)
                     {
                         runtime?.Event("item import refused key=" + issue.Key);
                         NativeItemMenus.Warn(issue.Key, issue.Detail);
                         return;
                     }
-                    if (request.Protection != null) request = new NavigationRequest(simulation: candidate);
-                    else
-                    {
-                        string caliber = native.Describe(request.Magazine.FiringOrder[0])?.Caliber;
-                        if (!string.IsNullOrEmpty(caliber)) state.SimulatorCaliber = caliber;
-                    }
+                    string caliber = native.Describe(request.Magazine.FiringOrder[0])?.Caliber;
+                    if (!string.IsNullOrEmpty(caliber)) state.SimulatorCaliber = caliber;
                 }
             }
             state.Navigate(request);

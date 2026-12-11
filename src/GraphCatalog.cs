@@ -64,13 +64,6 @@ namespace AmmoGraph.Client
         internal string CaliberName(ReferenceAmmo ammo, GraphPreferences preferences, ClientText text) =>
             CaliberName(Caliber(ammo.CaliberId), preferences, text);
 
-        internal string AmmoTooltip(ReferenceAmmo candidate, GraphPreferences preferences, ClientText text)
-        {
-            var baseline = Reference.FindVariant(preferences.ComparisonVariant);
-            return candidate.Name + "\n" + string.Join("\n", TooltipKeys(preferences).Select(key =>
-                MetricLabel(key, text) + " " + Display(candidate, key, preferences, text) + DeltaText(Compare(baseline, candidate, key))));
-        }
-
         internal IEnumerable<string> TooltipKeys(GraphPreferences preferences)
         {
             var attributes = preferences.TooltipAttributes;
