@@ -19,4 +19,16 @@
     <Reference Include="SPTarkov.Common"><HintPath>$(SptRuntime)/SPTarkov.Common.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="SemanticVersioning"><HintPath>$(SptRuntime)/SemanticVersioning.dll</HintPath><Private>false</Private></Reference>
   </ItemGroup>
+  <!-- The Forge reads literal version assignments from constructor IL. -->
+  <Target Name="GenerateProductVersion" BeforeTargets="CoreCompile">
+    <WriteLinesToFile
+      File="$(IntermediateOutputPath)ProductVersion.g.cs"
+      Lines="namespace AmmoGraph%3B internal static class ProductVersion { internal const string Value = &quot;$(Version)&quot;%3B }"
+      Overwrite="true"
+      WriteOnlyWhenDifferent="true" />
+    <ItemGroup>
+      <Compile Include="$(IntermediateOutputPath)ProductVersion.g.cs" />
+      <FileWrites Include="$(IntermediateOutputPath)ProductVersion.g.cs" />
+    </ItemGroup>
+  </Target>
 </Project>

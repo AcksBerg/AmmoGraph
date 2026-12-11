@@ -1,16 +1,9 @@
 using SPTarkov.Server.Core.Models.Spt.Mod;
 using SPTarkov.Server.Web;
-using System.Reflection;
 using Version = SemanticVersioning.Version;
 using Range = SemanticVersioning.Range;
 
 namespace AmmoGraph;
-
-internal static class ProductVersion
-{
-    internal static string Value { get; } = typeof(ProductVersion).Assembly
-        .GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion;
-}
 
 public record Metadata : IModMetadata, IModBlazorMetadata
 {

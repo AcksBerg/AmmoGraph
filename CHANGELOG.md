@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.1
+
+- The server DLL declares its mod version as a compile-time literal so The Forge can verify the archive. Both components derive their version from the shared build configuration.
+- Die Server-DLL enthält die Mod-Version als Compilezeit-Konstante, damit The Forge das Archiv verifizieren kann. Beide Komponenten beziehen ihre Version aus der gemeinsamen Build-Konfiguration.
+
 ## 1.0.0
 
 ### English

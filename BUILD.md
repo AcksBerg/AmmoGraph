@@ -6,7 +6,7 @@ The server project targets .NET 10. The client targets .NET Standard 2.1 for the
 SPT_ROOT=/path/to/SPT bash package.sh
 ```
 
-Set `SPT_RUNTIME` if the server runtime is in a separate directory. Set `DOTNET` to the SDK executable if it is outside `PATH`. `Directory.Build.props` declares the shared semantic version. Both assemblies report `1.0.0` as their informational product version and use `1.0.0.0` as their assembly version. Server metadata, the reference API and the BepInEx startup list also report `1.0.0`. The unified output goes to `artifacts/` unless the package command is given an output directory.
+Set `SPT_RUNTIME` if the server runtime is in a separate directory. Set `DOTNET` to the SDK executable if it is outside `PATH`. `Directory.Build.props` declares the shared semantic version. The server build embeds that version as a compile-time literal in the mod metadata so The Forge can read it from the DLL. In a stable build, server metadata, the reference API and the BepInEx startup list report the same version. The unified output goes to `artifacts/` unless the package command is given an output directory.
 
 ```bash
 dotnet build AmmoGraph.csproj -c Release -p:SptRuntime=/path/to/SPT/SPT_Runtime
