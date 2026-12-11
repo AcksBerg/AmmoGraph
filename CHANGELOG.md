@@ -1,0 +1,34 @@
+# Changelog
+
+## 1.0.0-rc.1
+
+### English
+
+- AmmoGraph now ships its SPT server mod and native Character tab in one archive. The browser keeps its ammunition graph, comparisons and saved graph preferences. The interactive Ballistics Simulator has moved to the game. Both graphs still show standardized reference Shots to Kill by armor class.
+- The in-game Ammo Graph provides caliber filters, ammunition search, configurable chart attributes and table columns, and pinned comparisons. The catalog reflects ammunition loaded by the SPT server, including supported modded templates.
+- The native simulator runs ten independent trials with virtual equipment, mixed magazines, native magazine presets and a precise hit on the Reference Target. The results chart shows observed damage, penetration, armor wear, kills and lethal-shot markers. Hover a shot for its observations or select a trial to inspect it separately.
+- Supported cartridges and ammunition boxes open directly in Ammo Graph. Loaded magazines import their exact firing order and loaded count. Compatible protection imports its installed parts and condition. These actions read the source items and apply edits to the virtual setup.
+- The workspace retains the current configuration, chart preferences and latest completed result. AmmoGraph is available in supported out-of-raid menus, including local Hideout Character. See the verified environments and ORBIT logging requirement before using optional mods.
+- Upgrading from two separate installations requires replacing both DLLs and removing the obsolete browser simulator script. Keep the existing graph settings and client workspace. [Upgrade instructions](README.md#upgrade-from-separate-installations) · [Compatibility](COMPATIBILITY.md)
+
+### Deutsch
+
+- Servermod und nativer Character-Reiter kommen zusammen in einem Archiv. Das Munitionsdiagramm im Browser bleibt verfügbar. Der interaktive Ballistik-Simulator befindet sich im Spiel. Standardisierte Referenzwerte zu Schüssen bis zum Kill bleiben in beiden Diagrammen erhalten.
+- Das native Munitionsdiagramm bietet Kaliberfilter, Suche, konfigurierbare Attribute und Tabellen sowie einen angehefteten Vergleich.
+- Der Simulator führt zehn unabhängige Versuche mit virtueller Ausrüstung, gemischten Magazinen und einem präzisen Trefferpunkt durch. Das Ergebnisdiagramm zeigt beobachteten Schaden, Durchschlag, Verschleiß und tödliche Treffer.
+- Das native Kontextmenü öffnet Patronen und unterstützte Munitionspackungen im Diagramm. Geladene Magazine übernehmen die tatsächliche Schussfolge. Schutzausrüstung übernimmt Teile und Zustand. Die Originalgegenstände bleiben im Inventar.
+- Der Arbeitsbereich speichert die aktuelle Konfiguration und das letzte vollständige Ergebnis. Die [Upgrade-Anleitung](README.md#upgrade-from-separate-installations) beschreibt den Wechsel von den bisher getrennten Installationen.
+
+## Previous public releases
+
+The repository comparison baseline is 0.25.7. The existing Forge listing shows 0.25.5 as its latest listed file. [Repository releases](https://github.com/AcksBerg/AmmoGraph/releases) · [Forge release history](https://sp-mod.com/mod/3393/ammo-graph)
+
+- [0.25.7](docs/release-0.25.7.md)
+- [0.25.6](docs/release-0.25.6.md)
+- [0.25.5](docs/release-0.25.5.md)
+- [0.25.4](docs/release-0.25.4.md)
+- [0.25.3](docs/release-0.25.3.md)
+- [0.25.2](docs/release-0.25.2.md)
+- [0.25.1](docs/release-0.25.1.md)
+- [0.25.0](docs/release-0.25.0.md)
+- [Cumulative changes since 0.23.6](docs/release-notes-since-0.23.6.md)
