@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <LangVersion>7.2</LangVersion>
+    <Version>0.4.24</Version>
+    <BuildDiagnostics Condition="'$(BuildDiagnostics)' == ''">true</BuildDiagnostics>
+    <DefineConstants Condition="'$(RuntimeDiagnostics)' == 'true'">$(DefineConstants);AMMOGRAPH_RUNTIME_DIAGNOSTICS</DefineConstants>
+    <DefineConstants Condition="'$(BuildDiagnostics)' == 'true'">$(DefineConstants);AMMOGRAPH_DIAGNOSTICS</DefineConstants>
+    <SptRoot Condition="'$(SptRoot)' == ''">$(MSBuildProjectDirectory)/../../SPT4.1</SptRoot>
+    <Managed>$(SptRoot)/EscapeFromTarkov_Data/Managed</Managed>
+    <BepCore>$(SptRoot)/BepInEx/core</BepCore>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="UnityEngine.AnimationModule">
+      <HintPath>$(Managed)/UnityEngine.AnimationModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Compile Include="src/*.cs" />
+    <Compile Remove="src/DiagnosticPlugin.cs;src/DiagnosticFlightGeometry.cs;src/TrajectoryDiagnostic.cs;src/ProductionDiagnostic.cs;src/InfrastructureDiagnostic.cs;src/CharacterUiDiagnostic.cs;src/EditorUiDiagnostic.cs;src/UsabilityDiagnostic.cs"
+      Condition="'$(BuildDiagnostics)' != 'true'" />
+    <Reference Include="Assembly-CSharp;Comfort;DOTween;DissonanceVoip;ItemComponent.Types;ItemTemplate.Types;Newtonsoft.Json;Sirenix.Serialization;UnityEngine;UnityEngine.CoreModule;UnityEngine.UI;Unity.TextMeshPro;UnityEngine.TextRenderingModule;UnityEngine.UIModule;UnityEngine.InputLegacyModule;UnityEngine.ScreenCaptureModule;UnityEngine.PhysicsModule;UnityEngine.AssetBundleModule;UnityEngine.ImageConversionModule">
+      <HintPath>$(Managed)/%(Identity).dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="spt-common">
+      <HintPath>$(SptRoot)/BepInEx/plugins/spt/spt-common.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="BepInEx;0Harmony">
+      <HintPath>$(BepCore)/%(Identity).dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+</Project>
