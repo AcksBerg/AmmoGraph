@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.22
+
+- Give the Simulator chart more vertical space and put trial selection next to the death statistics. Identical aggregate death shots share one marker. The compact hover tooltip includes reference PEN and DMG and replaces the cartridge detail popup.
+- Show Ammo Graph metrics in aligned rows. The ammunition table uses a continuous header and right-aligned values with deltas against the pinned ammunition.
+- Remove hover explanations from magazine count and reorder buttons.
+
 ## 0.4.21
 
 - Show each contacted armor component on one hover row with remaining durability, original maximum and percentage. Cartridge details retain repair limits, projectile misses, fragment counts and contacts.

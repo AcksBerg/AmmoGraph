@@ -66,7 +66,7 @@ namespace AmmoGraph.Client
 
     internal sealed class SimulationChartShot
     {
-        internal readonly int Index, Fired, Cohort, Penetrations, PenetrationSamples, Roots, Selected, Misses, Fragments, Contacts;
+        internal readonly int Index, Fired, Cohort, Penetrations, PenetrationSamples, Roots, Selected;
         internal readonly string Template;
         internal readonly double? Damage, Blunt, Impact, Penetration;
         internal readonly double Cumulative;
@@ -94,9 +94,6 @@ namespace AmmoGraph.Client
                 if (PenetrationSamples > 0) Penetration = 100d * Penetrations / PenetrationSamples;
                 Roots = shots.Sum(shot => shot.Roots.Count);
                 Selected = shots.Sum(shot => shot.Roots.Count(root => root.Disposition != ProjectileDisposition.Unselected));
-                Misses = shots.Sum(shot => shot.Roots.Count(root => root.Disposition == ProjectileDisposition.Miss));
-                Fragments = shots.Sum(shot => shot.FragmentChildren);
-                Contacts = shots.Sum(shot => shot.Impacts.Count);
             }
             Armor = ArmorSamples(shots, false, relevant);
         }
@@ -152,9 +149,14 @@ namespace AmmoGraph.Client
             }
             else if (result.MeanDeathShot.HasValue)
             {
-                markers.Add(new SimulationLethalMarker(EarliestDeath, result.MinimumDeathShot.Value));
-                markers.Add(new SimulationLethalMarker(MeanDeath, result.MeanDeathShot.Value));
-                markers.Add(new SimulationLethalMarker(LatestDeath, result.MaximumDeathShot.Value));
+                if (result.MinimumDeathShot == result.MeanDeathShot && result.MaximumDeathShot == result.MeanDeathShot)
+                    markers.Add(new SimulationLethalMarker(TrialDeath, result.MeanDeathShot.Value));
+                else
+                {
+                    markers.Add(new SimulationLethalMarker(EarliestDeath, result.MinimumDeathShot.Value));
+                    markers.Add(new SimulationLethalMarker(MeanDeath, result.MeanDeathShot.Value));
+                    markers.Add(new SimulationLethalMarker(LatestDeath, result.MaximumDeathShot.Value));
+                }
             }
             LethalMarkers = markers.ToArray();
             MeasuredArmorContacts = result.MeasuredArmorContacts;

@@ -124,8 +124,6 @@ namespace AmmoGraph.Client
             ["Editor.CountInvalid"] = new[] { "Enter a whole cartridge count from 0 to 65,536", "Eine ganze Patronenzahl von 0 bis 65.536 eingeben" },
             ["Editor.AddRound"] = new[] { "Add ammunition", "Munition hinzufügen" },
             ["Editor.Clear"] = new[] { "Clear magazine", "Magazin leeren" },
-            ["Editor.Up"] = new[] { "Earlier", "Nach vorn" },
-            ["Editor.Down"] = new[] { "Later", "Nach hinten" },
             ["Editor.Pattern"] = new[] { "Edit repeating pattern", "Wiederholungsmuster bearbeiten" },
             ["Editor.Explicit"] = new[] { "Edit explicit order", "Schussfolge bearbeiten" },
             ["Editor.First"] = new[] { "First fired", "Erster Schuss" },

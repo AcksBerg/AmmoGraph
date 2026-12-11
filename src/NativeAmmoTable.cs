@@ -37,6 +37,9 @@ namespace AmmoGraph.Client
             this.select = select;
             this.sort = sort;
             GraphUi.Paint(root, GraphUi.Panel);
+            var band = GraphUi.Rect("Table heading background", root);
+            GraphUi.Anchor(band, 0, 1, 1, 1, 0, -HeaderHeight, 0, 0);
+            GraphUi.Paint(band, GraphUi.Field);
             header = GraphUi.Rect("Table headings", root);
             GraphUi.Anchor(header, 0, 1, 1, 1, 0, -HeaderHeight, -12, 0);
             header.gameObject.AddComponent<RectMask2D>();
@@ -72,7 +75,7 @@ namespace AmmoGraph.Client
         internal void Bind(GraphCatalog source, GraphPreferences settings, ClientText labels,
             ReferenceAmmo[] rows, string[] orderedColumns, bool reset = false)
         {
-            bool redrawHeader = catalog != source || !columns.SequenceEqual(orderedColumns) ||
+            bool redrawHeader = catalog != source || text != labels || !columns.SequenceEqual(orderedColumns) ||
                 preferences?.SortKey != settings.SortKey || preferences?.Descending != settings.Descending;
             catalog = source;
             preferences = settings;
@@ -94,6 +97,7 @@ namespace AmmoGraph.Client
             items = Array.Empty<ReferenceAmmo>();
             catalog = null;
             columns = Array.Empty<string>();
+            width = 0;
             foreach (Transform child in headerCells) UnityEngine.Object.Destroy(child.gameObject);
             Render();
         }
@@ -120,7 +124,7 @@ namespace AmmoGraph.Client
             if (catalog == null) return;
             foreach (Transform child in headerCells) UnityEngine.Object.Destroy(child.gameObject);
             widths = columns.Select(key => key == "Name" ? 280f : key == "Caliber" ? 190f :
-                Mathf.Clamp(catalog.MetricLabel(key, text).Length * 8f + 32, 108, 236)).ToArray();
+                Mathf.Clamp(catalog.MetricLabel(key, text).Length * 8f + 32, 118, 236)).ToArray();
             width = widths.Sum();
             float x = 0;
             for (int i = 0; i < columns.Length; i++)
@@ -148,6 +152,7 @@ namespace AmmoGraph.Client
             previousStart = start;
             viewportHeight = height;
             int count = Mathf.Min(items.Length - start, Mathf.CeilToInt(height / RowHeight) + 2);
+            var baseline = catalog?.Reference.FindVariant(preferences.ComparisonVariant);
             while (pool.Count < count)
                 pool.Add(new TableRow(scroll.content, ui, select));
             for (int i = 0; i < pool.Count; i++)
@@ -155,13 +160,14 @@ namespace AmmoGraph.Client
                 var row = pool[i];
                 row.Root.gameObject.SetActive(i < count);
                 if (i < count)
-                    row.Bind(ui, items[start + i], start + i, columns, widths, contentWidth, catalog, preferences, text);
+                    row.Bind(ui, items[start + i], start + i, columns, widths, contentWidth, catalog, preferences, text, baseline);
             }
         }
 
         sealed class TableRow
         {
             readonly List<TextMeshProUGUI> cells = new List<TextMeshProUGUI>();
+            readonly List<TextMeshProUGUI> differences = new List<TextMeshProUGUI>();
             readonly Image fill;
             ReferenceAmmo item;
             internal readonly RectTransform Root;
@@ -174,24 +180,46 @@ namespace AmmoGraph.Client
             }
 
             internal void Bind(GraphUi ui, ReferenceAmmo ammo, int index, string[] columns, float[] widths, float width,
-                GraphCatalog catalog, GraphPreferences preferences, ClientText text)
+                GraphCatalog catalog, GraphPreferences preferences, ClientText text, ReferenceAmmo baseline)
             {
                 item = ammo;
                 GraphUi.Top(Root, 0, index * RowHeight, width, RowHeight - 1);
                 fill.color = preferences.SelectedVariant == ammo.VariantId ? GraphUi.Selected :
                     index % 2 == 0 ? GraphUi.Panel : (Color)new Color32(32, 35, 34, 255);
-                while (cells.Count < columns.Length) cells.Add(ui.Label(Root, size: 16));
+                while (cells.Count < columns.Length)
+                {
+                    cells.Add(ui.Label(Root, size: 16));
+                    var comparison = ui.Label(Root, size: 15, alignment: TextAlignmentOptions.MidlineRight);
+                    comparison.enableAutoSizing = true;
+                    comparison.fontSizeMin = 12;
+                    comparison.fontSizeMax = 15;
+                    differences.Add(comparison);
+                }
                 float x = 0;
                 for (int i = 0; i < cells.Count; i++)
                 {
                     var cell = cells[i];
+                    var difference = differences[i];
+                    difference.gameObject.SetActive(false);
+                    difference.text = "";
+                    difference.color = GraphUi.Ink;
                     cell.gameObject.SetActive(i < columns.Length);
                     if (i >= columns.Length) continue;
                     string key = columns[i];
+                    bool numeric = key != "Name" && key != "Caliber";
+                    var comparison = numeric ? catalog.Compare(baseline, ammo, key) : null;
+                    float reserved = numeric && baseline != null ? Mathf.Clamp(widths[i] * .4f, 48, 72) : 0;
                     cell.text = catalog.Display(ammo, key, preferences, text);
-                    cell.alignment = key == "Name" || key == "Caliber" ? TextAlignmentOptions.MidlineLeft : TextAlignmentOptions.Center;
+                    cell.alignment = numeric ? TextAlignmentOptions.MidlineRight : TextAlignmentOptions.MidlineLeft;
                     cell.color = key == "Caliber" ? (Color)NativeScatterPlot.CaliberColor(catalog.Caliber(ammo.CaliberId).ColorIndex) : GraphUi.Ink;
-                    GraphUi.Top(cell.rectTransform, x + 8, 0, widths[i] - 16, RowHeight - 1);
+                    GraphUi.Top(cell.rectTransform, x + 8, 0, widths[i] - 16 - reserved, RowHeight - 1);
+                    if (comparison != null)
+                    {
+                        difference.gameObject.SetActive(true);
+                        difference.text = catalog.DeltaText(comparison).TrimStart();
+                        difference.color = GraphUi.ComparisonColor(comparison.Quality);
+                        GraphUi.Top(difference.rectTransform, x + widths[i] - reserved - 4, 0, reserved - 4, RowHeight - 1);
+                    }
                     x += widths[i];
                 }
             }

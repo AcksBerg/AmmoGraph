@@ -21,6 +21,7 @@ namespace AmmoGraph.Client
         readonly TMP_FontAsset font;
 
         internal GraphUi(TMP_FontAsset font) { this.font = font; }
+        internal static Color ComparisonColor(int quality) => quality > 0 ? Positive : quality < 0 ? Negative : Ink;
 
         internal static RectTransform Rect(string name, Transform parent)
         {

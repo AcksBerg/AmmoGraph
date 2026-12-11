@@ -13,7 +13,7 @@ namespace AmmoGraph.Client
             NativeSimulationPlot.DrawSwatch(mesh, rectTransform.rect, Series, color);
     }
 
-    internal sealed class NativeSimulationPlot : MaskableGraphic, IPointerMoveHandler, IPointerExitHandler, IPointerClickHandler
+    internal sealed class NativeSimulationPlot : MaskableGraphic, IPointerMoveHandler, IPointerExitHandler
     {
         internal static readonly Color BluntColor = new Color32(239, 154, 51, 255);
         internal static readonly Color ImpactColor = new Color32(176, 108, 217, 255);
@@ -36,7 +36,6 @@ namespace AmmoGraph.Client
         internal double Hp;
         internal int Extent, Selected = -1;
         internal Action<int, PointerEventData> Hover;
-        internal Action<int> Inspect;
 
         internal void AssignArmorColors(IReadOnlyList<SimulationArmorSeries> armor)
         {
@@ -206,10 +205,5 @@ namespace AmmoGraph.Client
 
         public void OnPointerMove(PointerEventData e) => Hover?.Invoke(Position(e), e);
         public void OnPointerExit(PointerEventData e) => Hover?.Invoke(-1, e);
-        public void OnPointerClick(PointerEventData e)
-        {
-            int index = Position(e);
-            if (index >= 0 && e.button == PointerEventData.InputButton.Left) Inspect?.Invoke(index);
-        }
     }
 }

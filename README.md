@@ -1,12 +1,12 @@
 # AmmoGraph.Client
 
-An independent BepInEx addon for [AmmoGraph](https://github.com/AcksBerg/AmmoGraph) and SPT. Version 0.4.21 activates from the native out-of-raid Character tab in the lobby and local Hideout. Run and cancel ten native ballistic trials from the Ballistics Simulator, then inspect the combined results chart. The private flight scene supports lobby Character and authorized local Hideout Character, including a retained local Hideout world. The addon suspends its app when you leave Character and restores your workspace when you return. Diagnostics ship with logging disabled. [Runtime diagnostics](docs/runtime-diagnostics.md)
+An independent BepInEx addon for [AmmoGraph](https://github.com/AcksBerg/AmmoGraph) and SPT. Version 0.4.22 activates from the native out-of-raid Character tab in the lobby and local Hideout. Run and cancel ten native ballistic trials from the Ballistics Simulator, then inspect the combined results chart. The private flight scene supports lobby Character and authorized local Hideout Character, including a retained local Hideout world. The addon suspends its app when you leave Character and restores your workspace when you return. Diagnostics ship with logging disabled. [Runtime diagnostics](docs/runtime-diagnostics.md)
 
 Native flight supports the verified Rupture 1.5.4 and ORBIT 3.4.0 health registrations. ORBIT's **Performance logging** setting must be off for isolated flight. Unknown layouts identify the affected native method and patch owners in the simulator.
 
-Open **Ballistics Simulator** to configure virtual protection, review the firing order, and choose a precise target point. Select **Run simulation** to start ten native trials. **Results** shows damage, penetration, condition of contacted armor, lethal-shot markers and individual trials up to the last actual fired cartridge. Use the permanent legend to toggle series and click a chart position to inspect its observations. Input edits disable Results until the current configuration completes a successful run. The workspace keeps the last complete result and visibility preferences. Older results require a fresh simulation to display verified armor contacts.
+Open **Ballistics Simulator** to configure virtual protection, review the firing order, and choose a precise target point. Select **Run simulation** to start ten native trials. **Results** shows damage, penetration, condition of contacted armor, lethal-shot markers and individual trials up to the last actual fired cartridge. Use the permanent legend to toggle series and hover a chart position to inspect its observations. Input edits disable Results until the current configuration completes a successful run. The workspace keeps the last complete result and visibility preferences. Older results require a fresh simulation to display verified armor contacts.
 
-The cartridge tooltip shows remaining durability out of the original maximum for each contacted component. Click the cartridge for repair limits and detailed native observations. The right HP axis adds 10% headroom to the visible HP series and rounds up in 50 HP increments.
+The cartridge tooltip shows remaining durability out of the original maximum for each contacted component. The heading shows the cartridge reference penetration and damage. The right HP axis adds 10% headroom to the visible HP series and rounds up in 50 HP increments.
 
 ## Reference Target
 
@@ -18,7 +18,7 @@ Workspace edits save together after a short pause while Character is open. If yo
 
 AmmoGraph uses EFT's native Character tab layout. [Hj’s Improved Tab UI](https://sp-mod.com/mod/3412/hjs-improved-tab-ui) is an optional recommendation for tab ordering, visibility, navigation and overflow. Install it separately if you want those features.
 
-The AmmoGraph server mod still runs its website independently. Install a server build that exposes the v1 reference endpoint for Ammo Graph ammunition comparisons. The current simulator workspace, latest complete result and supported native execution remain available without that endpoint.
+Pin an ammunition variant to compare the other rounds in the Ammo Graph tooltip, sidebar and ammunition table. The AmmoGraph server mod still runs its website independently. Install a server build that exposes the v1 reference endpoint for Ammo Graph ammunition comparisons. The current simulator workspace, latest complete result and supported native execution remain available without that endpoint.
 
 ## Build and install
 

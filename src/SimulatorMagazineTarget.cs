@@ -365,16 +365,16 @@ namespace AmmoGraph.Client
                         if (over && input.OwnsInput()) ShowMagazineAmmoTip(cell, ammo, loadingCell: true);
                         else ClearProtectionTip(cell);
                     };
-                var minus = Button(row, .61f, .68f, "−", () => SetPatternCount(index, group.Count - 1));
+                var minus = Button(row, .61f, .68f, "−", () => SetPatternCount(index, group.Count - 1), showTooltip: false);
                 PutControlIcon(minus, magazineArt.Decrement, "Native count decrement");
                 minus.interactable = group.Count > 1;
                 Number(row, .68f, .78f, group.Count, value => SetPatternCount(index, value), "Editor.CountInvalid");
-                var plus = Button(row, .78f, .85f, "+", () => SetPatternCount(index, group.Count + 1));
+                var plus = Button(row, .78f, .85f, "+", () => SetPatternCount(index, group.Count + 1), showTooltip: false);
                 PutControlIcon(plus, magazineArt.Increment, "Native count increment");
                 plus.interactable = group.Count < ushort.MaxValue;
             }
-            var up = Button(row, .85f, .925f, "↑", () => MovePatternCell(index, true), T("Editor.Up"));
-            var down = Button(row, .925f, 1, "↓", () => MovePatternCell(index, false), T("Editor.Down"));
+            var up = Button(row, .85f, .925f, "↑", () => MovePatternCell(index, true), showTooltip: false);
+            var down = Button(row, .925f, 1, "↓", () => MovePatternCell(index, false), showTooltip: false);
             up.gameObject.name = "Native move up";
             down.gameObject.name = "Native move down";
             bool editable = CanEditMagazine() && !LegacyLoad(Draft);

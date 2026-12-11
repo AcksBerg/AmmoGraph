@@ -125,6 +125,27 @@ internal static class InfrastructureChecks
         preferences.TooltipAttributes = Array.Empty<string>();
         Require(catalog.AmmoTooltip(sorted[0], preferences, localization) == "Candidate\nDamage 64",
             "shared tooltip falls back to the effective plotted axes when stored axes are unavailable");
+        preferences.TooltipAttributes = new[] { "ShotsToKillClass1", "Damage", "Damage", "missing-metric" };
+        Require(catalog.TooltipKeys(preferences).SequenceEqual(new[] { "ShotsToKillClass1", "Damage" }) &&
+            catalog.AmmoTooltip(sorted[0], preferences, localization) == "Candidate\nSTK 100\nDamage 64",
+            "structured and plain tooltip consumers share valid configured keys in order");
+        Require(GraphCatalog.AmmoPickerStat(catalog, reference.FindCartridge(Missing), "Damage", "Editor.DamageAbbreviation",
+                preferences, localization) == "DMG 64" &&
+            GraphCatalog.AmmoPickerStat(catalog, reference.FindCartridge("missing-cartridge"), "Damage", "Editor.DamageAbbreviation",
+                preferences, localization) == "DMG —", "picker and result heading share cartridge reference formatting and a missing value");
+        var failedRow = (Newtonsoft.Json.Linq.JObject)sample.DeepClone();
+        failedRow["referenceShotsToKill"]["ShotsToKillClass1"]["state"] = "failed";
+        failedRow["referenceShotsToKill"]["ShotsToKillClass1"]["shots"] = Newtonsoft.Json.Linq.JValue.CreateNull();
+        var failed = failedRow.ToObject<ReferenceAmmo>(ClientJson.Create());
+        var missingRow = (Newtonsoft.Json.Linq.JObject)sample.DeepClone();
+        missingRow["referenceShotsToKill"] = new Newtonsoft.Json.Linq.JObject();
+        var missing = missingRow.ToObject<ReferenceAmmo>(ClientJson.Create());
+        Require(catalog.Display(failed, "ShotsToKillClass1", preferences, localization) == localization["Graph.FailedStk"] &&
+            catalog.Display(missing, "ShotsToKillClass1", preferences, localization) == "—" &&
+            catalog.Compare(failed, sorted[0], "ShotsToKillClass1") == null &&
+            catalog.Compare(sorted[0], missing, "ShotsToKillClass1") == null &&
+            catalog.DeltaText(catalog.Compare(sorted[1], sorted[0], "ShotsToKillClass1")).Trim() == "↓",
+            "table STK values preserve failure, missing data and direction without fabricated differences");
         preferences.Calibers = Array.Empty<string>();
         preferences.CaliberSelectionInitialized = true;
         catalog.Initialize(preferences);
@@ -462,9 +483,9 @@ internal static class InfrastructureChecks
             SimulationStatus.Completed, null, Enumerable.Range(1, 2).Select(shot => ChartCartridge(shot, sequence[shot - 1],
             shot < 2, false, false, index)))), measuredImpactHealthLoss: true, measuredArmorContacts: true);
         var tied = new SimulationChartData(early);
-        Require(tied.LethalMarkers.Select(marker => marker.Shot).SequenceEqual(new[] { 2d, 2d, 2d }) &&
-            tied.LethalMarkers.Select(marker => marker.Id).Distinct().Count() == 3 && tied.Shots.Length == 2 &&
-            early.Request.FiringOrder.Count == 4, "tied markers retain independent keys and omit only globally unfired positions");
+        Require(tied.LethalMarkers.Length == 1 && tied.LethalMarkers[0].Shot == 2 &&
+            tied.LethalMarkers[0].Id == SimulationChartData.TrialDeath && tied.Shots.Length == 2 &&
+            early.Request.FiringOrder.Count == 4, "identical aggregate deaths use one lethal marker and omit only globally unfired positions");
         var unprotected = Completed(new SimulationRequest(new[] { Template }, Array.Empty<EquipmentSpec>(), "Eyes"), SimulationStatus.Completed);
         Require(new SimulationChartData(unprotected).LethalMarkers.Length == 0 && new SimulationChartData(unprotected).Shots.Length == 1,
             "an unprotected surviving cohort shows all actual shots and no lethal markers");
@@ -476,9 +497,11 @@ internal static class InfrastructureChecks
             chart.Armor[0].Id, chart.Armor[1].Id }, false);
         options.Set(chart.Armor[1].Id, true);
         options.Set(SimulationChartData.MeanDeath, false);
+        options.Set(tied.LethalMarkers[0].Id, false);
         Require(options.Visible(chart.Armor[1].Id) && !options.Visible(chart.Armor[0].Id) && chart.HpMaximum(options) == 50 &&
             !options.Visible("armor/never-present") && options.Visible(SimulationChartData.EarliestDeath) &&
-            chart.Shots[1].Armor.Count == 2, "hidden series have stable independent keys and remain in hover observations");
+            !options.Visible(SimulationChartData.MeanDeath) && options.Visible(SimulationChartData.LatestDeath) &&
+            chart.Shots[1].Armor.Count == 2, "collapsed marker visibility preserves the independent aggregate keys and hidden armor observations");
         var workspace = ClientJson.Read<LocalWorkspace>(ClientJson.Write(new LocalWorkspace { LatestSimulation = result, SimulationChart = options }), 128);
         Require(WorkspaceStore.IsCompleted(workspace.LatestSimulation) && workspace.LatestSimulation.MeasuredImpactHealthLoss &&
             workspace.LatestSimulation.MeasuredArmorContacts && workspace.SimulationChart.Visible(chart.Armor[1].Id) &&

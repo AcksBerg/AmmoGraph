@@ -116,8 +116,8 @@ namespace AmmoGraph.Client
         void MagazineMetrics(RectTransform rect, ReferenceAmmo ammo, int columns)
         {
             var settings = application.State.Graph;
-            string damage = T("Editor.DamageAbbreviation") + " " + reference.Display(ammo, "Damage", settings, text);
-            string penetration = T("Editor.PenetrationAbbreviation") + " " + reference.Display(ammo, "PenetrationPower", settings, text);
+            string damage = GraphCatalog.AmmoPickerStat(reference, ammo, "Damage", "Editor.DamageAbbreviation", settings, text);
+            string penetration = GraphCatalog.AmmoPickerStat(reference, ammo, "PenetrationPower", "Editor.PenetrationAbbreviation", settings, text);
             var dmg = ui.Label(rect, damage, 12, columns == 1 ? TextAlignmentOptions.MidlineRight : TextAlignmentOptions.MidlineLeft);
             var pen = ui.Label(rect, penetration, 12, TextAlignmentOptions.MidlineRight);
             if (columns == 1)

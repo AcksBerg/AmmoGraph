@@ -394,10 +394,11 @@ namespace AmmoGraph.Client
             return label;
         }
 
-        Button Button(Transform row, float left, float right, string label, Action click, string explanation = null)
+        Button Button(Transform row, float left, float right, string label, Action click, string explanation = null, bool showTooltip = true)
         {
             var button = ui.Button(row, label, click, 16);
             GraphUi.Anchor(EditorFlow.Rect(button), left, 0, right, 1, 2, 2, -2, -2);
+            if (!showTooltip) return button;
             var hover = button.gameObject.AddComponent<GraphHover>();
             hover.Changed = over =>
             {

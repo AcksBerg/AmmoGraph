@@ -19,8 +19,8 @@ namespace AmmoGraph.Client
         readonly RectTransform simulatorPanel, statePanel, legendHeader;
         SimulatorEditorView editor;
         readonly TextMeshProUGUI status, saveStatus, graphEmpty, detailName, detailCaliber, stateText, tableTitle;
-        readonly TextMeshProUGUI tooltip, detailProvenance, detailMetrics, caliberTitle;
-        readonly RectTransform tooltipFrame;
+        readonly TextMeshProUGUI detailProvenance, caliberTitle;
+        readonly RectTransform tooltipFrame, tooltipRows;
         readonly Button graphTab, simulatorTab, settingsButton, referenceRetry, pinButton, filtersAll, filtersNone, pelletButton, labelButton;
         readonly Button xButton, yButton, resetButton, columnsButton;
         readonly TMP_InputField search, caliberSearch;
@@ -44,7 +44,10 @@ namespace AmmoGraph.Client
         string xAxis, yAxis;
 #endif
         string currentIconId;
-        string motionTooltip = "";
+        ReferenceAmmo tooltipAmmo;
+        string tooltipBaseline;
+        int tooltipGroupSize;
+        float tooltipWidth, tooltipHeight;
         float layoutHeight, layoutWidth;
         float rebuildAt = float.PositiveInfinity;
         RectTransform modal;
@@ -150,10 +153,6 @@ namespace AmmoGraph.Client
             GraphUi.Anchor(Rect(pinButton), 0, 1, 1, 1, 12, -173, -12, -137);
             detailsScroll = GraphUi.Scroll(details, "Details and comparison", false, true);
             GraphUi.Anchor(Rect(detailsScroll), 0, 0, 1, 1, 12, 121, -12, -185);
-            detailMetrics = Ui.Label(detailsScroll.content, size: 17, alignment: TextAlignmentOptions.TopLeft);
-            detailMetrics.enableWordWrapping = true;
-            detailMetrics.overflowMode = TextOverflowModes.Overflow;
-            detailMetrics.richText = true;
             detailProvenance = Ui.Label(details, size: 15);
             detailProvenance.enableWordWrapping = true;
             detailProvenance.color = GraphUi.Muted;
@@ -193,11 +192,10 @@ namespace AmmoGraph.Client
             GraphUi.Anchor(Rect(labelButton), 0, 0, 0, 0, 8, 5, 192, 36);
             tooltipFrame = GraphUi.Rect("Point tooltip", plotPanel);
             GraphUi.Paint(tooltipFrame, new Color32(23, 26, 25, 253));
+            tooltipFrame.gameObject.AddComponent<RectMask2D>();
             GraphUi.Anchor(tooltipFrame, .45f, 1, 1, 1, 0, -117, -11, -9);
-            tooltip = Ui.Label(tooltipFrame, size: 17, alignment: TextAlignmentOptions.TopLeft);
-            tooltip.color = GraphUi.Accent;
-            tooltip.enableWordWrapping = true;
-            GraphUi.Anchor(tooltip.rectTransform, 0, 0, 1, 1, 11, 6, -11, -8);
+            tooltipRows = GraphUi.Rect("Point tooltip rows", tooltipFrame);
+            GraphUi.Anchor(tooltipRows, 0, 0, 1, 1, 6, 5, -6, -5);
             tooltipFrame.gameObject.SetActive(false);
 
             resize = GraphUi.Rect("Resize comparison table", center);
@@ -266,6 +264,8 @@ namespace AmmoGraph.Client
                 if (state.Catalog == null)
                 {
                     catalog = null;
+                    tooltipAmmo = null;
+                    tooltipFrame.gameObject.SetActive(false);
                     entries = Array.Empty<ReferenceAmmo>();
                     table.Clear();
                     plot.Clear();
@@ -465,6 +465,8 @@ namespace AmmoGraph.Client
         internal void Rebind(bool save, bool resetTable = false)
         {
             if (catalog == null) return;
+            tooltipAmmo = null;
+            tooltipFrame.gameObject.SetActive(false);
             var timer = Stopwatch.StartNew();
             var filter = catalog.Selector(preferences);
             string reveal = application.State.TemporaryGraphReveal;
@@ -573,40 +575,57 @@ namespace AmmoGraph.Client
             if (preferences.SelectedVariant == null) return;
             preferences.ComparisonVariant = preferences.ComparisonVariant == preferences.SelectedVariant ? null : preferences.SelectedVariant;
             plot.SetSelection(preferences.SelectedVariant, preferences.ComparisonVariant);
+            table.SelectionChanged();
             UpdateDetails();
             Save();
         }
 
         void Hover(IReadOnlyList<ReferenceAmmo> options, Vector2? point = null)
         {
-            if (catalog == null) return;
-            string value = "";
-            if (options.Count != 0)
+            Rect visible = plot.PlotBounds;
+            if (catalog == null || options.Count == 0 || visible.width <= 38 || visible.height <= 4)
             {
-                value = catalog.AmmoTooltip(options[0], preferences, text);
-                if (options.Count > 1) value = string.Format(catalog.Culture, T("Graph.GroupHint"), options.Count) + "    " + value;
+                tooltipFrame.gameObject.SetActive(false);
+                return;
             }
-            if (value != motionTooltip)
+            float width = Mathf.Min(375, visible.width - 8);
+            if (tooltipAmmo != options[0] || tooltipBaseline != preferences.ComparisonVariant ||
+                tooltipGroupSize != options.Count || Mathf.Abs(tooltipWidth - width) > .1f)
             {
-                motionTooltip = value;
-                tooltip.text = value;
+                tooltipAmmo = options[0];
+                tooltipBaseline = preferences.ComparisonVariant;
+                tooltipGroupSize = options.Count;
+                tooltipWidth = width;
+                EditorFlow.Clear(tooltipRows);
+                var flow = new EditorFlow(Ui, tooltipRows);
+                float contentWidth = width - 12;
+                flow.Wrapped(tooltipAmmo.Name, contentWidth, GraphUi.Accent, 17);
+                if (options.Count > 1)
+                    flow.Wrapped(string.Format(catalog.Culture, T("Graph.GroupHint"), options.Count), contentWidth, GraphUi.Muted);
+                AddReferenceMetrics(flow, tooltipAmmo, catalog.Reference.FindVariant(tooltipBaseline),
+                    catalog.TooltipKeys(preferences), contentWidth, false);
+                tooltipHeight = flow.Height + 9;
             }
-            tooltipFrame.gameObject.SetActive(value.Length > 0);
-            if (value.Length > 0)
+            float height = Mathf.Min(visible.height - 4, tooltipHeight);
+            Vector2 marker = point ?? new Vector2(visible.xMax, visible.yMax);
+            float left = marker.x + 14 + width <= visible.xMax ? marker.x + 14 : marker.x - width - 14;
+            float bottom = marker.y + height + 12 <= visible.yMax ? marker.y + 12 : marker.y - height - 12;
+            left = Mathf.Clamp(left, visible.xMin, visible.xMax - width);
+            bottom = Mathf.Clamp(bottom, visible.yMin, visible.yMax - height);
+            var origin = plotPanel.InverseTransformPoint(plot.rectTransform.TransformPoint(new Vector3(left, bottom)));
+            GraphUi.Anchor(tooltipFrame, plotPanel.pivot.x, plotPanel.pivot.y, plotPanel.pivot.x, plotPanel.pivot.y,
+                origin.x, origin.y, origin.x + width, origin.y + height);
+            tooltipFrame.gameObject.SetActive(true);
+        }
+
+        void AddReferenceMetrics(EditorFlow flow, ReferenceAmmo ammo, ReferenceAmmo baseline,
+            IEnumerable<string> keys, float width, bool showUnits)
+        {
+            foreach (string key in keys)
             {
-                Rect visible = plot.PlotBounds;
-                float width = Mathf.Min(330, Mathf.Max(30, visible.width - 8));
-                float height = Mathf.Min(visible.height - 4, tooltip.GetPreferredValues(value, width - 22, 4000).y + 22);
-                if (height <= 0) { tooltipFrame.gameObject.SetActive(false); return; }
-                Vector2 marker = point ?? new Vector2(visible.xMax, visible.yMax);
-                float left = marker.x + 14 + width <= visible.xMax ? marker.x + 14 : marker.x - width - 14;
-                float bottom = marker.y + height + 12 <= visible.yMax ? marker.y + 12 : marker.y - height - 12;
-                left = Mathf.Clamp(left, visible.xMin, visible.xMax - width);
-                bottom = Mathf.Clamp(bottom, visible.yMin, visible.yMax - height);
-                var rect = plot.rectTransform;
-                var origin = plotPanel.InverseTransformPoint(rect.TransformPoint(new Vector3(left, bottom)));
-                GraphUi.Anchor(tooltipFrame, plotPanel.pivot.x, plotPanel.pivot.y, plotPanel.pivot.x, plotPanel.pivot.y,
-                    origin.x, origin.y, origin.x + width, origin.y + height);
+                var delta = catalog.Compare(baseline, ammo, key);
+                flow.Metric(catalog.MetricLabel(key, text), catalog.Display(ammo, key, preferences, text, showUnits),
+                    width, baseline == null ? null : catalog.DeltaText(delta).TrimStart(), delta?.Quality ?? 0);
             }
         }
 
@@ -627,9 +646,10 @@ namespace AmmoGraph.Client
                 if (ammo != null) localChecks++;
             }
 
+            EditorFlow.Clear(detailsScroll.content);
             if (ammo == null)
             {
-                detailMetrics.text = "";
+                detailsScroll.content.sizeDelta = Vector2.zero;
                 detailProvenance.text = T("Graph.ReferenceShort");
                 return;
             }
@@ -637,15 +657,10 @@ namespace AmmoGraph.Client
             var stats = preferences.DetailAttributes.Length == 0 ? GraphCatalog.DefaultDetails.Concat(catalog.Reference.Data.Metrics
                 .Where(metric => metric.Representation == "referenceStk").Select(metric => metric.Id))
                 : preferences.DetailAttributes;
-            var lines = stats.Distinct().Where(key => catalog.Metric(key) != null).Select(key =>
-            {
-                var delta = catalog.Compare(baseline, ammo, key);
-                string tone = delta?.Quality > 0 ? "#9BCC9B" : delta?.Quality < 0 ? "#EB9692" : "#DAD8CB";
-                return Escape(catalog.MetricLabel(key, text)) + "   " + Escape(catalog.Display(ammo, key, preferences, text, true)) +
-                    " <color=" + tone + ">" + Escape(catalog.DeltaText(delta)) + "</color>";
-            });
-            string header = baseline != null ? T("Graph.Pinned") + " " + baseline.Name + "\n\n" : "";
-            string rendered = Escape(header) + string.Join("\n", lines);
+            var flow = new EditorFlow(Ui, detailsScroll.content);
+            float width = Mathf.Max(150, details.rect.width - 26);
+            if (baseline != null) flow.Wrapped(T("Graph.Pinned") + " " + baseline.Name, width, GraphUi.Ink);
+            AddReferenceMetrics(flow, ammo, baseline, stats.Distinct().Where(key => catalog.Metric(key) != null), width, true);
             if (localObservation != null && localObservation.Status == LocalTemplateStatus.Different)
             {
                 var values = new Dictionary<string, object>
@@ -654,18 +669,16 @@ namespace AmmoGraph.Client
                     ["Damage"] = localObservation.DamagePerProjectile, ["PenetrationPower"] = localObservation.Penetration,
                     ["InitialSpeed"] = localObservation.InitialSpeed, ["ArmorDamage"] = localObservation.ArmorDamage
                 };
-                rendered += "\n\n<color=#D3BF8E>" + Escape(T("Graph.EffectiveValues")) + "</color>\n" +
-                    string.Join("\n", localObservation.DifferingFields.Select(key =>
-                    {
-                        string effective = values.TryGetValue(key, out var value) && value != null
-                            ? Convert.ToString(value, catalog.Culture) : "—";
-                        if (key == "Damage") effective += " " + T("Graph.PerProjectile");
-                        return Escape(catalog.MetricLabel(key, text) + "   " + effective);
-                    }));
+                flow.Wrapped(T("Graph.EffectiveValues"), width, GraphUi.Accent);
+                foreach (string key in localObservation.DifferingFields)
+                {
+                    string effective = values.TryGetValue(key, out var value) && value != null
+                        ? Convert.ToString(value, catalog.Culture) : "—";
+                    if (key == "Damage") effective += " " + T("Graph.PerProjectile");
+                    flow.Metric(catalog.MetricLabel(key, text), effective, width);
+                }
             }
-            detailMetrics.text = rendered;
-            detailsScroll.content.sizeDelta = new Vector2(0, Mathf.Max(detailsScroll.viewport.rect.height,
-                detailMetrics.GetPreferredValues(detailMetrics.text, Mathf.Max(150, details.rect.width - 26), 4000).y + 10));
+            flow.End();
             detailsScroll.verticalNormalizedPosition = 1;
             var observation = localObservation;
             detailProvenance.text = T("Graph.ReferenceShort") + "\n" +
@@ -674,7 +687,6 @@ namespace AmmoGraph.Client
         }
 
         LocalAmmoObservation localObservation;
-        static string Escape(string value) => value.Replace("<", "‹").Replace(">", "›");
 
         GraphSettings settings;
         int sessionRevision = -1;

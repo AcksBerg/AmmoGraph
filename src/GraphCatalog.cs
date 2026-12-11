@@ -66,18 +66,25 @@ namespace AmmoGraph.Client
 
         internal string AmmoTooltip(ReferenceAmmo candidate, GraphPreferences preferences, ClientText text)
         {
+            var baseline = Reference.FindVariant(preferences.ComparisonVariant);
+            return candidate.Name + "\n" + string.Join("\n", TooltipKeys(preferences).Select(key =>
+                MetricLabel(key, text) + " " + Display(candidate, key, preferences, text) + DeltaText(Compare(baseline, candidate, key))));
+        }
+
+        internal IEnumerable<string> TooltipKeys(GraphPreferences preferences)
+        {
             var attributes = preferences.TooltipAttributes;
             if (attributes.Length == 0)
             {
                 var choices = AxisChoices(preferences);
                 attributes = new[] { FirstAxis(preferences.XAxis, choices), FirstAxis(preferences.YAxis, choices) };
             }
-            var keys = attributes
-                .Where(key => key != null && Metric(key) != null).Distinct();
-            var baseline = Reference.FindVariant(preferences.ComparisonVariant);
-            return candidate.Name + "\n" + string.Join("\n", keys.Select(key =>
-                MetricLabel(key, text) + " " + Display(candidate, key, preferences, text) + DeltaText(Compare(baseline, candidate, key))));
+            return attributes.Where(key => key != null && Metric(key) != null).Distinct();
         }
+
+        internal static string AmmoPickerStat(GraphCatalog catalog, ReferenceAmmo ammo, string metric, string abbreviation,
+            GraphPreferences preferences, ClientText text) =>
+            text[abbreviation] + " " + (ammo == null || catalog == null ? "—" : catalog.Display(ammo, metric, preferences, text));
 
         internal string DeltaText(GraphDelta delta)
         {

@@ -122,7 +122,7 @@ namespace AmmoGraph.Client
             presentedResult = application.State.Simulation.MostRecentResult;
             if (presentedResult == null) return;
             resultView = new SimulationResultView(root, ui, application, presentedResult, id => native?.Describe(id),
-                path => ResultSlotPath(presentedResult.Request, path));
+                path => ResultSlotPath(presentedResult.Request, path), () => reference);
             resultView.SetVisible(showingResults);
         }
 

@@ -33,6 +33,40 @@ namespace AmmoGraph.Client
             GraphUi.Anchor(label.rectTransform, 0, 0, 1, 1, 8, 2, -8, -2);
         }
 
+        internal void Wrapped(string value, float width, Color color, float size = 15)
+        {
+            var row = Row(18);
+            var label = ui.Label(row, value, size);
+            label.color = color;
+            label.enableWordWrapping = true;
+            GraphUi.Anchor(label.rectTransform, 0, 0, 1, 1, 5, 0, -5, 0);
+            float height = label.GetPreferredValues(value, Mathf.Max(30, width - 10), 10000).y + 3;
+            if (height > 18) ResizeLast(row, height - 18);
+        }
+
+        internal void Metric(string name, string value, float width, string difference = null, int quality = 0)
+        {
+            const float division = .63f;
+            float comparison = difference == null ? 0 : Mathf.Min(66, width * .23f);
+            float labelWidth = (width - comparison) * division;
+            float labelEdge = labelWidth / width;
+            var row = Row(17);
+            var left = ui.Label(row, name, 15, TextAlignmentOptions.MidlineLeft);
+            var right = ui.Label(row, value, 15, TextAlignmentOptions.MidlineRight);
+            left.enableWordWrapping = right.enableWordWrapping = true;
+            GraphUi.Anchor(left.rectTransform, 0, 0, labelEdge, 1, 6, 0, -8, 0);
+            GraphUi.Anchor(right.rectTransform, labelEdge, 0, 1, 1, 4, 0, -6 - comparison, 0);
+            float needed = Mathf.Max(left.GetPreferredValues(name, Mathf.Max(20, labelWidth - 14), 10000).y,
+                right.GetPreferredValues(value, Mathf.Max(20, width - labelWidth - comparison - 10), 10000).y);
+            if (comparison > 0)
+            {
+                var delta = ui.Label(row, difference, 15, TextAlignmentOptions.MidlineRight);
+                GraphUi.Anchor(delta.rectTransform, 1, 0, 1, 1, -comparison, 0, -6, 0);
+                delta.color = GraphUi.ComparisonColor(quality);
+            }
+            if (needed + 2 > 17) ResizeLast(row, needed + 2 - 17);
+        }
+
         internal void ResizeLast(RectTransform row, float height)
         {
             row.offsetMin += Vector2.down * height;
