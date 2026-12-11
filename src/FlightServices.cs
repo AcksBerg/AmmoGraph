@@ -50,6 +50,9 @@ namespace AmmoGraph.Client
         PlayerBones bones;
         internal int DamageMaskRefreshes;
         internal readonly HashSet<string> ArmorIds;
+        readonly Dictionary<string, ArmorComponent> armorById;
+        readonly List<ArmorComponent> armorContacts = new List<ArmorComponent>();
+        internal bool ObservingArmor;
         internal readonly List<ArmorPlateCollider> Plates = new List<ArmorPlateCollider>();
         internal readonly HashSet<OwnedProjectile> Active = new HashSet<OwnedProjectile>();
         readonly List<OwnedProjectile> pendingReturns = new List<OwnedProjectile>();
@@ -74,12 +77,39 @@ namespace AmmoGraph.Client
         {
             Target = target.Target;
             Root = root;
-            ArmorIds = new HashSet<string>(target.Armor.Select(component => component.Item.Id));
+            armorById = target.Armor.ToDictionary(component => component.Item.Id, StringComparer.Ordinal);
+            ArmorIds = new HashSet<string>(armorById.Keys);
             PhysicsScene = scene;
             Fallback = fallback;
             Calculators = new ObjectPool<TrajectoryCalculator>(0, () => new TrajectoryCalculator(),
                 trajectory => trajectory.ClearClass(), null);
             Histories = new ObjectPool<TrajectoryInfo[]>(0, () => new TrajectoryInfo[1300], null, null);
+        }
+
+        internal void BeginArmorObservation()
+        {
+            armorContacts.Clear();
+            ObservingArmor = true;
+        }
+
+        internal void RecordArmorContact(ArmorComponent component)
+        {
+            if (ObservingArmor && armorById.TryGetValue(component.Item.Id, out var owned) &&
+                ReferenceEquals(component, owned) && ReferenceEquals(component.Item.Owner, Target.LocalInventory) &&
+                !armorContacts.Contains(component))
+                armorContacts.Add(component);
+        }
+
+        internal void IncludeNativeStop(MongoID? id)
+        {
+            if (id.HasValue && armorById.TryGetValue(id.Value.ToString(), out var component))
+                RecordArmorContact(component);
+        }
+
+        internal int? ArmorContactOrder(ArmorComponent piece)
+        {
+            int index = armorContacts.IndexOf(piece);
+            return index < 0 ? (int?)null : index + 1;
         }
 
         internal void Enter(Action action)
@@ -525,10 +555,18 @@ namespace AmmoGraph.Client
 
         static IEnumerable<CodeInstruction> UseScopedDurabilityEvent(IEnumerable<CodeInstruction> instructions)
         {
-            return ReplaceOne(instructions, instruction => instruction.operand is MethodInfo method &&
+            // Observe entry independently of subscriber presence or measurable float loss.
+            // The same lease still suppresses only the owned global durability event.
+            var body = ReplaceOne(instructions, instruction => instruction.operand is MethodInfo method &&
                 method.DeclaringType == typeof(Action<string, float, List<ArmorComponent>>) &&
                 method.Name == "Invoke", nameof(DispatchDurability));
+            yield return new CodeInstruction(OpCodes.Ldarg_0);
+            yield return new CodeInstruction(OpCodes.Call, Method(typeof(FlightHooks), nameof(ObserveArmorDurability)));
+            foreach (var instruction in body) yield return instruction;
         }
+
+        static void ObserveArmorDurability(ArmorComponent component) =>
+            FlightScope.Current?.RecordArmorContact(component);
 
         static void DispatchDurability(Action<string, float, List<ArmorComponent>> handlers, string id, float value,
             List<ArmorComponent> components)

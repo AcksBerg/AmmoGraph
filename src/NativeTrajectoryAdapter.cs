@@ -364,13 +364,21 @@ namespace AmmoGraph.Client
                 {
                     float beforeHit = target.Health(EBodyPart.Common);
                     var damage = new DamageInfo(EDamageType.Bullet, shot);
-                    body.ApplyHit(damage, new ShotId(shot.Ammo.Id, shot.FragmentIndex));
+                    scope.BeginArmorObservation();
+                    try
+                    {
+                        body.ApplyHit(damage, new ShotId(shot.Ammo.Id, shot.FragmentIndex));
+                        scope.IncludeNativeStop(shot.BlockedBy);
+                        scope.IncludeNativeStop(shot.DeflectedBy);
+                    }
+                    finally { scope.ObservingArmor = false; }
                     healthLoss = beforeHit - target.Health(EBodyPart.Common);
                     if (healthLoss != 0 && !scope.AppliedBlunt.HasValue)
                         throw new InvalidOperationException("Native contact changed health outside the observed damage application");
                 }
                 contacts.Add(new FlightContact(owned, body, healthLoss, applied, scope.AppliedBlunt == true, afterDeath,
-                    target.Armor.Select((piece, index) => target.ObserveArmor(index, armorBefore[index])).ToArray()));
+                    target.Armor.Select((piece, index) => target.ObserveArmor(index, armorBefore[index],
+                        applied ? scope.ArmorContactOrder(piece) : null)).ToArray()));
             }
             catch (Exception error)
             {

@@ -69,16 +69,16 @@ namespace AmmoGraph.Client
             if (awaitingRun && !service.Running)
             {
                 awaitingRun = false;
-                if (ReferenceEquals(service.LastAttempt, service.MostRecentResult) && service.MostRecentResult != null)
+                if (ReferenceEquals(service.LastAttempt, service.MostRecentResult) && service.CanShowResults)
                     ShowResults(true);
             }
+            if (showingResults && !service.CanShowResults) ShowResults(false);
             if (showingResults && presentedResult != service.MostRecentResult)
                 RefreshResultView();
-            resultView?.SetOutdated(service.ResultOutdated);
             title.text = T(showingResults ? "Results.Title" : "Editor.Title");
             runCaption.text = service.Running ? T("Results.Cancel") : T("Results.Run");
             resultCaption.text = T(showingResults ? "Results.Configuration" : "Results.Title");
-            resultsButton.interactable = service.MostRecentResult != null;
+            resultsButton.interactable = showingResults || service.CanShowResults;
             var issue = service.Running ? null : ExecutionIssue();
             runButton.interactable = service.Running ? !service.Cancelling : issue == null;
             runStatus.color = issue == null ? GraphUi.Muted : GraphUi.Negative;
@@ -88,13 +88,15 @@ namespace AmmoGraph.Client
             else if (service.Issue != null && service.Issue != "Native.Completed")
                 status = T(service.Issue) + (string.IsNullOrEmpty(service.IssueDetail) ? "" : "  ·  " + service.IssueDetail);
             else
-                status = issue ?? (service.Issue == "Native.Completed" ? T(service.Issue) : T("Results.Ready"));
+                status = issue ?? (service.ResultOutdated ? "" : service.Issue == "Native.Completed" ? T(service.Issue) : T("Results.Ready"));
+            if (!service.Running && service.ResultOutdated)
+                status = (status.Length == 0 ? "" : status + "  ·  ") + T("Results.RunRequired");
             if (runStatus.text != status) runStatus.text = status;
         }
 
         internal void ShowResults(bool show)
         {
-            if (show && application.State.Simulation.MostRecentResult == null) return;
+            if (show && !application.State.Simulation.CanShowResults) return;
             if (show == showingResults) return;
             showingResults = show;
             if (show)

@@ -20,18 +20,22 @@ namespace AmmoGraph.Client
         readonly Func<string, string> slotPath;
         readonly ClientText text;
         readonly CultureInfo culture;
-        readonly RectTransform root, chartRow, detailsHost;
+        readonly RectTransform root, chartRow, legend;
+        readonly ScrollRect legendScroll;
+        readonly Button trialButton;
+        readonly float chartTop;
         readonly ScrollRect timeline;
         readonly NativeSimulationPlot plot;
-        readonly TMP_Text outdated, trialCaption, killMarker;
-        readonly Button fullExtent, deathExtent;
+        readonly TMP_Text trialCaption;
+        readonly TMP_Text[] killMarkers = new TMP_Text[3];
+        readonly List<SimulationSeriesChoice> series = new List<SimulationSeriesChoice>();
         readonly TMP_Text[] hpAxis = new TMP_Text[5];
         readonly List<KeyValuePair<TMP_Text, TMP_Text>> labels = new List<KeyValuePair<TMP_Text, TMP_Text>>();
-        readonly ContinuousRows details;
         RectTransform tooltip, menu;
         SimulationChartData data;
         int hover = -1;
-        float viewportWidth, viewportHeight;
+        float viewportWidth, viewportHeight, viewWidth, viewHeight;
+        int legendColumns;
 
         internal SimulationResultView(RectTransform parent, GraphUi ui, ClientApplication application, SimulationResult result,
             Func<string, EditorItem> describe, Func<string, string> slotPath)
@@ -46,24 +50,18 @@ namespace AmmoGraph.Client
             culture = application.Language == "de" ? CultureInfo.GetCultureInfo("de-DE") : CultureInfo.InvariantCulture;
             root = GraphUi.Rect("Simulation results", parent);
             GraphUi.Anchor(root, 0, 0, 1, 1, 11, 7, -11, -74);
-            var scroll = GraphUi.Scroll(root, "Simulation result sections", false, true);
-            GraphUi.Anchor((RectTransform)scroll.transform, 0, 0, 1, 1);
-            GraphUi.AddVerticalScrollbar(scroll);
-            var flow = new EditorFlow(ui, scroll.content);
-            flow.Text(T("Results.Summary", result.Runs.Count, result.SuccessfulKills, result.SurvivingTargets, N(result.KillPercent, "%")), 30, 18, GraphUi.Accent);
-            flow.Text(T("Results.DeathStats", N(result.MeanDeathShot), N(result.MinimumDeathShot), N(result.MaximumDeathShot)), 28, 16);
-            var notice = flow.Row(26);
-            outdated = ui.Label(notice, "", 15);
-            outdated.color = GraphUi.Muted;
-            var controls = flow.Row(36);
-            fullExtent = Control(controls, 0, .21f, T("Results.Full"), () => SetExtent(false));
-            deathExtent = Control(controls, .21f, .45f, T("Results.UntilDeath"), () => SetExtent(true));
-            var trial = Control(controls, .45f, .67f, "", TrialMenu);
-            trialCaption = trial.GetComponentInChildren<TMP_Text>();
-            var attributes = Control(controls, .67f, 1, T("Results.Attributes"), Attributes);
-            var eye = EditorSymbol.Put((RectTransform)attributes.transform, EditorSymbol.Kind.Eye);
-            GraphUi.Anchor(eye.rectTransform, 0, 0, 0, 1, 8, 0, 28, 0);
-            chartRow = flow.Row(360, GraphUi.Background);
+            var flow = new EditorFlow(ui, root);
+            flow.Text(T("Results.Summary", result.Runs.Count, result.SuccessfulKills, result.SurvivingTargets, N(result.KillPercent, "%")), 28, 18, GraphUi.Accent);
+            flow.Text(T("Results.DeathStats", N(result.MeanDeathShot), N(result.MinimumDeathShot), N(result.MaximumDeathShot)), 25, 16);
+            if (!result.MeasuredArmorContacts)
+                flow.Text(T("Results.RerunArmor"), 30, 14, GraphUi.Muted);
+            var controls = flow.Row(34);
+            trialButton = ui.Button(controls, "", TrialMenu, 16);
+            GraphUi.Anchor((RectTransform)trialButton.transform, 0, 0, 0, 1, 0, 0, 250, 0);
+            trialCaption = trialButton.GetComponentInChildren<TMP_Text>();
+            chartTop = flow.Height;
+            chartRow = GraphUi.Rect("Combined chart panel", root);
+            GraphUi.Paint(chartRow, GraphUi.Background);
             timeline = GraphUi.Scroll(chartRow, "Shot timeline", true, false);
             GraphUi.Anchor((RectTransform)timeline.transform, 0, 0, 1, 1, 50, 20, -58, -22);
             timeline.inertia = false;
@@ -77,8 +75,8 @@ namespace AmmoGraph.Client
             plot.Hover = Hover;
             plot.Inspect = ShotDetails;
             timeline.onValueChanged.AddListener(_ => { ClearTooltip(); RepositionChart(); });
-            killMarker = ui.Label(canvas, size: 13, alignment: TextAlignmentOptions.Center);
-            killMarker.color = NativeSimulationPlot.DeathColor;
+            for (int i = 0; i < killMarkers.Length; i++)
+                killMarkers[i] = ui.Label(canvas, size: 13, alignment: TextAlignmentOptions.Center);
             AxisTitle(T("Results.PercentAxis"), false);
             AxisTitle(T("Results.HpAxis"), true);
             for (int i = 0; i <= 4; i++)
@@ -86,14 +84,16 @@ namespace AmmoGraph.Client
                 AxisLabel((i * 25).ToString(culture) + "%", i, false);
                 hpAxis[i] = AxisLabel("", i, true);
             }
-            var detailTabs = flow.Row(36);
-            Control(detailTabs, 0, .5f, T("Results.Cartridges"), () => ShowDetailRows());
-            Control(detailTabs, .5f, 1, T("Results.Inputs"), Inputs);
-            detailsHost = flow.Row(250, GraphUi.Background);
-            var detailList = GraphUi.Scroll(detailsHost, "Native result details", false, true);
-            GraphUi.Anchor((RectTransform)detailList.transform, 0, 0, 1, 1, 5, 5, -4, -5);
-            details = ContinuousRows.Attach(detailList, 32);
-            flow.End();
+            legend = GraphUi.Rect("Permanent simulation legend", root);
+            var legendHeader = GraphUi.Rect("Legend heading and actions", legend);
+            GraphUi.Anchor(legendHeader, 0, 1, 1, 1, 0, -28, 0, 0);
+            var heading = ui.Label(legendHeader, T("Results.Legend"), 16);
+            GraphUi.Anchor(heading.rectTransform, 0, 0, .45f, 1, 5, 0, 0, 0);
+            var showAll = ui.Button(legendHeader, text["Graph.ShowAll"], () => SetAll(true), 14);
+            GraphUi.Anchor((RectTransform)showAll.transform, 1, 0, 1, 1, -304, 0, -154, 0);
+            var hideAll = ui.Button(legendHeader, T("Results.HideAll"), () => SetAll(false), 14);
+            GraphUi.Anchor((RectTransform)hideAll.transform, 1, 0, 1, 1, -150, 0, 0, 0);
+            legendScroll = MenuScroll(legend, 33);
             SetTrial(null);
         }
 
@@ -150,28 +150,16 @@ namespace AmmoGraph.Client
         {
             ClearTransient();
             data = new SimulationChartData(result, trial);
+            if (plot.Data == null) plot.AssignArmorColors(data.Armor);
             plot.Data = data;
             trialCaption.text = trial == null ? T("Results.AllTrials") : T("Results.Trial", trial.Index);
             ApplyChartPreferences();
-            ShowDetailRows();
-        }
-
-        void SetExtent(bool untilDeath)
-        {
-            ClearTransient();
-            preferences.UntilDeath = untilDeath;
-            ApplyChartPreferences();
-            application.QueueGraphSave();
+            RebuildLegend();
         }
 
         void ApplyChartPreferences()
         {
-            bool truncated = preferences.UntilDeath && data.DeathShot.HasValue;
-            fullExtent.image.color = truncated ? GraphUi.Field : GraphUi.Selected;
-            deathExtent.image.color = truncated ? GraphUi.Selected : GraphUi.Field;
-            deathExtent.GetComponentInChildren<TMP_Text>().text = T(preferences.UntilDeath && !data.DeathShot.HasValue
-                ? "Results.NoDeathExtent" : "Results.UntilDeath");
-            plot.Extent = data.Extent(preferences.UntilDeath);
+            plot.Extent = data.Shots.Length;
             plot.Hp = data.HpMaximum(preferences);
             for (int i = 0; i <= 4; i++) hpAxis[i].text = N(plot.Hp * i / 4);
             LayoutChart();
@@ -226,20 +214,60 @@ namespace AmmoGraph.Client
                 row.Value.text = (index + 1).ToString(culture);
                 row.Value.color = GraphUi.Muted;
             }
-            float marker = data.DeathShot.HasValue ? (float)(data.DeathShot.Value - .5) * plot.Cell - plot.Offset : -1;
-            bool showMarker = preferences.Visible(SimulationChartData.Death) && marker >= 0 && marker <= viewportWidth;
-            killMarker.gameObject.SetActive(showMarker);
-            if (showMarker)
+            for (int i = 0; i < killMarkers.Length; i++)
             {
-                marker = Mathf.Clamp(marker, 60, Mathf.Max(60, viewportWidth - 60));
-                GraphUi.Anchor(killMarker.rectTransform, 0, 1, 0, 1, marker - 60, -18, marker + 60, 0);
-                killMarker.text = T("Results.DeathMarker", N(data.DeathShot));
+                var label = killMarkers[i];
+                bool applicable = i < data.LethalMarkers.Length;
+                float position = applicable ? plot.MarkerX(data.LethalMarkers[i].Shot) : -1;
+                bool visible = applicable && preferences.Visible(data.LethalMarkers[i].Id) &&
+                    position >= 0 && position <= viewportWidth;
+                label.gameObject.SetActive(visible);
+                if (!visible) continue;
+                var marker = data.LethalMarkers[i];
+                float half = Mathf.Min(126, viewportWidth / 2);
+                float center = Mathf.Clamp(position, half, viewportWidth - half);
+                float y = -17 * i;
+                GraphUi.Anchor(label.rectTransform, 0, 1, 0, 1, center - half, y - 17, center + half, y);
+                label.color = plot.SeriesColor(marker.Id);
+                label.text = MarkerLabel(marker.Id) + " · " + N(marker.Shot);
+            }
+        }
+
+        string MarkerLabel(string id)
+        {
+            switch (id)
+            {
+                case SimulationChartData.EarliestDeath: return T("Results.EarliestLethal");
+                case SimulationChartData.MeanDeath: return T("Results.AverageLethal");
+                case SimulationChartData.LatestDeath: return T("Results.LatestLethal");
+                default: return T("Results.Lethal");
             }
         }
 
         internal void Tick()
         {
+            if (viewWidth != root.rect.width || viewHeight != root.rect.height)
+            {
+                bool widthChanged = viewWidth != root.rect.width;
+                viewWidth = root.rect.width;
+                viewHeight = root.rect.height;
+                int columns = Mathf.Clamp(Mathf.FloorToInt(viewWidth / 320), 1, 4);
+                if (widthChanged || columns != legendColumns)
+                {
+                    legendColumns = columns;
+                    RebuildLegend();
+                }
+                else LayoutPanels();
+            }
             if (viewportWidth != timeline.viewport.rect.width || viewportHeight != timeline.viewport.rect.height) LayoutChart();
+        }
+
+        void LayoutPanels()
+        {
+            float space = Mathf.Clamp((viewHeight - chartTop) * .29f, 86, 220);
+            float legendHeight = Mathf.Min(space, legendScroll.content.sizeDelta.y + 47);
+            GraphUi.Anchor(chartRow, 0, 0, 1, 1, 0, legendHeight + 8, 0, -chartTop);
+            GraphUi.Anchor(legend, 0, 0, 1, 0, 0, 0, 0, legendHeight);
         }
 
         internal void SetVisible(bool visible)
@@ -247,8 +275,6 @@ namespace AmmoGraph.Client
             if (!visible) ClearTransient();
             root.gameObject.SetActive(visible);
         }
-
-        internal void SetOutdated(bool value) => outdated.text = value ? text["Editor.Outdated"] : "";
 
         internal void ClearTransient()
         {
@@ -296,7 +322,8 @@ namespace AmmoGraph.Client
             var content = GraphUi.Scroll(tooltip, "Cartridge tooltip details", false, true);
             GraphUi.Anchor((RectTransform)content.transform, 0, 0, 1, 1, 6, 5, -6, -5);
             var flow = new EditorFlow(ui, content.content);
-            foreach (var line in DescribeShot(data.Shots[index])) AddWrapped(flow, line, width - 36);
+            AddWrapped(flow, T("Results.Shot", data.Shots[index].Index, Name(data.Shots[index].Template)), width - 36, GraphUi.Accent);
+            AddMetrics(flow, data.Shots[index], width - 36);
             flow.End();
             float height = Mathf.Min(maxHeight, flow.Height + 19);
             float x = point.x - root.rect.xMin + 12;
@@ -308,51 +335,84 @@ namespace AmmoGraph.Client
             exit.Changed = over => { if (!over) ClearTooltip(); };
         }
 
-        void AddWrapped(EditorFlow flow, string value, float width)
+        void AddWrapped(EditorFlow flow, string value, float width, Color? color = null)
         {
             var row = flow.Row(18);
             var label = ui.Label(row, value, 15);
+            if (color.HasValue) label.color = color.Value;
             label.enableWordWrapping = true;
             GraphUi.Anchor(label.rectTransform, 0, 0, 1, 1, 5, 0, -5, 0);
             float height = label.GetPreferredValues(value, Mathf.Max(width, 60), 10000).y + 3;
             if (height > 18) flow.ResizeLast(row, height - 18);
         }
 
-        IEnumerable<string> DescribeShot(SimulationChartShot shot)
+        void Metric(EditorFlow flow, string name, string value, float width)
         {
-            yield return T("Results.Shot", shot.Index, Name(shot.Template));
-            yield return T("Results.Fired", shot.Fired, shot.Cohort);
-            yield return T("Results.Stack", N(shot.Blunt, " HP"), N(shot.Impact, " HP"), N(shot.Damage, " HP"));
-            yield return T("Results.CumulativeSample", N(shot.Cumulative, " HP"), shot.Cohort);
-            yield return data.Trial == null
-                ? T("Results.PenetrationSample", N(shot.Penetration, "%"), shot.Penetrations, shot.PenetrationSamples)
-                : T("Results.TrialPenetration", T(shot.PenetrationSamples == 0 ? "Results.Missing" :
-                    shot.Penetrations > 0 ? "Results.UnblockedBody" : "Results.NoUnblockedBody"));
-            if (shot.Fired > 0) yield return T("Results.Projectiles", shot.Selected, shot.Roots, shot.Misses, shot.Fragments, shot.Contacts);
+            const float division = .63f;
+            var row = flow.Row(17);
+            var left = ui.Label(row, name, 15, TextAlignmentOptions.MidlineLeft);
+            var right = ui.Label(row, value, 15, TextAlignmentOptions.MidlineRight);
+            left.enableWordWrapping = right.enableWordWrapping = true;
+            GraphUi.Anchor(left.rectTransform, 0, 0, division, 1, 6, 0, -8, 0);
+            GraphUi.Anchor(right.rectTransform, division, 0, 1, 1, 4, 0, -6, 0);
+            float needed = Mathf.Max(left.GetPreferredValues(name, Mathf.Max(30, width * division - 14), 10000).y,
+                right.GetPreferredValues(value, Mathf.Max(30, width * (1 - division) - 12), 10000).y) + 2;
+            if (needed > 17) flow.ResizeLast(row, needed - 17);
+        }
+
+        void AddMetrics(EditorFlow flow, SimulationChartShot shot, float width)
+        {
+            if (data.Trial == null)
+                Metric(flow, T("Results.FiredTrials"), T("Results.OutOf", shot.Fired, shot.Cohort), width);
+            Metric(flow, T("Results.Blunt"), N(shot.Blunt, " HP"), width);
+            Metric(flow, T("Results.Impact"), N(shot.Impact, " HP"), width);
+            Metric(flow, T("Results.TotalDamage"), N(shot.Damage, " HP"), width);
+            Metric(flow, T("Results.Cumulative"), N(shot.Cumulative, " HP"), width);
+            string penetration = T("Results.Missing");
+            if (shot.PenetrationSamples > 0)
+                penetration = data.Trial == null ? N(shot.Penetration, "%") + " · " + T("Results.OutOf", shot.Penetrations, shot.PenetrationSamples) :
+                    T(shot.Penetrations > 0 ? "Results.UnblockedBody" : "Results.NoUnblockedBody");
+            Metric(flow, T(data.Trial == null ? "Results.Penetration" : "Results.ObservedPenetration"), penetration, width);
+            Metric(flow, T("Results.RootsSelected"), T("Results.OutOf", shot.Selected, shot.Roots), width);
+            Metric(flow, T("Results.RootMisses"), shot.Misses.ToString(culture), width);
+            Metric(flow, T("Results.Fragments"), shot.Fragments.ToString(culture), width);
+            Metric(flow, T("Results.Contacts"), shot.Contacts.ToString(culture), width);
             foreach (var armor in data.Armor)
             {
-                yield return Name(armor.Template) + " · " + slotPath(armor.Path) + " [" + armor.Path + "]";
-                SimulationArmorSample condition;
-                yield return shot.Armor.TryGetValue(armor.Id, out condition) ? Condition(condition) : T("Results.NoArmorSample");
+                bool observed = shot.Armor.TryGetValue(armor.Id, out var item);
+                Metric(flow, ArmorName(armor.Path, armor.Template), observed ? N(item.Percent, "%") : T("Results.Missing"), width);
+                if (!observed) continue;
+                Metric(flow, T("Results.Condition"), N(item.Durability) + " / " + N(item.RepairMax), width);
+                Metric(flow, T("Results.OriginalMax"), N(item.OriginalMax), width);
+                if (data.Trial == null) Metric(flow, T("Results.ConditionSamples"), item.Samples.ToString(culture), width);
             }
         }
 
-        string Condition(SimulationArmorSample item) => T("Results.Condition", N(item.Percent, "%"), N(item.Durability),
-            N(item.RepairMax), N(item.OriginalMax), item.Samples);
+        string ArmorName(string path, string template) => slotPath(path) + " · " + Name(template);
 
-        RectTransform OpenMenu(string heading, float wantedWidth, float wantedHeight)
+        RectTransform OpenMenu(string heading, float wantedWidth, float wantedHeight, RectTransform anchor = null)
         {
             if (menu != null) { CloseMenu(); return null; }
             ClearTooltip();
             menu = GraphUi.Rect("Simulation result menu blocker", root);
             GraphUi.Anchor(menu, 0, 0, 1, 1);
-            GraphUi.Paint(menu, new Color(0, 0, 0, .37f), true);
+            GraphUi.Paint(menu, anchor == null ? new Color(0, 0, 0, .37f) : Color.clear, true);
             menu.gameObject.AddComponent<Button>().onClick.AddListener(CloseMenu);
             var frame = GraphUi.Rect(heading, menu);
             GraphUi.Paint(frame, GraphUi.Panel, true);
             float width = Mathf.Min(wantedWidth, root.rect.width - 20);
             float height = Mathf.Min(wantedHeight, root.rect.height - 20);
-            GraphUi.Top(frame, Mathf.Max(10, root.rect.width - width - 10), 10, width, height);
+            float left = root.rect.width - width - 10;
+            float top = 10;
+            if (anchor != null)
+            {
+                var corners = new Vector3[4];
+                anchor.GetWorldCorners(corners);
+                var edge = root.InverseTransformPoint(corners[0]);
+                left = Mathf.Clamp(edge.x - root.rect.xMin, 6, root.rect.width - width - 6);
+                top = Mathf.Clamp(root.rect.yMax - edge.y + 4, 6, root.rect.height - height - 6);
+            }
+            GraphUi.Top(frame, left, top, width, height);
             var title = ui.Label(frame, heading, 20);
             GraphUi.Anchor(title.rectTransform, 0, 1, 1, 1, 10, -38, -90, -5);
             var close = ui.Button(frame, text["Graph.Close"], CloseMenu, 14);
@@ -362,7 +422,7 @@ namespace AmmoGraph.Client
 
         void TrialMenu()
         {
-            var frame = OpenMenu(T("Results.Trials"), 425, 440);
+            var frame = OpenMenu(T("Results.Trials"), 425, 440, (RectTransform)trialButton.transform);
             if (frame == null) return;
             var scroll = MenuScroll(frame, 42);
             var flow = new EditorFlow(ui, scroll.content);
@@ -370,53 +430,92 @@ namespace AmmoGraph.Client
             foreach (var run in rows)
             {
                 string caption = run == null ? T("Results.AllTrials") : T("Results.Trial", run.Index) + " · " + TrialOutcome(run);
-                Control(flow.Row(32), 0, 1, caption, () => SetTrial(run));
+                var item = Control(flow.Row(32), 0, 1, caption, () => SetTrial(run));
+                item.image.color = ReferenceEquals(run, data.Trial) ? GraphUi.Selected : GraphUi.Field;
             }
             flow.End();
         }
 
-        void Attributes()
+        void RebuildLegend()
         {
-            var frame = OpenMenu(T("Results.Attributes"), 500, 485);
-            if (frame == null) return;
-            var top = GraphUi.Rect("All series controls", frame);
-            GraphUi.Anchor(top, 0, 1, 1, 1, 7, -77, -7, -42);
-            var scroll = MenuScroll(frame, 82);
-            var items = new List<SimulationSeriesChoice>
+            EditorFlow.Clear(legendScroll.content);
+            series.Clear();
+            if (legendColumns < 1) return;
+            AddSeries(SimulationChartData.Blunt, T("Results.Blunt"));
+            AddSeries(SimulationChartData.Impact, T("Results.Impact"));
+            AddSeries(SimulationChartData.Cumulative, T("Results.Cumulative"));
+            AddSeries(SimulationChartData.Penetration, T("Results.Penetration"));
+            foreach (var marker in data.LethalMarkers) AddSeries(marker.Id, MarkerLabel(marker.Id));
+            AddSeries(SimulationChartData.Names, T("Results.AmmoLabels"));
+            foreach (var part in data.Armor) AddSeries(part.Id, ArmorName(part.Path, part.Template));
+
+            var flow = new EditorFlow(ui, legendScroll.content);
+            float captionWidth = Mathf.Max(110, (viewWidth - 35) / legendColumns - 62);
+            for (int start = 0; start < series.Count; start += legendColumns)
             {
-                new SimulationSeriesChoice(SimulationChartData.Blunt, T("Results.Blunt"), NativeSimulationPlot.BluntColor),
-                new SimulationSeriesChoice(SimulationChartData.Impact, T("Results.Impact"), NativeSimulationPlot.ImpactColor),
-                new SimulationSeriesChoice(SimulationChartData.Cumulative, T("Results.Cumulative"), NativeSimulationPlot.DeathColor),
-                new SimulationSeriesChoice(SimulationChartData.Penetration, T("Results.Penetration"), NativeSimulationPlot.PenetrationColor),
-                new SimulationSeriesChoice(SimulationChartData.Death, T("Results.Death"), NativeSimulationPlot.DeathColor),
-                new SimulationSeriesChoice(SimulationChartData.Names, T("Results.AmmoLabels"), GraphUi.Ink)
-            };
-            items.AddRange(data.Armor.Select(part => new SimulationSeriesChoice(part.Id,
-                slotPath(part.Path) + " · " + Name(part.Template), NativeSimulationPlot.ArmorColor(part.Id))));
-            var content = ContinuousRows.Attach(scroll, 39);
-            Action refresh = () => content.Set(items.Select(item => new ContinuousRows.Entry(item.Id, row =>
-            {
-                var toggle = Control(row, 0, 1, (preferences.Visible(item.Id) ? "✓  " : "–  ") + item.Caption, () =>
+                var row = flow.Row(27);
+                float height = 27;
+                for (int column = 0; column < legendColumns && start + column < series.Count; column++)
                 {
-                    preferences.Set(item.Id, !preferences.Visible(item.Id));
-                    var label = row.GetComponentInChildren<TMP_Text>();
-                    label.text = (preferences.Visible(item.Id) ? "✓  " : "–  ") + item.Caption;
-                    ApplyChartPreferences();
-                    application.QueueGraphSave();
-                });
-                var caption = toggle.GetComponentInChildren<TMP_Text>();
-                caption.enableWordWrapping = true;
-                caption.color = item.Ink;
-            })));
-            Control(top, 0, .5f, text["Graph.ShowAll"], () => SetAll(true, refresh));
-            Control(top, .5f, 1, T("Results.HideAll"), () => SetAll(false, refresh));
-            refresh();
+                    var item = series[start + column];
+                    var tile = Control(row, (float)column / legendColumns, (float)(column + 1) / legendColumns, item.Caption,
+                        () => ChangeSeries(item.Id));
+                    item.Button = tile;
+                    item.Label = tile.GetComponentInChildren<TMP_Text>();
+                    item.Label.fontSize = 14;
+                    item.Label.alignment = TextAlignmentOptions.MidlineLeft;
+                    item.Label.enableWordWrapping = true;
+                    GraphUi.Anchor(item.Label.rectTransform, 0, 0, 1, 1, 45, 0, -5, 0);
+                    var sample = GraphUi.Rect("Series sample", tile.transform);
+                    GraphUi.Anchor(sample, 0, .5f, 0, .5f, 7, -11, 38, 11);
+                    if (item.Id == SimulationChartData.Names)
+                        item.Sample = ui.Label(sample, "Aa", 15, TextAlignmentOptions.Center);
+                    else
+                    {
+                        var swatch = sample.gameObject.AddComponent<SimulationSeriesSwatch>();
+                        swatch.Series = item.Id;
+                        swatch.raycastTarget = false;
+                        item.Sample = swatch;
+                    }
+                    height = Mathf.Max(height, item.Label.GetPreferredValues(item.Caption, captionWidth, 10000).y + 6);
+                }
+                if (height > 27) flow.ResizeLast(row, height - 27);
+            }
+            flow.End();
+            UpdateLegendVisibility();
+            LayoutPanels();
         }
 
-        void SetAll(bool visible, Action refresh)
+        void AddSeries(string id, string caption) => series.Add(new SimulationSeriesChoice(id, caption));
+
+        void UpdateLegendVisibility()
         {
-            preferences.SetAll(visible);
-            refresh();
+            foreach (var item in series)
+            {
+                bool visible = preferences.Visible(item.Id);
+                Color ink = plot.SeriesColor(item.Id);
+                item.Sample.color = visible ? ink : new Color(ink.r, ink.g, ink.b, .64f);
+                item.Button.image.color = visible ? GraphUi.Selected : GraphUi.Field;
+                item.Label.color = visible ? GraphUi.Ink : GraphUi.Muted;
+            }
+        }
+
+        void ChangeSeries(string id)
+        {
+            preferences.Set(id, !preferences.Visible(id));
+            ChartPresentationChanged();
+        }
+
+        void SetAll(bool visible)
+        {
+            preferences.SetAll(series.Select(item => item.Id), visible);
+            ChartPresentationChanged();
+        }
+
+        void ChartPresentationChanged()
+        {
+            ClearTooltip();
+            UpdateLegendVisibility();
             ApplyChartPreferences();
             application.QueueGraphSave();
         }
@@ -431,25 +530,6 @@ namespace AmmoGraph.Client
 
         string TrialOutcome(MagazineResult trial) => trial.DeathShot.HasValue ? T("Results.KillAt", trial.DeathShot) : T("Results.Survived");
 
-        void ShowDetailRows()
-        {
-            var rows = new List<ContinuousRows.Entry>();
-            if (data.Trial is MagazineResult run)
-                rows.Add(TextDetail("trial", T("Results.Trial", run.Index) + " · " + TrialOutcome(run) + " · " + T("Results.TrialSeed", run.Seed)));
-            rows.AddRange(data.Shots.Take(data.Trial?.Cartridges.Count ?? data.Shots.Length).Select(shot =>
-                new ContinuousRows.Entry(shot.Index.ToString(), row => Control(row, 0, 1,
-                    T("Results.Shot", shot.Index, Name(shot.Template)) + "   ·   " + T("Results.Fired", shot.Fired, shot.Cohort) + "   ·   " + N(shot.Damage, " HP"),
-                    () => ShotDetails(shot.Index - 1)))));
-            details.Set(rows, false);
-        }
-
-        ContinuousRows.Entry TextDetail(string id, string value) => new ContinuousRows.Entry(id, row =>
-        {
-            var caption = ui.Label(row, value, 15);
-            caption.enableWordWrapping = true;
-            GraphUi.Anchor(caption.rectTransform, 0, 0, 1, 1, 6, 0, -6, 0);
-        });
-
         void ShotDetails(int index)
         {
             var shot = data.Shots[index];
@@ -457,61 +537,33 @@ namespace AmmoGraph.Client
             if (frame == null) return;
             var scroll = MenuScroll(frame, 42);
             var flow = new EditorFlow(ui, scroll.content);
-            foreach (var line in DescribeShot(shot).Skip(1)) AddWrapped(flow, line, scroll.GetComponent<RectTransform>().rect.width - 30);
+            float width = Mathf.Min(755, root.rect.width - 20) - 45;
+            AddMetrics(flow, shot, width);
             if (data.Trial is MagazineResult trial && index < trial.Cartridges.Count)
             {
                 var observed = trial.Cartridges[index];
+                AddWrapped(flow, T("Results.Trial", trial.Index) + " · " + TrialOutcome(trial) + " · " +
+                    T("Results.TrialSeed", trial.Seed), width, GraphUi.Accent);
                 flow.Text(T("Results.LoadedDamage", observed.LoadedDamage, N(observed.HealthBefore), N(observed.HealthAfter)), 27, 15, GraphUi.Accent);
                 foreach (var body in observed.Body)
-                    AddWrapped(flow, T("Results.Body", body.Part, N(body.Current, " HP")) + (body.Destroyed ? " · " + T("Results.Destroyed") : ""), 650);
+                    AddWrapped(flow, T("Results.Body", body.Part, N(body.Current, " HP")) + (body.Destroyed ? " · " + T("Results.Destroyed") : ""), width);
                 foreach (var projectile in observed.Projectiles)
                     AddWrapped(flow, T("Results.Projectile", projectile.Id, projectile.Root, projectile.Parent,
-                        T("Results." + projectile.Disposition), projectile.Fragment ? T("Results.Fragment") : ""), 650);
+                        T("Results." + projectile.Disposition), projectile.Fragment ? T("Results.Fragment") : ""), width);
                 for (int i = 0; i < observed.Impacts.Count; i++)
                 {
                     var hit = observed.Impacts[i];
                     bool continued = observed.Impacts.Skip(i + 1).Any(later => later.Projectile == hit.Projectile);
                     AddWrapped(flow, T("Results.ContactDetail", hit.Projectile, hit.PlateCollider ?? hit.BodyCollider, N(hit.IncomingDamage),
                         N(hit.AppliedHealthLoss), hit.Stopped ? T("Results.Stopped") : continued ? T("Results.Continued") :
-                        hit.Forward ? T("Results.Forward") : T("Results.Backward")), 650);
+                        hit.Forward ? T("Results.Forward") : T("Results.Backward")), width);
+                    if (hit.Applied && data.MeasuredArmorContacts)
+                        foreach (var part in hit.Armor.Where(piece => piece.ContactOrder > 0).OrderBy(piece => piece.ContactOrder))
+                            Metric(flow, ArmorName(part.SlotPath, part.Template),
+                                N(part.Before) + " → " + N(part.After), width);
                 }
             }
             flow.End();
-        }
-
-        void Inputs()
-        {
-            var frame = OpenMenu(T("Results.Inputs"), 730, 570);
-            if (frame == null) return;
-            var scroll = MenuScroll(frame, 42);
-            var flow = new EditorFlow(ui, scroll.content);
-            var request = result.Request;
-            AddWrapped(flow, T("Results.InputSummary", Name(request.MagazineTemplate), request.FiringOrder.Count,
-                text["Editor.Zone." + request.HitZone], N(request.PelletHitPercent, "%"), request.Seed), 630);
-            if (request.PreciseTarget is PreciseTargetSelection point)
-                AddWrapped(flow, T("Results.PrecisePoint", point.FirstBodyShape, N(point.BodyLocalPoint.X), N(point.BodyLocalPoint.Y), N(point.BodyLocalPoint.Z)), 630);
-            foreach (var part in EquipmentPaths(request.Equipment, ""))
-            {
-                AddWrapped(flow, slotPath(part.Key) + " · " + Name(part.Value.Template), 630);
-                var armor = data.Armor.FirstOrDefault(series => series.Path == part.Key && series.Template == part.Value.Template);
-                if (armor?.Initial != null) AddWrapped(flow, T("Results.Initial", Condition(armor.Initial)), 630);
-                if (part.Value.Toggle.HasValue)
-                    AddWrapped(flow, T(part.Value.Toggle.Value ? "Results.EquipmentOn" : "Results.EquipmentOff"), 630);
-            }
-            AddWrapped(flow, result.Adapter + " · " + result.ReferencePose, 630);
-            AddWrapped(flow, result.LoadedDataProvenance, 630);
-            foreach (var assumption in result.Assumptions) AddWrapped(flow, assumption, 630);
-            flow.End();
-        }
-
-        static IEnumerable<KeyValuePair<string, EquipmentSpec>> EquipmentPaths(IEnumerable<EquipmentSpec> equipment, string prefix)
-        {
-            foreach (var item in equipment)
-            {
-                string path = prefix + item.Slot;
-                yield return new KeyValuePair<string, EquipmentSpec>(path, item);
-                foreach (var child in EquipmentPaths(item.Children, path + "/")) yield return child;
-            }
         }
 
         public void Dispose()
@@ -524,8 +576,10 @@ namespace AmmoGraph.Client
         sealed class SimulationSeriesChoice
         {
             internal readonly string Id, Caption;
-            internal readonly Color Ink;
-            internal SimulationSeriesChoice(string id, string caption, Color ink) { Id = id; Caption = caption; Ink = ink; }
+            internal Button Button;
+            internal TMP_Text Label;
+            internal Graphic Sample;
+            internal SimulationSeriesChoice(string id, string caption) { Id = id; Caption = caption; }
         }
     }
 }

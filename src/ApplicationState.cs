@@ -104,6 +104,7 @@ namespace AmmoGraph.Client
         public bool SimulatorRightSide { get; set; }
         public SimulationRequest Draft { get; set; }
         public SimulationResult LatestSimulation { get; set; }
+        public bool LatestSimulationInvalidated { get; set; }
         public SimulationChartPreferences SimulationChart { get; set; } = new SimulationChartPreferences();
         public List<SimulationPreset> Presets { get; set; } = new List<SimulationPreset>();
         public List<SavedSimulation> Results { get; set; } = new List<SavedSimulation>();
@@ -139,7 +140,7 @@ namespace AmmoGraph.Client
             SimulatorRightSide = workspace.SimulatorRightSide;
             Simulation = simulation;
             Simulation.SetDraft(workspace.Draft);
-            Simulation.RestoreResult(workspace.LatestSimulation);
+            Simulation.RestoreResult(workspace.LatestSimulation, workspace.LatestSimulationInvalidated);
             SimulationChart = workspace.SimulationChart.Copy();
             presets = new List<SimulationPreset>(workspace.Presets);
             results = new List<SavedSimulation>(workspace.Results);
@@ -216,6 +217,7 @@ namespace AmmoGraph.Client
             SimulatorRightSide = SimulatorRightSide,
             Draft = Simulation.Draft,
             LatestSimulation = Simulation.MostRecentResult,
+            LatestSimulationInvalidated = Simulation.ResultOutdated,
             SimulationChart = SimulationChart.Copy(),
             Presets = presets.ToList(),
             Results = results.ToList(),

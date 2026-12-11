@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -247,8 +248,34 @@ namespace AmmoGraph.Client
                         observed.Armor.Any(part => part == null || !ValidLabel(part.Template) || !ValidLabel(part.SlotPath) ||
                             !Finite(part.Before) || !Finite(part.After) || !Finite(part.Max) || !Finite(part.OriginalMax)))
                         return false;
+                    if (result.MeasuredArmorContacts && !ValidContacts(observed))
+                        return false;
                 }
                 if (!run.DeathShot.HasValue && run.Cartridges.Count != result.Request.FiringOrder.Count)
+                    return false;
+            }
+            return true;
+        }
+
+        static bool ValidContacts(CartridgeResult shot)
+        {
+            HashSet<(string, string)> equipped = null;
+            foreach (var hit in shot.Impacts)
+            {
+                HashSet<int> order = null;
+                foreach (var piece in hit.Armor)
+                {
+                    if (piece == null) return false;
+                    if (!piece.ContactOrder.HasValue) continue;
+                    if (equipped == null)
+                        equipped = new HashSet<(string, string)>(shot.Armor.Select(armor => (armor.SlotPath, armor.Template)));
+                    if (order == null) order = new HashSet<int>();
+                    int index = piece.ContactOrder.Value;
+                    if (!hit.Applied || index < 1 || index > hit.Armor.Count || !order.Add(index) ||
+                        !equipped.Contains((piece.SlotPath, piece.Template)))
+                        return false;
+                }
+                if (order != null && order.Max() != order.Count)
                     return false;
             }
             return true;

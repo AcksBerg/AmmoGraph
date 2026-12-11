@@ -340,7 +340,12 @@ internal static class AssemblyChecks
         var plot = addon.GetType("AmmoGraph.Client.NativeSimulationPlot");
         Calls(plot.Methods.Single(method => method.Name == "OnPopulateMesh"), "Visible", "Plot", "Stroke");
         var resultView = addon.GetType("AmmoGraph.Client.SimulationResultView");
-        Calls(One(resultView, "SetExtent", "System.Boolean"), "ApplyChartPreferences", "QueueGraphSave");
+        Calls(One(resultView, "ChartPresentationChanged"), "ApplyChartPreferences", "QueueGraphSave");
+        Calls(One(flight, "OnNativeImpact", "EFT.Ballistics.Shot"), "BeginArmorObservation", "ApplyHit", "IncludeNativeStop");
+        var flightHooks = addon.GetType("AmmoGraph.Client.FlightHooks");
+        Calls(One(flightHooks, "ObserveArmorDurability", "EFT.InventoryLogic.ArmorComponent"), "RecordArmorContact");
+        var scope = addon.GetType("AmmoGraph.Client.FlightScope");
+        Calls(One(scope, "RecordArmorContact", "EFT.InventoryLogic.ArmorComponent"), "ReferenceEquals");
         Require(Methods(resultView).Where(method => method.HasBody).SelectMany(References).All(call =>
             call.DeclaringType.Name != "NativeBallisticsAdapter" && call.DeclaringType.Name != "SimulationApplicationService"),
             "Result viewport, toggles and details do not reach simulation execution");

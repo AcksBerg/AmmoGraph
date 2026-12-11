@@ -202,9 +202,12 @@ namespace AmmoGraph.Client
         public float After { get; }
         public float Max { get; }
         public float OriginalMax { get; }
+        [Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
+        public int? ContactOrder { get; }
 
         [Newtonsoft.Json.JsonConstructor]
-        internal ArmorObservation(string slotPath, string template, int armorClass, float before, float after, float max, float originalMax)
+        internal ArmorObservation(string slotPath, string template, int armorClass, float before, float after, float max,
+            float originalMax, int? contactOrder = null)
         {
             SlotPath = slotPath;
             Template = template;
@@ -213,6 +216,7 @@ namespace AmmoGraph.Client
             After = after;
             Max = max;
             OriginalMax = originalMax;
+            ContactOrder = contactOrder;
         }
     }
 
@@ -379,6 +383,8 @@ namespace AmmoGraph.Client
         public int SchemaVersion => 1;
         [Newtonsoft.Json.JsonProperty(DefaultValueHandling = Newtonsoft.Json.DefaultValueHandling.Ignore)]
         public bool MeasuredImpactHealthLoss { get; }
+        [Newtonsoft.Json.JsonProperty(DefaultValueHandling = Newtonsoft.Json.DefaultValueHandling.Ignore)]
+        public bool MeasuredArmorContacts { get; }
         public string Adapter { get; }
         public string LoadedDataProvenance { get; }
         public string ReferencePose { get; }
@@ -400,7 +406,8 @@ namespace AmmoGraph.Client
         internal SimulationResult(string adapter, [Newtonsoft.Json.JsonProperty("LoadedDataProvenance")] string provenance,
             [Newtonsoft.Json.JsonProperty("ReferencePose")] string pose, IEnumerable<string> assumptions,
             SimulationRequest request, SimulationStatus status, string detail,
-            [Newtonsoft.Json.JsonProperty("Runs")] IEnumerable<MagazineResult> outcomes, bool measuredImpactHealthLoss = false)
+            [Newtonsoft.Json.JsonProperty("Runs")] IEnumerable<MagazineResult> outcomes, bool measuredImpactHealthLoss = false,
+            bool measuredArmorContacts = false)
         {
             Adapter = adapter;
             LoadedDataProvenance = provenance;
@@ -409,6 +416,7 @@ namespace AmmoGraph.Client
             Request = request;
             Status = status;
             MeasuredImpactHealthLoss = measuredImpactHealthLoss;
+            MeasuredArmorContacts = measuredArmorContacts;
             Detail = detail;
             Runs = SimulationRequest.Freeze(outcomes);
             var finished = Runs.Where(run => run.Status == SimulationStatus.Completed).ToArray();

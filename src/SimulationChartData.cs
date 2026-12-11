@@ -6,7 +6,6 @@ namespace AmmoGraph.Client
 {
     public sealed class SimulationChartPreferences
     {
-        public bool UntilDeath { get; set; }
         public bool DefaultVisible { get; set; } = true;
         public Dictionary<string, bool> Series { get; set; } = new Dictionary<string, bool>(StringComparer.Ordinal);
 
@@ -17,16 +16,25 @@ namespace AmmoGraph.Client
             else Series[id] = visible;
         }
 
-        internal void SetAll(bool visible)
+        internal void SetAll(IEnumerable<string> ids, bool visible)
         {
-            DefaultVisible = visible;
-            Series.Clear();
+            foreach (string id in ids) Set(id, visible);
         }
 
-        internal SimulationChartPreferences Copy() => new SimulationChartPreferences
+        internal SimulationChartPreferences Copy()
         {
-            UntilDeath = UntilDeath, DefaultVisible = DefaultVisible, Series = new Dictionary<string, bool>(Series, StringComparer.Ordinal)
-        };
+            var copy = new SimulationChartPreferences
+            {
+                DefaultVisible = DefaultVisible, Series = new Dictionary<string, bool>(Series, StringComparer.Ordinal)
+            };
+            if (copy.Series.TryGetValue("death", out bool visible))
+            {
+                foreach (string id in SimulationChartData.LethalSeries)
+                    if (!copy.Series.ContainsKey(id)) copy.Set(id, visible);
+                copy.Series.Remove("death");
+            }
+            return copy;
+        }
     }
 
     internal sealed class SimulationArmorSample
@@ -65,7 +73,7 @@ namespace AmmoGraph.Client
         internal readonly IReadOnlyDictionary<string, SimulationArmorSample> Armor;
 
         internal SimulationChartShot(int index, string template, IReadOnlyList<CartridgeResult> shots,
-            double cumulative, int cohort, bool measured)
+            double cumulative, int cohort, bool measured, HashSet<string> relevant)
         {
             Index = index;
             Template = template;
@@ -90,17 +98,19 @@ namespace AmmoGraph.Client
                 Fragments = shots.Sum(shot => shot.FragmentChildren);
                 Contacts = shots.Sum(shot => shot.Impacts.Count);
             }
-            Armor = ArmorSamples(shots, false);
+            Armor = ArmorSamples(shots, false, relevant);
         }
 
         static bool VerifiedBreakdown(CartridgeResult shot) => shot.ImmediateDamage >= 0 &&
             shot.Impacts.All(hit => hit.AppliedHealthLoss >= 0 && (hit.Applied || hit.AppliedHealthLoss == 0)) &&
             Math.Abs(shot.Impacts.Sum(hit => (double)hit.AppliedHealthLoss) - shot.ImmediateDamage) <= .001;
 
-        internal static Dictionary<string, SimulationArmorSample> ArmorSamples(IEnumerable<CartridgeResult> shots, bool initial)
+        internal static Dictionary<string, SimulationArmorSample> ArmorSamples(IEnumerable<CartridgeResult> shots, bool initial,
+            HashSet<string> relevant)
         {
             var groups = shots.SelectMany(shot => shot.Armor.GroupBy(SimulationArmorSeries.Key).Where(group => group.Count() == 1)
-                    .Select(group => group.First())).GroupBy(SimulationArmorSeries.Key);
+                    .Select(group => group.First())).Where(part => relevant.Contains(SimulationArmorSeries.Key(part)))
+                .GroupBy(SimulationArmorSeries.Key);
             return groups.Where(group => group.All(ValidArmor)).ToDictionary(group => group.Key,
                 group => new SimulationArmorSample(group.ToArray(), initial), StringComparer.Ordinal);
         }
@@ -110,13 +120,23 @@ namespace AmmoGraph.Client
             part.After >= 0 && part.After <= part.Max;
     }
 
+    internal readonly struct SimulationLethalMarker
+    {
+        internal readonly string Id;
+        internal readonly double Shot;
+        internal SimulationLethalMarker(string id, double shot) { Id = id; Shot = shot; }
+    }
+
     internal sealed class SimulationChartData
     {
         internal const string Blunt = "blunt", Impact = "impact", Cumulative = "cumulative", Penetration = "penetration",
-            Death = "death", Names = "names";
+            EarliestDeath = "death/earliest", MeanDeath = "death/mean", LatestDeath = "death/latest",
+            TrialDeath = "death/trial", Names = "names";
+        internal static readonly string[] LethalSeries = { EarliestDeath, MeanDeath, LatestDeath, TrialDeath };
         internal readonly SimulationChartShot[] Shots;
         internal readonly SimulationArmorSeries[] Armor;
-        internal readonly double? DeathShot;
+        internal readonly SimulationLethalMarker[] LethalMarkers;
+        internal readonly bool MeasuredArmorContacts;
         internal readonly MagazineResult Trial;
 
         internal SimulationChartData(SimulationResult result, MagazineResult trial = null)
@@ -124,10 +144,28 @@ namespace AmmoGraph.Client
             if (!WorkspaceStore.IsCompleted(result) || trial != null && !result.Runs.Contains(trial))
                 throw new ArgumentException("Chart requires a complete native run cohort or a trial from that cohort");
             Trial = trial;
-            DeathShot = trial == null ? result.MeanDeathShot : trial.DeathShot;
             var runs = trial == null ? result.Runs : new[] { trial };
-            var initial = SimulationChartShot.ArmorSamples(runs.Select(run => run.Cartridges[0]), true);
+            var markers = new List<SimulationLethalMarker>(3);
+            if (trial != null)
+            {
+                if (trial.DeathShot.HasValue) markers.Add(new SimulationLethalMarker(TrialDeath, trial.DeathShot.Value));
+            }
+            else if (result.MeanDeathShot.HasValue)
+            {
+                markers.Add(new SimulationLethalMarker(EarliestDeath, result.MinimumDeathShot.Value));
+                markers.Add(new SimulationLethalMarker(MeanDeath, result.MeanDeathShot.Value));
+                markers.Add(new SimulationLethalMarker(LatestDeath, result.MaximumDeathShot.Value));
+            }
+            LethalMarkers = markers.ToArray();
+            MeasuredArmorContacts = result.MeasuredArmorContacts;
+            var relevant = new HashSet<string>(StringComparer.Ordinal);
+            if (MeasuredArmorContacts)
+                foreach (var hit in runs.SelectMany(run => run.Cartridges).SelectMany(shot => shot.Impacts).Where(hit => hit.Applied))
+                    foreach (var part in hit.Armor.Where(part => part.ContactOrder > 0))
+                        relevant.Add(SimulationArmorSeries.Key(part));
+            var initial = SimulationChartShot.ArmorSamples(runs.Select(run => run.Cartridges[0]), true, relevant);
             Armor = runs.SelectMany(run => run.Cartridges).SelectMany(shot => shot.Armor)
+                .Where(part => relevant.Contains(SimulationArmorSeries.Key(part)))
                 .GroupBy(SimulationArmorSeries.Key).Select(group =>
                 {
                     var series = new SimulationArmorSeries(group.First());
@@ -135,7 +173,7 @@ namespace AmmoGraph.Client
                     return series;
                 }).ToArray();
             var finalLoss = new double[runs.Count];
-            Shots = new SimulationChartShot[result.Request.FiringOrder.Count];
+            Shots = new SimulationChartShot[runs.Max(run => run.Cartridges.Count)];
             for (int index = 0; index < Shots.Length; index++)
             {
                 var fired = new List<CartridgeResult>(runs.Count);
@@ -148,18 +186,15 @@ namespace AmmoGraph.Client
                     finalLoss[run] = cartridges[0].HealthBefore - shot.HealthAfter;
                 }
                 Shots[index] = new SimulationChartShot(index + 1, result.Request.FiringOrder[index], fired,
-                    finalLoss.Average(), runs.Count, result.MeasuredImpactHealthLoss);
+                    finalLoss.Average(), runs.Count, result.MeasuredImpactHealthLoss, relevant);
             }
         }
-
-        internal int Extent(bool untilDeath) => untilDeath && DeathShot.HasValue ?
-            Math.Min(Shots.Length, (int)Math.Ceiling(DeathShot.Value)) : Shots.Length;
 
         internal double HpMaximum(SimulationChartPreferences preferences)
         {
             double max = 0;
             bool blunt = preferences.Visible(Blunt), impact = preferences.Visible(Impact), cumulative = preferences.Visible(Cumulative);
-            foreach (var shot in Shots.Take(Extent(preferences.UntilDeath)))
+            foreach (var shot in Shots)
             {
                 max = Math.Max(max, (blunt ? shot.Blunt ?? 0 : 0) + (impact ? shot.Impact ?? 0 : 0));
                 if (cumulative) max = Math.Max(max, shot.Cumulative);

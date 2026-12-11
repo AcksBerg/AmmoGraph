@@ -175,7 +175,8 @@ namespace AmmoGraph.Client
         internal void MoveToScene(UnityEngine.SceneManagement.Scene scene) =>
             UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(root, scene);
         internal IReadOnlyList<ArmorComponent> Armor => armor;
-        internal ArmorObservation ObserveArmor(int index, float before) => ArmorState.Read(armor[index], armorPaths[index], before);
+        internal ArmorObservation ObserveArmor(int index, float before, int? contactOrder = null) =>
+            ArmorState.Read(armor[index], armorPaths[index], before, contactOrder);
 
         public bool Alive => health.IsAlive;
         public float Health(EBodyPart part) => health.GetBodyPartHealth(part, false).Current;
@@ -324,9 +325,10 @@ namespace AmmoGraph.Client
             return string.Join("/", slots);
         }
 
-        internal static ArmorObservation Read(ArmorComponent component, string slotPath, float before) =>
+        internal static ArmorObservation Read(ArmorComponent component, string slotPath, float before, int? contactOrder = null) =>
             new ArmorObservation(slotPath, component.Item.StringTemplateId, component.ArmorClass,
-                before, component.Repairable.Durability, component.Repairable.MaxDurability, component.Repairable.TemplateDurability);
+                before, component.Repairable.Durability, component.Repairable.MaxDurability, component.Repairable.TemplateDurability,
+                contactOrder);
     }
 
     internal sealed class ShotObservation

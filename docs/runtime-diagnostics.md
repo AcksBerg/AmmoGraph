@@ -1,6 +1,6 @@
 # AmmoGraph.Client runtime diagnostics
 
-The 0.4.19 archive supports diagnostics through the existing BepInEx plugin configuration. Exit EFT before replacing the DLL. Keep any earlier DLL outside the plugins directory. The same workspace and plugin GUID are used. Diagnostic modes require no launcher arguments.
+The 0.4.20 archive supports diagnostics through the existing BepInEx plugin configuration. Exit EFT before replacing the DLL. Keep any earlier DLL outside the plugins directory. The same workspace and plugin GUID are used. Diagnostic modes require no launcher arguments.
 
 The main plugin initializes only in the authorized native Character context. The first generation can log `workspace load completed` and each coalesced synchronous menu save can log `workspace save completed`, with elapsed milliseconds. Character departure retires that generation. The next Character visit can produce a new diagnostics session. A pending edit remains detached during loading and play, so the workspace log records its save only after a new authorized menu generation. Production diagnostics are disabled by default.
 

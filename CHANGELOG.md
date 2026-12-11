@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.20
+
+- Show only natively contacted armor in the combined plot, permanent interactive legend and cartridge observations. Historical results preserve their equipment and require a fresh run for verified armor contacts.
+- Use the greatest actual fired position, separate earliest, average and latest lethal markers, and a tabular tooltip. The trial selector leaves the background undimmed.
+- Close and disable Results after an actual input edit until the matching draft completes a successful run. Retain the previous immutable result locally.
+
 ## 0.4.19
 
 - Admit the verified Rupture 1.5.4 and ORBIT 3.4.0 health layouts for detached native flight. ORBIT Performance logging must be off.

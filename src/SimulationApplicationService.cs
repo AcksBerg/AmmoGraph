@@ -16,13 +16,14 @@ namespace AmmoGraph.Client
         bool resultOutdated;
         public SimulationRequest Draft { get; private set; }
         public SimulationResult MostRecentResult { get; private set; }
-        internal void RestoreResult(SimulationResult result)
+        internal void RestoreResult(SimulationResult result, bool invalidated = false)
         {
             MostRecentResult = WorkspaceStore.IsCompleted(result) ? result : null;
-            UpdateResultAttribution();
+            resultOutdated = MostRecentResult != null && (invalidated || !SameInput(Draft, MostRecentResult.Request));
         }
         public SimulationResult LastAttempt { get; private set; }
         public bool ResultOutdated => resultOutdated;
+        public bool CanShowResults => MostRecentResult != null && !resultOutdated;
         public bool Running => execution != null;
         public bool Cancelling => Running && cancellation?.IsCancellationRequested == true;
         public SimulationRequest ActiveRequest { get; private set; }
@@ -41,16 +42,19 @@ namespace AmmoGraph.Client
 
         public void SetDraft(SimulationRequest request)
         {
+            if (CanShowResults && !SameInput(Draft, request))
+                resultOutdated = true;
             Draft = request;
-            UpdateResultAttribution();
             Changed?.Invoke();
         }
 
-        void UpdateResultAttribution()
-        {
-            resultOutdated = MostRecentResult != null && !ReferenceEquals(Draft, MostRecentResult.Request) &&
-                (Draft == null || ClientJson.Write(Draft) != ClientJson.Write(MostRecentResult.Request));
-        }
+        static bool SameInput(SimulationRequest a, SimulationRequest b) =>
+            ReferenceEquals(a, b) || a != null && b != null &&
+            a.HitZone == b.HitZone && a.Approach == b.Approach && a.TargetKind == b.TargetKind &&
+            a.PelletHitPercent == b.PelletHitPercent && a.Seed == b.Seed && a.MagazineTemplate == b.MagazineTemplate &&
+            a.ImportedMagazineCapacity == b.ImportedMagazineCapacity && a.FiringOrder.SequenceEqual(b.FiringOrder) &&
+            ClientJson.Write(a.PreciseTarget) == ClientJson.Write(b.PreciseTarget) &&
+            ClientJson.Write(a.Equipment) == ClientJson.Write(b.Equipment);
 
         public string ValidateDraft()
         {

@@ -159,11 +159,12 @@ internal static class InfrastructureChecks
             "missing loaded template detected without editing request");
 
         simulation.SetDraft(request);
+        Require(!simulation.CanShowResults, "returning to the previous input after an invalidation still requires a successful run");
         Require(simulation.Start(), "start a second execution");
         simulation.Cancel();
         simulation.Advance();
         Require(simulation.LastAttempt.Status == SimulationStatus.Cancelled && simulation.MostRecentResult == complete &&
-            simulation.Draft == request, "cancellation leaves draft and completed observations intact");
+            simulation.Draft == request && !simulation.CanShowResults, "cancellation leaves invalidation and completed observations intact");
         Require(simulation.Start(), "start a context-loss execution");
         context = false;
         simulation.Advance();
@@ -182,6 +183,17 @@ internal static class InfrastructureChecks
         app.Graph.ExcludedMagazines = new[] { Missing };
         app.ProtectionTilePicker = true;
         var snapshot = app.Snapshot();
+        var restoredEligibility = new ApplicationState(ClientJson.Read<LocalWorkspace>(ClientJson.Write(snapshot), 128),
+            new SimulationApplicationService(() => null, () => true, _ => true));
+        Require(restoredEligibility.Simulation.MostRecentResult != null && !restoredEligibility.Simulation.CanShowResults,
+            "workspace restore retains the invalidation latch and its immutable result");
+        adapter.Unsupported = false;
+        Require(simulation.Start(), "replacement request starts after the fault is removed");
+        simulation.Advance();
+        simulation.Advance();
+        Require(simulation.CanShowResults && !simulation.ResultOutdated, "successful matching replacement unlocks results");
+        simulation.SetDraft(ClientJson.Read<SimulationRequest>(ClientJson.Write(request), 32));
+        Require(simulation.CanShowResults, "an independently reconstructed matching request retains access");
         app.Graph.ExcludedMagazines[0] = Template;
         app.Graph.Search = "later edit";
 
@@ -413,11 +425,11 @@ internal static class InfrastructureChecks
         {
             int fired = index <= 3 ? 2 : index <= 6 ? 3 : 4;
             var shots = Enumerable.Range(1, fired).Select(shot => ChartCartridge(shot, sequence[shot - 1],
-                index > 6 || (shot < fired), (shot > 1), index == 10 && shot == 4)).ToArray();
+                index > 6 || (shot < fired), (shot > 1), index == 10 && shot == 4, index)).ToArray();
             return new MagazineResult(index, index, SimulationStatus.Completed, null, shots);
         }).ToArray();
         var result = new SimulationResult("fixture", "local", "reference", Array.Empty<string>(), request,
-            SimulationStatus.Completed, null, runs, measuredImpactHealthLoss: true);
+            SimulationStatus.Completed, null, runs, measuredImpactHealthLoss: true, measuredArmorContacts: true);
         var chart = new SimulationChartData(result);
         var final = chart.Shots[3];
         Require(chart.Shots.Select(shot => shot.Template).SequenceEqual(sequence) && chart.Shots.Select(shot => shot.Fired).SequenceEqual(new[] { 10, 10, 7, 4 }),
@@ -433,38 +445,67 @@ internal static class InfrastructureChecks
             final.Armor[chart.Armor[1].Id].Durability == 30,
             "armor preserves nested paths, repair caps, initial condition, unchanged components and depletion");
         Require(result.SuccessfulKills == 6 && result.SurvivingTargets == 4 && result.KillPercent == 60 &&
-            result.MeanDeathShot == 2.5 && result.MinimumDeathShot == 2 && result.MaximumDeathShot == 3 && chart.DeathShot == 2.5 &&
-            chart.Extent(true) == 3 && chart.Extent(false) == 4, "kill marker retains the death-only fractional mean and extent uses its ceiling");
+            result.MeanDeathShot == 2.5 && result.MinimumDeathShot == 2 && result.MaximumDeathShot == 3 && chart.LethalMarkers.Select(marker => marker.Shot).SequenceEqual(new[] { 2d, 2.5, 3d }) &&
+            chart.Shots.Length == 4, "native lethal markers retain their exact coordinates and survivors define the actual plot extent");
         var trial = new SimulationChartData(result, runs[0]);
-        Require(trial.DeathShot == 2 && trial.Shots[3].Damage == null && trial.Shots[3].Penetration == null &&
-            trial.Shots[3].Armor.Count == 0 && trial.Shots[3].Cumulative == 20,
-            "individual trial uses the observed death and the cumulative value alone carries forward");
+        Require(trial.LethalMarkers.Length == 1 && trial.LethalMarkers[0].Shot == 2 &&
+            trial.LethalMarkers[0].Id == SimulationChartData.TrialDeath && trial.Shots.Length == 2 &&
+            trial.Armor.Length == 1 && trial.Armor[0].Path == "ArmorVest/Plate" &&
+            trial.Shots[0].Armor.ContainsKey(trial.Armor[0].Id),
+            "individual extent excludes unfired rounds and the first condition is available before the first actual contact");
+        var survivor = new SimulationChartData(result, runs[9]);
+        Require(survivor.LethalMarkers.Length == 0 && survivor.Shots.Length == 4 && survivor.Shots[3].Damage == 0,
+            "a legitimate fired miss remains visible and a surviving trial has no lethal marker");
+        var early = new SimulationResult("fixture", "local", "reference", Array.Empty<string>(), request,
+            SimulationStatus.Completed, null, Enumerable.Range(1, 10).Select(index => new MagazineResult(index, index,
+            SimulationStatus.Completed, null, Enumerable.Range(1, 2).Select(shot => ChartCartridge(shot, sequence[shot - 1],
+            shot < 2, false, false, index)))), measuredImpactHealthLoss: true, measuredArmorContacts: true);
+        var tied = new SimulationChartData(early);
+        Require(tied.LethalMarkers.Select(marker => marker.Shot).SequenceEqual(new[] { 2d, 2d, 2d }) &&
+            tied.LethalMarkers.Select(marker => marker.Id).Distinct().Count() == 3 && tied.Shots.Length == 2 &&
+            early.Request.FiringOrder.Count == 4, "tied markers retain independent keys and omit only globally unfired positions");
+        var unprotected = Completed(new SimulationRequest(new[] { Template }, Array.Empty<EquipmentSpec>(), "Eyes"), SimulationStatus.Completed);
+        Require(new SimulationChartData(unprotected).LethalMarkers.Length == 0 && new SimulationChartData(unprotected).Shots.Length == 1,
+            "an unprotected surviving cohort shows all actual shots and no lethal markers");
         var options = new SimulationChartPreferences();
         options.Set(SimulationChartData.Cumulative, false);
         Require(chart.HpMaximum(options) >= 10 && chart.HpMaximum(options) < 31, "visible HP axis uses visible bars");
-        options.SetAll(false);
+        options.Set("armor/never-present", false);
+        options.SetAll(new[] { SimulationChartData.Blunt, SimulationChartData.Impact, SimulationChartData.Cumulative,
+            chart.Armor[0].Id, chart.Armor[1].Id }, false);
         options.Set(chart.Armor[1].Id, true);
-        options.UntilDeath = true;
+        options.Set(SimulationChartData.MeanDeath, false);
         Require(options.Visible(chart.Armor[1].Id) && !options.Visible(chart.Armor[0].Id) && chart.HpMaximum(options) == 4 &&
+            !options.Visible("armor/never-present") && options.Visible(SimulationChartData.EarliestDeath) &&
             chart.Shots[1].Armor.Count == 2, "hidden series have stable independent keys and remain in hover observations");
         var workspace = ClientJson.Read<LocalWorkspace>(ClientJson.Write(new LocalWorkspace { LatestSimulation = result, SimulationChart = options }), 128);
         Require(WorkspaceStore.IsCompleted(workspace.LatestSimulation) && workspace.LatestSimulation.MeasuredImpactHealthLoss &&
-            workspace.SimulationChart.UntilDeath && workspace.SimulationChart.Visible(chart.Armor[1].Id) &&
+            workspace.LatestSimulation.MeasuredArmorContacts && workspace.SimulationChart.Visible(chart.Armor[1].Id) &&
+            !workspace.SimulationChart.Visible(SimulationChartData.MeanDeath) &&
             !workspace.SimulationChart.Visible(SimulationChartData.Blunt), "workspace round-trip keeps latest results and independent chart preferences");
-        var legacy = ClientJson.Read<LocalWorkspace>("{\"SchemaVersion\":2}", 128);
-        Require(legacy.LatestSimulation == null && legacy.SimulationChart.Visible(SimulationChartData.Blunt),
-            "existing optional workspace fields migrate to default chart semantics");
+        var legacy = ClientJson.Read<LocalWorkspace>("{\"SchemaVersion\":2,\"SimulationChart\":{\"UntilDeath\":true,\"Series\":{\"death\":false,\"death/latest\":true}}}", 128);
+        var migrated = legacy.SimulationChart.Copy();
+        Require(legacy.LatestSimulation == null && migrated.Visible(SimulationChartData.Blunt) &&
+            !migrated.Visible(SimulationChartData.MeanDeath) && !migrated.Visible(SimulationChartData.TrialDeath) &&
+            migrated.Visible(SimulationChartData.LatestDeath) && !ClientJson.Write(migrated).Contains("UntilDeath"),
+            "obsolete extent is ignored and explicit marker preferences survive legacy migration");
         var old = new SimulationResult("legacy", "local", "pose", Array.Empty<string>(), request, SimulationStatus.Completed, null, runs);
-        Require(!new SimulationChartData(old).Shots[0].Blunt.HasValue, "historical contact attribution is retained without reinterpreting it as measured health loss");
+        Require(!new SimulationChartData(old).Shots[0].Blunt.HasValue && !new SimulationChartData(old).MeasuredArmorContacts &&
+            new SimulationChartData(old).Armor.Length == 0 && old.Runs[0].Cartridges[0].Armor.Count == 3,
+            "historical armor stays stored and requires a rerun before showing contacted armor");
     }
 
-    static CartridgeResult ChartCartridge(int shot, string template, bool alive, bool penetrated, bool missed)
+    static CartridgeResult ChartCartridge(int shot, string template, bool alive, bool penetrated, bool missed, int trial)
     {
         var armor = new[] { new ArmorObservation("ArmorVest/Plate", Template, 4, Math.Max(0, 40 - 10 * shot),
-            Math.Max(0, 30 - 10 * shot), 40, 60), new ArmorObservation("Headwear/Mount/Insert", Template, 4, 30, 30, 40, 60) };
+            Math.Max(0, 30 - 10 * shot), 40, 60), new ArmorObservation("Headwear/Mount/Insert", Template, 4, 30, 30, 40, 60),
+            new ArmorObservation("ArmorVest/Back_plate", Template, 4, 40, 40, 40, 60) };
+        var contacts = armor.Select((piece, index) => new ArmorObservation(piece.SlotPath, piece.Template, piece.ArmorClass,
+            piece.Before, piece.After, piece.Max, piece.OriginalMax,
+            shot == 2 && index == (trial <= 6 ? 0 : 1) ? (int?)1 : null)).ToArray();
         var impacts = new[]
         {
-            new ImpactObservation(1, 0, 1, "Head", "Eyes", null, 30, 15, 3, true, true, true, true, armor),
+            new ImpactObservation(1, 0, 1, "Head", "Eyes", null, 30, 15, 3, true, true, true, true, contacts),
             new ImpactObservation(1, 0, 1, "Head", "Eyes", missed ? "Plate" : null, 30, 15, 7, true, !missed, !penetrated, false, armor)
         };
         if (missed && shot > 1) impacts = new[] { new ImpactObservation(1, 0, 1, "Common", "None", null, 30, 15,

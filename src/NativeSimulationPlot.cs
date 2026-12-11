@@ -1,26 +1,50 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
 namespace AmmoGraph.Client
 {
+    internal sealed class SimulationSeriesSwatch : MaskableGraphic
+    {
+        internal string Series;
+        protected override void OnPopulateMesh(VertexHelper mesh) =>
+            NativeSimulationPlot.DrawSwatch(mesh, rectTransform.rect, Series, color);
+    }
+
     internal sealed class NativeSimulationPlot : MaskableGraphic, IPointerMoveHandler, IPointerExitHandler, IPointerClickHandler
     {
         internal static readonly Color BluntColor = new Color32(239, 154, 51, 255);
         internal static readonly Color ImpactColor = new Color32(176, 108, 217, 255);
         internal static readonly Color PenetrationColor = new Color32(75, 171, 235, 255);
         internal static readonly Color DeathColor = new Color32(242, 98, 91, 255);
+        internal static readonly Color EarliestColor = new Color32(255, 197, 122, 255);
+        internal static readonly Color LatestColor = new Color32(240, 147, 177, 255);
+        static readonly Color[] ArmorPalette =
+        {
+            new Color32(135, 205, 79, 255), new Color32(87, 205, 171, 255),
+            new Color32(206, 164, 83, 255), new Color32(145, 145, 242, 255),
+            new Color32(212, 125, 150, 255), new Color32(195, 213, 106, 255),
+            new Color32(136, 192, 228, 255), new Color32(247, 178, 151, 255)
+        };
         internal const float Bottom = 26, Top = 55;
         internal SimulationChartData Data;
         internal SimulationChartPreferences Preferences;
+        readonly Dictionary<string, Color> armorColors = new Dictionary<string, Color>(StringComparer.Ordinal);
         internal float Cell, Offset;
         internal double Hp;
         internal int Extent, Selected = -1;
         internal Action<int, PointerEventData> Hover;
         internal Action<int> Inspect;
 
-        internal static Color ArmorColor(string id)
+        internal void AssignArmorColors(IReadOnlyList<SimulationArmorSeries> armor)
+        {
+            for (int i = 0; i < armor.Count; i++)
+                armorColors.Add(armor[i].Id, i < ArmorPalette.Length ? ArmorPalette[i] : ExtraArmorColor(armor[i].Id));
+        }
+
+        static Color ExtraArmorColor(string id)
         {
             uint hash = 2166136261;
             foreach (char value in id) hash = unchecked((hash ^ value) * 16777619);
@@ -29,6 +53,7 @@ namespace AmmoGraph.Client
         }
 
         internal float Center(int index) => (index + .5f) * Cell - Offset;
+        internal float MarkerX(double shot) => (float)(shot - .5) * Cell - Offset;
         internal float HeightOf(double value) => (float)(value / Hp) * Mathf.Max(0, rectTransform.rect.height - Bottom - Top);
         internal double VisibleStack(SimulationChartShot shot) =>
             (Preferences.Visible(SimulationChartData.Blunt) ? shot.Blunt ?? 0 : 0) +
@@ -65,20 +90,64 @@ namespace AmmoGraph.Client
             foreach (var armor in Data.Armor)
             {
                 if (!Preferences.Visible(armor.Id)) continue;
-                Color ink = ArmorColor(armor.Id);
+                Color ink = SeriesColor(armor.Id);
                 Plot(mesh, x, y, height, first, last, index => Data.Shots[index].Armor.TryGetValue(armor.Id, out var item)
                     ? (double?)item.Percent / 100 : null, armor.Initial?.Percent / 100, ink, 2, 0);
             }
             if (Preferences.Visible(SimulationChartData.Penetration))
                 Plot(mesh, x, y, height, first, last, index => Data.Shots[index].Penetration / 100, null, PenetrationColor, 3, 0);
             if (Preferences.Visible(SimulationChartData.Cumulative))
-                Plot(mesh, x, y, height, first, last, index => Data.Shots[index].Cumulative / Hp, 0, DeathColor, 2.5f, 9);
-            if (Preferences.Visible(SimulationChartData.Death) && Data.DeathShot.HasValue)
+                Plot(mesh, x, y, height, first, last, index => Data.Shots[index].Cumulative / Hp, 0,
+                    SeriesColor(SimulationChartData.Cumulative), 2.5f, Dash(SimulationChartData.Cumulative));
+            foreach (var lethal in Data.LethalMarkers)
             {
-                float marker = x + (float)(Data.DeathShot.Value - .5) * Cell - Offset;
+                if (!Preferences.Visible(lethal.Id)) continue;
+                float marker = x + MarkerX(lethal.Shot);
                 if (marker >= x && marker <= x + limit)
-                    Stroke(mesh, new Vector2(marker, y), new Vector2(marker, y + height), DeathColor, 2, 5);
+                    Stroke(mesh, new Vector2(marker, y), new Vector2(marker, y + height), SeriesColor(lethal.Id),
+                        lethal.Id == SimulationChartData.EarliestDeath ? 3 : 2, Dash(lethal.Id));
             }
+        }
+
+        internal Color SeriesColor(string id)
+        {
+            switch (id)
+            {
+                case SimulationChartData.Blunt: return BluntColor;
+                case SimulationChartData.Impact: return ImpactColor;
+                case SimulationChartData.Penetration: return PenetrationColor;
+                case SimulationChartData.EarliestDeath: return EarliestColor;
+                case SimulationChartData.LatestDeath: return LatestColor;
+                case SimulationChartData.Cumulative:
+                case SimulationChartData.MeanDeath:
+                case SimulationChartData.TrialDeath: return DeathColor;
+                case SimulationChartData.Names: return GraphUi.Ink;
+                default: return armorColors.TryGetValue(id, out var color) ? color : ExtraArmorColor(id);
+            }
+        }
+
+        static float Dash(string id)
+        {
+            switch (id)
+            {
+                case SimulationChartData.Cumulative: return 9;
+                case SimulationChartData.EarliestDeath: return 7;
+                case SimulationChartData.LatestDeath: return 3;
+                case SimulationChartData.MeanDeath:
+                case SimulationChartData.TrialDeath: return 5;
+                default: return 0;
+            }
+        }
+
+        internal static void DrawSwatch(VertexHelper mesh, Rect rect, string id, Color ink)
+        {
+            mesh.Clear();
+            if (id == SimulationChartData.Blunt || id == SimulationChartData.Impact)
+                Box(mesh, -7, -5, 14, 10, ink);
+            else if (Array.IndexOf(SimulationChartData.LethalSeries, id) >= 0)
+                Stroke(mesh, new Vector2(0, rect.yMin + 4), new Vector2(0, rect.yMax - 4), ink, 2, Dash(id));
+            else
+                Stroke(mesh, new Vector2(rect.xMin + 3, 0), new Vector2(rect.xMax - 3, 0), ink, 2, Dash(id));
         }
 
         void Plot(VertexHelper mesh, float x, float y, float height, int first, int last, Func<int, double?> value,

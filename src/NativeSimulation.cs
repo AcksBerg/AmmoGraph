@@ -18,7 +18,7 @@ namespace AmmoGraph.Client
 {
     public sealed partial class NativeBallisticsAdapter
     {
-        const string AdapterVersion = "native-eft/0.1.4";
+        const string AdapterVersion = "native-eft/0.1.5";
         static NativeHitZoneCatalog catalog;
         NativeSimulation execution;
         bool disposed;
@@ -413,7 +413,7 @@ namespace AmmoGraph.Client
             if (Result == null)
                 Result = new SimulationResult(adapter.Identity, inputFingerprint == null ? provenance :
                     provenance + "; sampled ballistic inputs SHA-256 " + inputFingerprint, NativeHitZoneCatalog.Pose, Assumptions,
-                    request, terminal.Value, detail, results, measuredImpactHealthLoss: true);
+                    request, terminal.Value, detail, results, measuredImpactHealthLoss: true, measuredArmorContacts: true);
         }
 
         public void Dispose()
