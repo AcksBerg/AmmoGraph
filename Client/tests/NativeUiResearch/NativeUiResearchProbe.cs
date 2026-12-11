@@ -21,7 +21,7 @@ using UnityEngine.UI;
 using Object = UnityEngine.Object;
 
 [BepInPlugin("com.acksberg.ammograph.client.tests.native-ui", "AmmoGraph native UI research", "0.1.0")]
-[BepInDependency("com.acksberg.ammograph.client")]
+[BepInDependency("com.acksberg.ammograph")]
 public sealed class NativeUiResearchProbe : BaseUnityPlugin
 {
     const string Carrier = "5c0e51be86f774598e797894";
@@ -132,7 +132,7 @@ public sealed class NativeUiResearchProbe : BaseUnityPlugin
 
     bool TryBind()
     {
-        if (!Chainloader.PluginInfos.TryGetValue("com.acksberg.ammograph.client", out var plugin)) return false;
+        if (!Chainloader.PluginInfos.TryGetValue("com.acksberg.ammograph", out var plugin)) return false;
         application = property(plugin.Instance, "Application");
         if (property(property(application, "Game"), "Context")?.ToString() != "MainMenu" ||
             property(property(application, "Reference"), "Status")?.ToString() != "Ready") return false;

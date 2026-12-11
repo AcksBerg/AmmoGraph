@@ -16,7 +16,7 @@ try{
         assert.equal(await page.locator('.ag-app').getAttribute('data-theme'),'system');assert.equal(await scheme(),'light');
         await page.emulateMedia({colorScheme:'dark'});await until(async()=>await toggle.getAttribute('aria-checked')==='true');assert.equal(await scheme(),'dark');
         await page.emulateMedia({colorScheme:'light'});await until(async()=>await toggle.getAttribute('aria-checked')==='false');
-        assert.equal(await page.locator('[data-view-toggle] + .ag-theme-toggle[role=switch]').count(),1);assert.equal(await page.locator('.ag-theme-panel').count(),0);
+        assert.equal(await page.locator('.ag-header-actions .ag-exclusions + .ag-theme-toggle[role=switch]').count(),1);assert.equal(await page.locator('.ag-theme-panel').count(),0);
         assert.equal(await page.locator('.ag-header-actions').evaluate(e=>getComputedStyle(e).gap),'12px');
     });
     await check('One click switches to the opposite actual mode, persists, and ignores subsequent device changes',async()=>{

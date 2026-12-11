@@ -35,13 +35,9 @@ Browsers use fresh temporary contexts, leaving the personal Chrome profile untou
 | Changed area | Command / focus |
 | --- | --- |
 | Graph and table error styling, themes, localization and resolution | `node AmmoGraph/tests/empty-messages.mjs` (defaults to the live server) |
-| Usability feedback, resize controls, chart help and preferences | `node AmmoGraph/tests/usability.mjs` against the separate simulation test host |
+| Usability feedback, resize controls, chart help and preferences | `node AmmoGraph/tests/usability.mjs` against a running graph |
 | General page behavior | `node AmmoGraph/tests/browser.mjs` |
-| Magazine editor, armor, diagram, buckshot and graph restoration | `node AmmoGraph/tests/simulation.mjs` against the separate [simulation test host](simulation.md#implementation-and-validation) |
-| Magazine capacity, equipment across calibers, death marker, zoom/pan and restoration | `node AmmoGraph/tests/simulation-release.mjs` against the same test host |
-| Horizontal-only simulator zoom/pan, fixed vertical scales, shot-1 labels, edge padding, and constant highlight widths | `node AmmoGraph/tests/simulation-horizontal.mjs` (defaults to the live SPT server; `AMMOGRAPH_URL` overrides the address) |
-| Shared magazine capacity, sampled pellet hits, minimum one hit, and preference migration | `node AmmoGraph/tests/simulation-pellets.mjs` (same server selection) |
-| Shots to Kill, capped graph results, integer display and comparisons | `node AmmoGraph/tests/shots-to-kill.mjs` against the separate simulation test host |
+| Shots to Kill, capped graph results, integer display and comparisons | `node AmmoGraph/tests/shots-to-kill.mjs` against `tests/SimulationHost` |
 | Table, sorting, comparisons | `node AmmoGraph/tests/table.mjs` |
 | Menus, keyboard, percentage display | `node AmmoGraph/tests/menus.mjs` |
 | Zoom, pan, and legend | `node AmmoGraph/tests/navigation.mjs` |
@@ -50,7 +46,7 @@ Browsers use fresh temporary contexts, leaving the personal Chrome profile untou
 | Search and SVG symbols | `node AmmoGraph/tests/search-symbols.mjs` |
 | Tooltip, details, and attributes | `node AmmoGraph/tests/presentation.mjs` |
 | Name mappings | `node AmmoGraph/tests/caliber-map.mjs` |
-| Contextual attribute menus, ordered preferences, tooltip interaction and responsive layout | `node AmmoGraph/tests/attribute-menus.mjs` against the separate simulation test host |
+| Contextual attribute menus, ordered preferences, tooltip interaction and responsive layout | `node AmmoGraph/tests/attribute-menus.mjs` against a running graph |
 | Default exclusions | `node AmmoGraph/tests/default-exclusions.mjs` |
 | Personal name editor and visitor isolation | `node AmmoGraph/tests/caliber-editor.mjs` |
 | Light/dark themes | `node AmmoGraph/tests/theme.mjs` |
@@ -92,7 +88,7 @@ Inspect the generated images for loaded data, readable labels, the correct menu 
 
 ### Shots to Kill screenshots
 
-The screenshot script reads metrics, calibers and actual successful/capped values from the rendered live page. It does not require a test endpoint or a separate test host. The functional `shots-to-kill.mjs` test still requires the separate [simulation test host](simulation.md#implementation-and-validation).
+The screenshot script reads metrics, calibers and actual successful/capped values from the rendered live page. It does not require a test endpoint or a separate test host. The functional `shots-to-kill.mjs` test still requires the graph-only `tests/SimulationHost` fixture.
 
 ```powershell
 $env:AMMOGRAPH_URL = 'https://localhost:6969/AmmoGraph'
@@ -110,10 +106,9 @@ $env:AMMOGRAPH_URL = 'https://localhost:6969/AmmoGraph'
 node AmmoGraph/tests/screenshots.mjs
 node AmmoGraph/tests/screenshots-header.mjs
 node AmmoGraph/tests/screenshots-shots-to-kill.mjs
-node AmmoGraph/tests/screenshots-simulator.mjs
 ```
 
-Together these recreate the documentation images in `docs/images`, covering the general page, header themes, Shots to Kill, the simulator and usability. Each script uses a fresh English browser context. General, Shots to Kill and simulator captures wait for transient automatic-save notifications to clear. Simulator captures show real 2,000-run results, the configured carrier and front plate, a zoomed selection, contextual help with readable ammunition names, and buckshot at 50% mean pellet hits. The simulator script requires the standard 5.45x39 and 12/70 calibers, Ars Arma CPC MOD.1 carrier and GAC 3s15m front plate present in the test installation.
+These scripts recreate the browser graph, header themes, reference Shots to Kill and usability images under `docs/images`. They use fresh English browser contexts. Release screenshots include actual outputs from the browser and the native client. [Release captures](../FEATURE_OVERVIEW.md)
 
 The full image set was regenerated from the isolated fixture host for AmmoGraph **0.25.7** on **2026-12-07**. The normal browser profile and installed configuration files are not changed by these capture scripts.
 

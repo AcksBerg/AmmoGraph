@@ -1,10 +1,10 @@
-# AmmoGraph.Client runtime diagnostics
+# Native AmmoGraph runtime diagnostics
 
-The 0.4.23 archive supports diagnostics through the existing BepInEx plugin configuration. Exit EFT before replacing the DLL. Keep any earlier DLL outside the plugins directory. The same workspace and plugin GUID are used. Diagnostic modes require no launcher arguments.
+The unified archive supports opt-in diagnostics in BepInEx. Exit EFT before replacing the DLL and keep earlier DLLs outside the plugins directory. The workspace path stays `BepInEx/config/AmmoGraph.Client`. The unified GUID is `com.acksberg.ammograph`. The first Character visit copies legacy diagnostic values when the new config file is absent. Diagnostic modes use the config file and apply after a full restart.
 
 The main plugin initializes only in the authorized native Character context. The first generation can log `workspace load completed` and each coalesced synchronous menu save can log `workspace save completed`, with elapsed milliseconds. Character departure retires that generation. The next Character visit can produce a new diagnostics session. A pending edit remains detached during loading and play, so the workspace log records its save only after a new authorized menu generation. Production diagnostics are disabled by default.
 
-Open AmmoGraph.Client in BepInEx Configuration Manager, or edit `BepInEx/config/com.acksberg.ammograph.client.cfg` with EFT closed. All diagnostic settings apply on the next full game restart. The production build defaults to Full with all four logging switches off. The opt-in diagnostic build defaults those switches to true. Existing saved values take precedence. The legacy `-ammograph-lifecycle` flag still enables lifecycle logging.
+Open AcksBerg-AmmoGraph in BepInEx Configuration Manager, or edit `BepInEx/config/com.acksberg.ammograph.cfg` with EFT closed. All diagnostic settings apply on the next full game restart. The production build defaults to Full with all four logging switches off. The opt-in diagnostic build defaults those switches to true. Existing saved values take precedence. The legacy `-ammograph-lifecycle` flag still enables lifecycle logging.
 
 ```ini
 [Diagnostics]

@@ -16,10 +16,10 @@ using UnityEngine.UI;
 using UnityEngine.EventSystems;
 
 [BepInPlugin("com.acksberg.ammograph.client.tests.package", "AmmoGraph packaged Character probe", "0.1.0")]
-[BepInDependency("com.acksberg.ammograph.client")]
+[BepInDependency("com.acksberg.ammograph")]
 public sealed class PackagedCharacterProbe : BaseUnityPlugin
 {
-    const string Guid = "com.acksberg.ammograph.client";
+    const string Guid = "com.acksberg.ammograph";
     const string CharacterView = "AmmoGraph Character view";
     const string ProbeVariant = "58864a4f2459770fcc257101";
     const string EditorPanel = "Simulator editor";

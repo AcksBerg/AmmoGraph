@@ -2,15 +2,18 @@
 set -euo pipefail
 
 project=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
-spt_root=${SPT_ROOT:-"$project/../../SPT4.1"}
+spt_root=${SPT_ROOT:-"$project/../.."}
 output=${1:-"$project/artifacts"}
 managed="$spt_root/EscapeFromTarkov_Data/Managed"
 bep="$spt_root/BepInEx/core"
-version=$(sed -n 's/.*<Version>\([^<]*\)<\/Version>.*/\1/p' "$project/AmmoGraph.Client.csproj")
-[[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+source "$project/build-version.sh"
 assembly_info=$(mktemp)
 trap 'rm -f -- "$assembly_info"' EXIT
-printf '[assembly: System.Reflection.AssemblyVersion("%s.0")]\n' "$version" > "$assembly_info"
+{
+    printf '[assembly: System.Reflection.AssemblyVersion("%s.0")]\n' "${product_version%%-*}"
+    printf '[assembly: System.Reflection.AssemblyInformationalVersion("%s")]\n' "$product_version"
+    write_product_version
+} > "$assembly_info"
 
 mkdir -p -- "$output"
 sources=("$assembly_info")

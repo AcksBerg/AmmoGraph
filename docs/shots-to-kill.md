@@ -16,9 +16,9 @@ flowchart TD
     Shared --> UI[Axes, table, tooltips, details and comparisons]
 ```
 
-A calculation error produces `Failed` (`—`) rather than a capped result. This startup workflow is separate from the visitor's interactive simulation.
+A calculation error produces `Failed` (`—`) rather than a capped result. This startup workflow provides the reference values in both graphs. Customized trials run in the native client.
 
-[Project overview](../README.md) · [Simulator](simulation.md)
+[Project overview](../README.md) · [Native Ballistics Simulator](../README.md#use-ammograph)
 
 Each loaded armor class has a **Shots to Kill · Armor Class N** attribute. Add it through the attribute settings for graph axes, tooltips or details, or through the table column picker. Lower values indicate better ammunition performance.
 
@@ -36,13 +36,13 @@ Within each class, maximum durability, resolved destructibility and blunt throug
 
 Each distinct ammunition template is evaluated against each profile in exactly ten independent deterministic runs. Runs use seeds `12345 + runIndex * 104729` and the engine's fixed random stream. The existing separate pellet-hit stream uses the seed XOR `0x51ED270B`. Each shot fires only the evaluated cartridge: buckshot samples hits with `PelletHits` at 75% average hits, and single-projectile ammunition has one hit.
 
-The batch path shares the interactive simulator's shot calculation, including penetration deviation, armor penetration, wear, fragmentation, blunt damage and immediate body damage. It sums immediate chest damage after each shot, stops that run at 85 HP, and never fires more than 100 shots. A kill on shot 100 succeeds; survival after shot 100 fails.
+The reference model evaluates penetration deviation, armor penetration, wear, fragmentation, blunt damage and immediate body damage. It sums immediate chest damage after each shot, stops that run at 85 HP, and never fires more than 100 shots. A kill on shot 100 succeeds; survival after shot 100 fails.
 
 With eight or more successes, only successful shot counts enter the arithmetic mean, which is rounded upward with `Math.Ceiling`. With seven or fewer successes, no mean is calculated and the result is capped. This implements a success rate strictly greater than 75% of ten runs.
 
 `AmmoCatalog` computes these results once during startup after capturing loaded mod data, before creating language snapshots. Frozen per-template result dictionaries are shared across visitors, languages, renamed calibers and buckshot/pellet display variants. A pellet display row still describes the cartridge's Shots to Kill. Restart the server to capture a changed dataset.
 
-Batch evaluation allocates no chart series, per-shot statistics or example traces. The interactive simulator retains its original full-magazine behavior, selected pellet percentage and seed handling.
+Batch evaluation allocates no chart series, per-shot statistics or example traces. The full-magazine server model remains available as an independent regression comparison for the reference evaluator.
 
 ## Validation
 

@@ -62,7 +62,7 @@ All visitors share the catalog. Selection, language, and personal names belong t
 | --- | --- |
 | [Metadata.cs](../Metadata.cs) | Mod name, version, supported SPT range, web asset path, and home page. |
 | [AmmoGraph.csproj](../AmmoGraph.csproj) | .NET target, SPT references, and embedded resources. `tests` and `tools` are excluded from the mod build. |
-| [build.ps1](../build.ps1) | Release build and optional installation. |
+| [package.sh](../package.sh) | Unified release package for the server and native Client. |
 | [Core/AmmoCatalog.cs](../Core/AmmoCatalog.cs) | Startup entry point and access to language snapshots. |
 | [Core/AmmoSnapshot.cs](../Core/AmmoSnapshot.cs) | Data models, template selection, metrics, percentage conversion, and buckshot variants. |
 | [Core/CaliberNameMap.cs](../Core/CaliberNameMap.cs) | Loading and overriding caliber names. |
@@ -102,7 +102,7 @@ flowchart TD
 
 `Ready` is set only after the dataset has been built. Until then, the page shows a loading message. There is no automatic rebuild after startup.
 
-Shots to Kill is calculated rather than read from an ammunition property. `ShotsToKillEvaluation` builds one representative profile per eligible loaded armor class, excluding class 10, then calls the same ballistic engine as the interactive simulator. Each ammunition/profile pair runs ten deterministic trials against 85 chest HP, with a 100-shot limit. At least eight trials must succeed; only successful shot counts contribute to the average, rounded upward. Otherwise the result is capped (`100+`). These dictionaries are shared across language snapshots and visitors. See the [calculation guide](shots-to-kill.md) for exact inputs and limits.
+Shots to Kill is calculated rather than read from an ammunition property. `ShotsToKillEvaluation` builds one representative profile per eligible loaded armor class, excluding class 10, then calls the retained server reference ballistic model. Each ammunition/profile pair runs ten deterministic trials against 85 chest HP, with a 100-shot limit. At least eight trials must succeed; only successful shot counts contribute to the average, rounded upward. Otherwise the result is capped (`100+`). These dictionaries are shared across language snapshots and visitors. See the [calculation guide](shots-to-kill.md) for exact inputs and limits.
 
 ## 6. From a template to a chart point
 
@@ -227,7 +227,7 @@ Edit `wwwroot/graph.css`. `GraphStyles` reads the same file as an embedded resou
 
 ## 11. Common problems
 
-The [ballistics simulator guide](simulation.md) explains the additional `SimulationCatalog`, `MagazineRecipe`, `BallisticsEngine` and simulator components. The catalog reads templates, presets and globals in the same startup phase; calculation runs on a background task against captured inputs. The simulator does not load Unity or client assemblies.
+The server uses `SimulationCatalog` and the reference shot model to prepare [Shots to Kill](shots-to-kill.md) during startup. The independent native client uses the read-only reference API for comparison and its own isolated EFT adapter for customized simulation.
 
 | Symptom | Check first |
 | --- | --- |

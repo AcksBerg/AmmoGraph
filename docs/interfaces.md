@@ -23,7 +23,7 @@ flowchart LR
 
 The configuration flow represents read access by the mod. Personal changes in the browser pass through page state into cookies.
 
-The simulator adds `SimulationCatalog`, captured in the same startup hook from templates, presets and globals. `SimulatorDraft` contains caliber, `MagazineRecipe`, armor ID, slot choices, zone and seed. `SimulationRequest` supplies that draft and a run count to the server-side `BallisticsEngine`; `SimulationResult` contains per-shot means, component durability and an example trace. The simulator runs through the Blazor page. The client reference endpoint exports catalog data for display and comparison. Optional `simulationMode` and `simulator` preferences keep older cookies compatible. See [the simulator guide](simulation.md).
+The server captures `SimulationCatalog` from loaded templates, presets and globals for standardized reference Shots to Kill. `AmmoGraph.Client` owns native simulation, its workspace and its result contracts. The client reference endpoint exports server catalog data for display and comparison. Legacy browser cookies retain their graph preferences when opened in the unified product.
 
 `SimulatorWorkspace` shares magazine capacity, equipment, and `SimulatorDraft.PelletHitPercent` across calibers while retaining separate ammunition patterns. Capacity ranges from 1–100. The pellet percentage ranges from 0–100 and defaults to 100 in older preferences. `ShotStatistics.MeanPelletHits` reports the sampled mean; `ExampleShot.PelletHits` reports the example's actual count. Only hitting projectiles are processed by the damage and armor calculations, with a minimum of one hit per cartridge.
 
@@ -199,9 +199,7 @@ The C# contract is named `Preferences` and is defined in [AmmoGraphPage.razor](.
 | `showFilters`, `showTable`, `showDetails` | Visible page sections. |
 | `tooltipColumns`, `detailColumns`, `xColumns`, `yColumns` | Selected metrics and their order. Both axis lists are merged into a shared selection when loaded. |
 | `caliberNames` | Object mapping normalized caliber keys to personal names; `null` suppresses a mapping. |
-| `simAmmoNames` | Optional simulator shot names; missing values enable names. |
 | `tableHeight` | Optional preferred table scroll height, 160-760 px; defaults to 360. |
-| `simulationMode`, `simulator` | Existing active view and simulator draft. |
 | `legacyWholeLoad` | Optional field for migrating old buckshot selections. |
 
 `preferences.js` serializes the object as JSON, encodes it as UTF-8, then Base64. Base64 is a transport encoding. The cookie is named `spt-ammo-graph.v2`. Encoded data is split into chunks of up to 3,500 characters when necessary: the main cookie then contains `chunks:N`, and chunk cookies are named, for example, `spt-ammo-graph.v2.0`. At most eight chunks are allowed.

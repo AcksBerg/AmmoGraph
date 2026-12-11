@@ -18,7 +18,7 @@ using HarmonyLib;
 using UnityEngine;
 
 [BepInPlugin("com.acksberg.ammograph.client.tests.icons", "AmmoGraph disposable icon probe", "0.1.0")]
-[BepInDependency("com.acksberg.ammograph.client")]
+[BepInDependency("com.acksberg.ammograph")]
 public sealed class NativeIconProbe : BaseUnityPlugin
 {
     const BindingFlags Internal = BindingFlags.Instance | BindingFlags.NonPublic;
@@ -31,7 +31,7 @@ public sealed class NativeIconProbe : BaseUnityPlugin
     void Update()
     {
         if (started || !Environment.GetCommandLineArgs().Contains("-ammograph-icon-probe") ||
-            !Chainloader.PluginInfos.TryGetValue("com.acksberg.ammograph.client", out var addon)) return;
+            !Chainloader.PluginInfos.TryGetValue("com.acksberg.ammograph", out var addon)) return;
         if (Environment.GetCommandLineArgs().Contains("-ammograph-icon-after-ui"))
         {
             if (!Chainloader.PluginInfos.TryGetValue("com.acksberg.ammograph.client.tests.package", out var ui)) return;

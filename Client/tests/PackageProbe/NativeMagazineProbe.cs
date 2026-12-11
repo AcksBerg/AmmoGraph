@@ -15,10 +15,10 @@ using UnityEngine;
 using UnityEngine.UI;
 
 [BepInPlugin("com.acksberg.ammograph.client.tests.native-magazine", "AmmoGraph native magazine package probe", "1.0.0")]
-[BepInDependency("com.acksberg.ammograph.client")]
+[BepInDependency("com.acksberg.ammograph")]
 public sealed class NativeMagazineProbe : BaseUnityPlugin
 {
-    const string Addon = "com.acksberg.ammograph.client";
+    const string Addon = "com.acksberg.ammograph";
     const string Nine = "Caliber9x19PARA", Five = "Caliber545x39";
     const string Pso = "58864a4f2459770fcc257101", Luger = "5a3c16fe86f77452b62de32a";
     const string MP5 = "5926c3b286f774640d189b6b", Glock = "5a718da68dc32e000d46d264";

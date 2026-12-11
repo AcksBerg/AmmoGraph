@@ -11,6 +11,7 @@ const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH 
 const context = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1600, height: 1100 } });
 const page = await context.newPage();
 const errors = [], passed = [];
+const initialLocale = process.env.AMMOGRAPH_INITIAL_LOCALE || 'de';
 page.on('pageerror', e => errors.push(e.message));
 page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
 async function check(name, action) { await action(); passed.push(name); console.log('PASS', name); }
@@ -39,7 +40,7 @@ try {
         });
     } else {
         await check('Real server data, initial locale, and cookie initialization', async () => {
-            assert.equal(await page.locator('.ag-app').getAttribute('lang'), 'de');
+            assert.equal(await page.locator('.ag-app').getAttribute('lang'), initialLocale);
             assert.ok(await page.locator('.ag-point').count() > 5);
             assert.ok((await context.cookies()).some(c => c.name === 'spt-ammo-graph.v2' && c.secure === (new URL(page.url()).protocol === 'https:') && c.sameSite === 'Lax'));
             assert.equal(await page.locator('#ag-shotgun').count(), 0);
@@ -155,12 +156,7 @@ try {
             const before = await settings();
             await page.reload({ waitUntil: 'networkidle' }); await ready();
             const after = await settings();
-            // Restore initializes the default simulator caliber even in comparison mode.
-            const expectedSimulator = before.simulator ?? {
-                caliberId: 'Caliber545x39', magazine: { capacity: 30, start: null, middle: [], end: null },
-                armorId: null, slots: {}, zone: 0, seed: 12345, pelletHitPercent: 100
-            };
-            assert.deepEqual(after, { ...before, simulator: expectedSimulator });
+            assert.deepEqual(after, before);
             assert.equal(await page.locator('#ag-language').inputValue(), 'fr');
             assert.equal(await page.locator('#ag-y').inputValue(), 'AmmoRec');
             assert.equal(await page.locator('.ag-table-heading input.ag-input').inputValue(), '7N40');
@@ -170,7 +166,7 @@ try {
         await check('Malformed cookies are ignored', async () => {
             await page.evaluate(() => { document.cookie = 'spt-ammo-graph.v2=invalid; Path=/; SameSite=Lax; Secure'; });
             await page.reload({ waitUntil: 'networkidle' }); await ready();
-            assert.equal(await page.locator('#ag-language').inputValue(), 'de');
+            assert.equal(await page.locator('#ag-language').inputValue(), initialLocale);
             assert.equal(await page.locator('.ag-caliber input:checked').count(), 2);
             assert.equal(await page.locator('.ag-table-heading input.ag-input').inputValue(), '');
         });

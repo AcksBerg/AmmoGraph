@@ -28,21 +28,6 @@ static class SimulationChecks
         Throws(() => new MagazineRecipe(null, [new("a", 1)], null, 101).Expand(), "SimInvalidMagazine");
         Throws(() => new MagazineRecipe(new("a", 1), [new("b", 1)], null, 1).Expand(), "SimInvalidMagazine");
         Check(System.Text.Json.JsonSerializer.Deserialize<MagazineRecipe>("{\"Start\":null,\"Middle\":[{\"TemplateId\":\"a\",\"Count\":1}],\"End\":null}")!.Capacity == 30, "Legacy magazine preferences retain the 30-round default");
-        var state = new SimulatorWorkspace();
-        state.Update(new("first", recipe, "carrier", new() { ["front"] = "plate", ["back"] = null }, HitZone.Back));
-        var other = state.Get("second");
-        Check(other.ArmorId == "carrier" && other.Zone == HitZone.Back && other.Slots["front"] == "plate" && other.Slots["back"] is null && other.Magazine.Middle.Length == 0, "Changing caliber keeps all equipment and starts an independent ammunition recipe");
-        state.Update(other with { Slots = new() { ["front"] = null }, Zone = HitZone.Left });
-        Check(state.Get("first").Magazine == recipe && state.Get("first").Slots["front"] is null && state.Get("first").Zone == HitZone.Left, "Returning to a caliber keeps its recipe and current shared equipment");
-        state.Update(state.Get("second") with { Magazine = state.Get("second").Magazine.WithCapacity(75), PelletHitPercent = 50 });
-        Check(state.Get("third").Magazine.Capacity == 75 && state.Get("first").Magazine.Capacity == 75
-            && state.Get("first").Magazine.Middle == recipe.Middle && state.Get("first").PelletHitPercent == 50,
-            "Magazine capacity and pellet accuracy are shared across new and cached calibers without replacing ammunition patterns");
-        state.Update(state.Get("third") with { Magazine = state.Get("third").Magazine.WithCapacity(1) });
-        Check(state.Get("first").Magazine.Expand().Length == 1 && state.Get("first").Magazine.Start is null && state.Get("first").Magazine.End is null,
-            "Switching back after shrinking shared capacity adjusts cached start/end blocks to keep a valid magazine");
-        Check(System.Text.Json.JsonSerializer.Deserialize<SimulatorDraft>("{\"CaliberId\":\"a\",\"Magazine\":{\"Start\":null,\"Middle\":[],\"End\":null},\"ArmorId\":null,\"Slots\":{}}")!.PelletHitPercent == 100,
-            "Legacy simulator preferences keep the previous all-pellets-hit behavior");
         var pelletRandom = new BallisticsEngine.RandomStream(551);
         var hitSamples = Enumerable.Range(0, 20000).Select(_ => pelletRandom.PelletHits(8, 50)).ToArray();
         Check(hitSamples.All(n => n is >=1 and <=8) && Math.Abs(hitSamples.Average() - 4) < .05 && hitSamples.Distinct().Count() > 3,
@@ -63,22 +48,22 @@ static class SimulationChecks
 
         // Use the installed databases read-only, with the same SPT serializers as the server.
         var workspace = FindWorkspace();
-        using var translations = JsonDocument.Parse(File.ReadAllText(Path.Combine(workspace, "AmmoGraph/Resources/simulation.json")));
+        using var translations = JsonDocument.Parse(File.ReadAllText(Path.Combine(workspace, "AmmoGraph/Resources/reference-stk.json")));
         using var uiTranslations = JsonDocument.Parse(File.ReadAllText(Path.Combine(workspace, "AmmoGraph/Resources/ui.json")));
-        var simulationKeys = translations.RootElement.GetProperty("en").EnumerateObject().Select(p => p.Name).ToHashSet();
+        var referenceKeys = translations.RootElement.GetProperty("en").EnumerateObject().Select(p => p.Name).ToHashSet();
         foreach (var language in uiTranslations.RootElement.GetProperty("ui").EnumerateObject())
         {
             if (translations.RootElement.TryGetProperty(language.Name, out var diagnosticTable))
                 foreach (var entry in diagnosticTable.EnumerateObject().Where(p => new UiText(language.Name)[p.Name] != p.Value.GetString()))
                     Console.WriteLine($"Translation mismatch {language.Name}/{entry.Name}: loaded '{new UiText(language.Name)[entry.Name]}', expected '{entry.Value.GetString()}'");
             Check(translations.RootElement.TryGetProperty(language.Name, out var table)
-                && simulationKeys.SetEquals(table.EnumerateObject().Select(p => p.Name))
+                && referenceKeys.SetEquals(table.EnumerateObject().Select(p => p.Name))
                 && table.EnumerateObject().All(p => !string.IsNullOrWhiteSpace(p.Value.GetString()) && new UiText(language.Name)[p.Name] == p.Value.GetString()),
-                "Every simulator text is available in " + language.Name);
+                "Reference STK labels are available in " + language.Name);
         }
-        Check(new UiText("ge")["SimTitle"] == new UiText("de")["SimTitle"]
-            && new UiText("es-mx")["SimTitle"] == new UiText("es-es")["SimTitle"]
-            && new UiText("pt-br")["SimTitle"] == new UiText("pt-pt")["SimTitle"], "Simulator uses the graph's locale aliases");
+        Check(new UiText("ge")["ShotsToKill"] == new UiText("de")["ShotsToKill"]
+            && new UiText("es-mx")["ShotsToKill"] == new UiText("es-es")["ShotsToKill"]
+            && new UiText("pt-br")["ShotsToKill"] == new UiText("pt-pt")["ShotsToKill"], "Reference STK uses the graph's locale aliases");
         var json = new JsonUtil([new SPTarkov.Server.Core.Utils.Json.SptJsonConverterRegistrator()]);
         var templates = json.DeserializeFromFile<Dictionary<string, TemplateItem>>(Path.Combine(workspace, "SPT_Runtime/SPT_Data/database/templates/items.json"))!;
         var globals = json.DeserializeFromFile<GlobalTable>(Path.Combine(workspace, "SPT_Runtime/SPT_Data/database/globals.json"))!;

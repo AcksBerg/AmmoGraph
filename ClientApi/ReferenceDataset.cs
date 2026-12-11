@@ -80,8 +80,7 @@ public sealed class ReferenceDatasetService(AmmoCatalog catalog)
                     slot.AllowedParts.Order(StringComparer.Ordinal).ToArray())).ToArray())).ToArray();
         var terms = new[] { "Name", "Caliber", "Compare", "ShotsToKill", "ArmorClass", "Buckshot", "Load", "Pellet",
             "Damage", "PenetrationPower", "Airsoft", "Unused", "Configured" }.ToDictionary(key => key, key => text[key]);
-        var serverVersion = typeof(ReferenceDatasetService).Assembly.GetName().Version!.ToString(3);
-        return new(Major, Minor, serverVersion, "", snapshot.Language, MinimumSptVersion,
+        return new(Major, Minor, ProductVersion.Value, "", snapshot.Language, MinimumSptVersion,
             languages.OrderBy(choice => choice.Code, StringComparer.Ordinal).Select(choice => new ReferenceLanguage(choice.Code, choice.Name)).ToArray(),
             metrics, ammo, parts, carriers, new(Ordered(caliberNames), exclusions.Calibers, exclusions.Ammo, exclusions.NameContains), terms);
     }

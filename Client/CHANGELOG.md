@@ -1,5 +1,7 @@
 # Changelog
 
+> Historical changes from the earlier client-only candidates. See the [unified product changelog](../CHANGELOG.md) for public releases.
+
 ## 0.4.24
 
 - Show the Simulator's equipment-conflict confirmation when importing protective equipment from a native item context menu. Confirming replaces the conflicting virtual equipment and preserves the imported item's configuration and condition.

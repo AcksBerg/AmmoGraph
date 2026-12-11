@@ -1,13 +1,15 @@
 using BepInEx;
+using BepInEx.Configuration;
 using System;
 using System.IO;
 using System.Diagnostics;
 
 namespace AmmoGraph.Client
 {
-    [BepInPlugin("com.acksberg.ammograph.client", "AmmoGraph.Client", DiagnosticSettings.ReleaseVersion)]
+    [BepInPlugin(PluginGuid, "AcksBerg-AmmoGraph", ProductVersion.LoaderValue)]
     public sealed class ClientPlugin : BaseUnityPlugin
     {
+        public const string PluginGuid = "com.acksberg.ammograph";
         static DiagnosticSettings startupSettings;
         public ClientApplication Application { get; private set; }
         ReferenceStatus lastReference;
@@ -43,13 +45,27 @@ namespace AmmoGraph.Client
                 return;
             }
             shutdown = false;
-            var settings = startupSettings ?? (startupSettings = new DiagnosticSettings(Config,
+            var settings = startupSettings ?? (startupSettings = new DiagnosticSettings(LoadDiagnosticConfig(),
                 Array.IndexOf(Environment.GetCommandLineArgs(), "-ammograph-lifecycle") >= 0));
             runtime = settings.Recording ? new RuntimeDiagnostics(settings, BepInEx.Paths.ConfigPath, Logger.LogInfo) : null;
             long start = Stopwatch.GetTimestamp();
             runtime?.Event("plugin initialization begin");
             try { Initialize(settings); }
             finally { runtime?.Event("plugin initialization end", RuntimeDiagnostics.Elapsed(start)); }
+        }
+
+        ConfigFile LoadDiagnosticConfig()
+        {
+            var config = Config;
+            string previous = Path.Combine(BepInEx.Paths.ConfigPath, "com.acksberg.ammograph.client.cfg");
+            if (!File.Exists(previous) || File.Exists(config.ConfigFilePath)) return config;
+            try
+            {
+                File.Copy(previous, config.ConfigFilePath);
+                config.Reload();
+            }
+            catch (Exception error) { Logger.LogWarning("AmmoGraph settings migration: " + error.Message); }
+            return config;
         }
 
         void Initialize(DiagnosticSettings settings)

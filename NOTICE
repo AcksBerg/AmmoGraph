@@ -1,0 +1,3 @@
+AmmoGraph includes the original AmmoGraph server and AmmoGraph.Client, both by AcksBerg under the MIT license. The separate client repository and its historical notices remain in the unified Git history.
+
+Escape from Tarkov and its game assets belong to their respective owners. SPT, Unity and BepInEx are runtime or development dependencies. The release archive contains AmmoGraph's own assemblies, browser assets and documentation. It does not redistribute proprietary game assemblies, decompiled source or optional mods.

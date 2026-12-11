@@ -1,5 +1,7 @@
 # AmmoGraph.Client
 
+> Historical documentation for the separately distributed client 0.4.24. The [unified AmmoGraph README](../README.md) and [build guide](../BUILD.md) apply to the release candidate.
+
 An independent BepInEx addon for [AmmoGraph](https://github.com/AcksBerg/AmmoGraph) and SPT. Version 0.4.24 activates from the native out-of-raid Character tab in the lobby and local Hideout. Run and cancel ten native ballistic trials from the Ballistics Simulator, then inspect the combined results chart. The private flight scene supports lobby Character and authorized local Hideout Character, including a retained local Hideout world. The addon suspends its app when you leave Character and restores your workspace when you return. Diagnostics ship with logging disabled. [Runtime diagnostics](docs/runtime-diagnostics.md)
 
 Native flight supports the verified Rupture 1.5.4 and ORBIT 3.4.0 health registrations. ORBIT's **Performance logging** setting must be off for isolated flight. Unknown layouts identify the affected native method and patch owners in the simulator.

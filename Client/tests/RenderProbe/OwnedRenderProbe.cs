@@ -19,10 +19,10 @@ using UnityEngine;
 using UnityEngine.Rendering;
 
 [BepInPlugin("com.acksberg.ammograph.client.tests.render", "AmmoGraph disposable render probe", "0.2.0")]
-[BepInDependency("com.acksberg.ammograph.client")]
+[BepInDependency("com.acksberg.ammograph")]
 public sealed class OwnedRenderProbe : BaseUnityPlugin
 {
-    const string Guid = "com.acksberg.ammograph.client";
+    const string Guid = "com.acksberg.ammograph";
     const string Helmet = "5d5e9c74a4b9364855191c40";
     const string Carrier = "628dc750b910320f4c27a732";
     const string Plate = "656fa99800d62bcd2e024088";

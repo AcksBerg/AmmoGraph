@@ -139,7 +139,7 @@ static class ShotsToKillChecks
             kills[run] = result.MeanDeathShot;
             completeMagazines &= result.Shots.Length == 100;
         }
-        Check(completeMagazines, "Interactive simulator retains every complete magazine after a kill");
+        Check(completeMagazines, "Full analytical test oracle retains every shot after a kill");
         return ShotsToKillResult.Aggregate(kills);
     }
 }
