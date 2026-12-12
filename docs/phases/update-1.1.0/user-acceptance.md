@@ -1,5 +1,5 @@
 # Geplantes AmmoGraph-Update 1.1.0 – Nutzerabnahme des privaten Kandidaten
-Voraussetzungen: AmmoGraph-1.0.0-dev.2.zip unter SPT 4.1.6. Für M01–M03 zusätzlich Realism Common Lib 1.0.0 mit Prepatcher und Server 0.1.0 sowie Plates Overhaul 0.1.0 mit Server 0.1.0 aus dem v1.0.0-test1-Paket. Für den isolierten Schusstest die optionale Plates-Overhaul-Einstellung Enable Diagnostic Logging ausschalten.
+Voraussetzungen: AmmoGraph-1.0.0-dev.3.zip unter SPT 4.1.6. Für M01–M03 zusätzlich Realism Common Lib 1.0.0 mit Prepatcher und Server 0.1.0 sowie Plates Overhaul 0.1.0 mit Server 0.1.0 aus dem v1.0.0-test1-Paket. Für den isolierten Schusstest die optionale Plates-Overhaul-Einstellung Enable Diagnostic Logging ausschalten.
 Geprüft: 0/14 | Bestanden: 0 | Beanstandet: 0 | Übersprungen: 0
 
 ## 1. F – Kontextmenü
@@ -16,7 +16,7 @@ Geprüft: 0/14 | Bestanden: 0 | Beanstandet: 0 | Übersprungen: 0
 - [OFFEN] Z06 – Mit und ohne Umriss oder bereits gesetzten Marker wählt derselbe sichtbare Punkt dieselbe Zone und zeigt dieselbe geometrische Deckung.
 
 ## 3. M – Plates Overhaul
-- [OFFEN] M01 – Ausgerüstete modifizierte Platten zeigen ihre zusammengesetzten Boxen und keine ersetzten Originalumrisse.
+- [OFFEN] M01 – Zusammengesetzte Platten zeigen eine gemeinsame Außenkontur mit den tatsächlichen schrägen Kanten. Innere Boxkanten und ersetzte Originalumrisse sind ausgeblendet.
 - [OFFEN] M02 – Der Deckungsbaum und die nativen Schussbeobachtungen verwenden die aktive zusammengesetzte Geometrie, auch bei einem zusätzlichen Plattentyp.
 - [OFFEN] M03 – Ein gespeicherter Stock-Treffer wird nach Wechsel auf die modifizierte Geometrie erst nach neuer Auswahl wieder simulierbar.
 

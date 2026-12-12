@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
 using UnityEngine.Rendering;
 using Object = UnityEngine.Object;
@@ -48,14 +49,23 @@ namespace AmmoGraph.Client
                 Vector3.one), new Color32(228, 71, 64, 255));
         }
 
-        internal void DrawPlate(Collider shape)
+        internal void DrawPlate(Collider[] shapes, Transform actor)
         {
+            var shape = shapes[0];
             if (!outlines.TryGetValue(shape, out var mesh))
             {
-                mesh = OutlineMesh(shape);
+                if (shapes.Length == 1) mesh = OutlineMesh(shape);
+                else
+                {
+                    if (shapes.Any(part => !(part is BoxCollider)))
+                        throw new NotSupportedException("Compound plate outlines require verified box colliders");
+                    var edges = CompoundPlateOutline.Edges(shapes.Cast<BoxCollider>().ToArray(), actor);
+                    if (edges.Count == 0) throw new NotSupportedException("The compound plate has no verifiable outer edges");
+                    mesh = CreateMesh("AmmoGraph compound plate outline", edges, Enumerable.Range(0, edges.Count).ToList(), MeshTopology.Lines);
+                }
                 outlines.Add(shape, mesh);
             }
-            Draw(mesh, shape.transform.localToWorldMatrix, new Color32(101, 225, 233, 255));
+            Draw(mesh, (shapes.Length == 1 ? shape.transform : actor).localToWorldMatrix, new Color32(101, 225, 233, 255));
         }
 
         internal void ClearOutlines()

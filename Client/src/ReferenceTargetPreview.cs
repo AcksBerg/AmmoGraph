@@ -40,6 +40,7 @@ namespace AmmoGraph.Client
         ReferenceTargetGeometry geometry;
         ReferenceOverlay overlay;
         Collider[] plateShapes = Array.Empty<Collider>();
+        Collider[][] outlinePlates = Array.Empty<Collider[]>();
         IReadOnlyList<EquipmentSpec> outlineEquipment;
         bool showPlateOutline;
         MenuPlayerPoser poser;
@@ -246,6 +247,7 @@ namespace AmmoGraph.Client
             {
                 outlineEquipment = null;
                 plateShapes = Array.Empty<Collider>();
+                outlinePlates = Array.Empty<Collider[]>();
                 overlay?.ClearOutlines();
             }
             dirty = true;
@@ -448,11 +450,13 @@ namespace AmmoGraph.Client
                     var detached = BuildEquipment(applied);
                     geometry.ActivatePlates(detached);
                     plateShapes = geometry.EquippedPlateShapes(detached);
+                    outlinePlates = plateShapes.GroupBy(geometry.PlateIdentity)
+                        .Select(group => group.ToArray()).ToArray();
                     outlineEquipment = specs;
                 }
                 if (plateShapes.Length != 0) geometry.SynchronizeOutlineQueries();
-                foreach (var plate in plateShapes)
-                    if (geometry.PlateVisible(camera, plate)) overlay.DrawPlate(plate);
+                foreach (var plate in outlinePlates)
+                    if (plate.Any(shape => geometry.PlateVisible(camera, shape))) overlay.DrawPlate(plate, poser.transform);
             }
             var target = desired.PreciseTarget;
             markerCheckPending = false;
@@ -470,6 +474,7 @@ namespace AmmoGraph.Client
             overlay?.ClearOutlines();
             outlineEquipment = null;
             plateShapes = Array.Empty<Collider>();
+            outlinePlates = Array.Empty<Collider[]>();
             geometry = new ReferenceTargetGeometry(poser, catalog);
             Center();
         }

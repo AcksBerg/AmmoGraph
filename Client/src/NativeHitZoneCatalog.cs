@@ -178,9 +178,12 @@ namespace AmmoGraph.Client
         }
 
         static Vector3 ToVector(TargetPoint point) => new Vector3(point.X, point.Y, point.Z);
-        internal static bool SameBody(string left, string right) =>
-            left.Split(new[] { "/effective:" }, StringSplitOptions.None)[0] ==
-            right.Split(new[] { "/effective:" }, StringSplitOptions.None)[0];
+        internal static bool SameBody(string left, string right) => ParentIdentity(left) == ParentIdentity(right);
+        internal static string ParentIdentity(string identity)
+        {
+            int component = identity.LastIndexOf("/effective:", StringComparison.Ordinal);
+            return component < 0 ? identity : identity.Substring(0, component);
+        }
         internal static BodyPartCollider ResolveBody(Collider shape) => shape.GetComponent<BodyPartCollider>() ??
             shape.transform.parent?.GetComponent<BodyPartCollider>();
         static UnsupportedBallisticsException Unavailable(string reason) =>

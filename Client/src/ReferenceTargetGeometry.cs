@@ -259,6 +259,7 @@ namespace AmmoGraph.Client
             return true;
         }
 
+        internal string PlateIdentity(Collider plate) => NativeHitZoneCatalog.ParentIdentity(shapes[plate].Identity);
         internal void SynchronizeOutlineQueries() => physics.Simulate(1f / 60);
 
         internal void ActivatePlates(InventoryEquipment equipment)
