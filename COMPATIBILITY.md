@@ -13,3 +13,7 @@ The unified target is SPT 4.1.6 with EFT 0.16.9.40743, Unity 2022.3.43f1 Mono an
 The native simulator uses a static reference pose and immediate damage. It requires a supported projectile, hit zone, equipment configuration and native patch layout. A same-seed simulation is a way to control addon inputs. It does not by itself establish bit-identical native playback. Native Windows and individual optional combinations need their own runtime evidence. [Release validation](docs/phases/phase-8/validation.md)
 
 If the Fika server enforces client mod matching, include `com.acksberg.ammograph` in its existing optional client mods list. The connected fixture used this policy. The client participates only in local out-of-raid presentation and simulation. The server continues to host the browser graph for players without the client component. [Fika and raid evidence](docs/phases/phase-8/validation.md#connected-fika)
+
+## Private development candidate
+
+The supplied Realism Common Lib `v1.0.0-test1` bundle with Plates Overhaul 0.1.0 supplied compound plates and modified body colliders to the development candidate. The isolated native simulator requires **Enable Diagnostic Logging** to be off in Plates Overhaul. This compatibility evidence applies to the specific supplied assemblies and includes the prepatcher and both matching server modules. [Implementation and dependencies](docs/phases/update-1.1.0/implementation.md)

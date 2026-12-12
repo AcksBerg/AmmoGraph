@@ -244,10 +244,17 @@ internal static class AssemblyChecks
         Calls(target.Methods.Single(method => method.Name == "ShowForQuery"), "Show");
         Calls(target.Methods.Single(method => method.Name == "Pick"), "ShowForQuery", "HideIdleModel");
         Calls(target.Methods.Single(method => method.Name == "Tick"), "Draw", "HideIdleModel");
-        Calls(target.Methods.Single(method => method.Name == "PrepareOverlays"), "CanShow", "DrawMarker", "PlateVisible");
+        Calls(target.Methods.Single(method => method.Name == "PrepareOverlays"),
+            "CanShow", "DrawMarker", "EquippedPlateShapes", "GroupBy", "Any", "DrawPlate");
+        Require(Methods(target).Where(method => method.HasBody && method.Name.StartsWith("<PrepareOverlays>", StringComparison.Ordinal))
+            .SelectMany(References).Any(call => call.Name == "PlateVisible"),
+            "Compound plate visibility checks the native constituent shapes");
         Calls(referenceRender.Methods.Single(method => method.Name == "Draw" && method.Parameters.Count == 2),
             "Invoke", "AddCommandBuffer", "RemoveCommandBuffer");
         var overlay = addon.GetType("AmmoGraph.Client.ReferenceOverlay");
+        Require(References(overlay.Methods.Single(method => method.Name == "DrawPlate")).Any(call =>
+            call.Name == "Edges" && call.DeclaringType.Name == "CompoundPlateOutline"),
+            "Compound plate meshes draw geometric union edges");
         Require(Methods(overlay).SelectMany(References).All(call =>
             call.DeclaringType.Name != "GameObject" && call.Name != "AddComponent"),
             "reference overlays never allocate objects visible to surface queries or physics");

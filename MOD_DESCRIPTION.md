@@ -25,3 +25,7 @@ Das ZIP enthält beide Komponenten für **SPT 4.1.6**. Der interaktive Simulator
 ## Suggested Forge images
 
 Use **Browser Ammo Graph** after the introduction, **Native Ammo Graph** after ammunition comparison, **Reference Target** and **Simulation results** after native trials, and **Native item context menu** after game item imports. [Captions and screenshot status](FEATURE_OVERVIEW.md)
+
+## Unreleased feature copy
+
+Switch the four AmmoGraph item shortcuts independently in the F12 **Context Menu** section. Enable plate outlines in the Reference Target to see the effective plate shape, including angled edges. The red ring and stem turn with the character and remain fixed to the selected point. [Development screenshots](docs/phases/update-1.1.0/screenshots.md)

@@ -1,0 +1,14 @@
+# Private development screenshots
+
+These captures come from SPT 4.1.6 running the exact dev.3 client. They show the game UI in disposable installations.
+
+- [Stock front](screenshots/dev.3/stock-front.png) shows the native compound front plate, the red ring and center point, and the plate outline checkbox.
+- [Stock oblique](screenshots/dev.3/stock-oblique.png) shows the red stem projecting from the ring as the reference character turns.
+- [Stock side](screenshots/dev.3/stock-marker-side.png) shows the T-shaped marker at 90° on a visible point near the ear.
+- [Stock rear](screenshots/dev.3/stock-rear-occluded.png) shows the back plate. The marker on the front is occluded.
+- [Plates Overhaul front](screenshots/dev.3/realism-compound-front.png) shows the joined angled contour of the modified front plate.
+- [Plates Overhaul side](screenshots/dev.3/realism-side.png) shows the visible outline from the side.
+- [Shortcut disabled](screenshots/dev.3/context-disabled.png) and [shortcut re-enabled](screenshots/dev.3/context-enabled.png) show the same native ammunition menu before and after the live setting change.
+- [Trader after restart](screenshots/dev.3/trader-disabled.png) shows the first Trader menu applying the disabled ammunition setting before Character was opened.
+
+A readable capture of the F12 settings remains open. ConfigurationManager opened in the disposable Wine client and the live menu settings were exercised. Its IMGUI text was unreadable in the captured image.

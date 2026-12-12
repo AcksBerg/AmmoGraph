@@ -1,0 +1,23 @@
+# Planned AmmoGraph 1.1.0 development
+
+The authorized scope covers live native context shortcuts, Reference Target plate outlines, a spatial hit marker and the supplied Plates Overhaul test release. Client and server product versions remain at `1.0.0` for the private packages. The branch starts from the published 1.0.1 metadata fix, which is retained in the private build. Public release actions require the subsequent acceptance gate.
+
+## Client changes
+
+- The four boolean shortcuts live in the existing BepInEx configuration and are bound before entry to Character, Trader or Flea. Each native menu construction and action callback reads its current setting under the existing screen and item-ownership guards. The scope remains installed with all four choices disabled so the next opening can reflect a re-enabled action.
+- The workspace stores the outline checkbox as an optional presentation preference. It does not enter the firing request. Eligible geometry derives from installed detached plate items and their native masks and condition.
+- The owned camera draws a red spatial ring and capped stem at the confirmed marker anchor using the original incoming ray. A clean native visibility query gates the whole marker. There are no visualization renderers under the poser or physics objects for either overlay. An owned command buffer is attached only for the final private camera pass.
+- A compound plate retains independently addressable native hit volumes for queries and actual flight. Its outline mesh draws the exterior creases of their geometric union, omitting internal and coplanar joins. The shape is cached independently of rotation and destroyed with the preview. One mesh represents each native plate group.
+- The stock Granit and Korund chest plates have a main box plus three native child boxes that are disabled in the raw pooled asset and enabled on the initialized native Hideout character. The verified native sample shows the left and right box rotations at approximately 334.24° about local Z. The shared catalog now captures these authored transforms for the preview, coverage and native flight. The stock digest changes because the captured layout includes real additional volumes. Older precise selections and their result eligibility require a fresh point in this layout.
+
+## Installed Realism release
+
+The supplied ZIP SHA-256 is `2e6d824f6827dead1dee7481b960c5a6755a8baf247fb86db279efecf7f175db`. It includes Common Lib 1.0.0, prepatcher, Common Lib Server 0.1.0, Plates Overhaul 0.1.0, Plates Overhaul Server 0.1.0, Stance Overhaul 0.2.0 and FOV Fix 5.1.0. The installed named EFT assembly still reported MVID `cc2d80b0-6d5b-4cb1-a581-6d2cc901d4c7` after Common Lib added five item fields and three plate flags. The released Plates Overhaul client is MVID `cdeef217-1c8b-46b4-916c-b2a69e40c0fd`, SHA-256 `f73839c6889bea9db83a4aa9a6a48cb27e3800c3bfc84f0b739d04888b9f39af`. The client release differs from the current upstream tree. [Release](https://github.com/space-commits/spt-realism-common-lib/releases/tag/v1.0.0-test1)
+
+The released setup patch creates extra plate identities before native setup and applies plate and body subdivisions afterwards. Its plate and body builders retain native objects in global collections. AmmoGraph reads the exact installed mod's live definitions and custom plate anchor pairs, verifies the setup patch inventory, and recreates the effective owned collider hierarchy from these data. It never invokes either foreign builder or modifies their dictionaries. Added ballistic child colliders are registered only in the detached target's ownership tables and resolve through their actual native parent. The effective snapshot and transforms enter the geometry digest.
+
+The exact release registers diagnostic postfixes for plate hits, flight armor damage and Player.ApplyShot. Native flight requires **Enable Diagnostic Logging** to be off in Plates Overhaul. This excludes the foreign diagnostics path that uses shared reporting state and reads live-player data. The verified diagnostic pair's pre-call capture can coexist while its diagnostic work is idle. No foreign patches are removed or overwritten. Other builds or unexpected patch combinations fail the affected capability checks.
+
+## Publication requirements
+
+The project follows the local development standard v1.2.3. The current public Forge pages were reachable for the rule check on 2026-12-12. Publication, public scans and hosted verification are outside this private checkpoint. [Community Standards](https://sp-mod.com/community-standards) · [Content Guidelines](https://sp-mod.com/content-guidelines)
