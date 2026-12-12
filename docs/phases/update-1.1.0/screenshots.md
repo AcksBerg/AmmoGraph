@@ -12,3 +12,9 @@ These captures come from SPT 4.1.6 running the exact dev.3 client. They show the
 - [Trader after restart](screenshots/dev.3/trader-disabled.png) shows the first Trader menu applying the disabled ammunition setting before Character was opened.
 
 A readable capture of the F12 settings remains open. ConfigurationManager opened in the disposable Wine client and the live menu settings were exercised. Its IMGUI text was unreadable in the captured image.
+
+## dev.4 follow-up
+
+- [Stock protection outlines](screenshots/dev.4/stock-protection.png) shows pink integrated protection alongside the blue armor plate outlines and red hit marker.
+- [Plates Overhaul protection outlines](screenshots/dev.4/realism-protection.png) shows the pink covered areas and the blue angled plate together.
+- [Diagnostic Logging guidance](screenshots/dev.4/diagnostics-guidance.png) shows the localized instruction and the exact setting name used by Plates Overhaul.

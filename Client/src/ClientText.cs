@@ -5,6 +5,10 @@ namespace AmmoGraph.Client
 {
     public sealed class ClientText
     {
+        internal const string PlatesOverhaulDiagnosticsKey = "Native.PlatesOverhaulDiagnostics";
+        internal const string PlatesOverhaulDiagnosticsMessage = "AmmoGraph does not support Diagnostic Logging from Plates Overhaul. " +
+            "Open the F12 menu and turn off Enable Diagnostic Logging in the Debug section of Plates Overhaul.";
+
         static readonly Dictionary<string,string> Aliases = new Dictionary<string,string>
         {
             ["ge"] = "de", ["cz"] = "cs", ["ch"] = "zh-cn", ["cn"] = "zh-cn", ["jp"] = "ja",
@@ -30,6 +34,8 @@ namespace AmmoGraph.Client
             ["Native.Completed"] = new[] { "Native simulation completed.", "Native Simulation abgeschlossen." },
             ["Native.Failed"] = new[] { "Native simulation failed.", "Native Simulation fehlgeschlagen." },
             ["Native.Unsupported"] = new[] { "The native adapter does not support this simulation configuration.", "Diese Konfiguration wird vom nativen Adapter nicht unterstützt." },
+            [PlatesOverhaulDiagnosticsKey] = new[] { PlatesOverhaulDiagnosticsMessage,
+                "AmmoGraph unterstützt die Diagnoseprotokollierung von Plates Overhaul nicht. Öffne das F12-Menü und deaktiviere Enable Diagnostic Logging unter Plates Overhaul im Abschnitt Debug." },
             ["Native.Cancelled"] = new[] { "Native simulation cancelled.", "Native Simulation abgebrochen." },
             ["Native.ContextLost"] = new[] { "Native simulation stopped because the game context changed.", "Die native Simulation wurde wegen eines Kontextwechsels beendet." },
             ["Native.ShotsToKill"] = new[] { "Observed shots to kill", "Beobachtete Schüsse bis zum Tod" },

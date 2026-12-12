@@ -41,6 +41,7 @@ namespace AmmoGraph.Client
         ReferenceOverlay overlay;
         Collider[] plateShapes = Array.Empty<Collider>();
         Collider[][] outlinePlates = Array.Empty<Collider[]>();
+        Collider[][] outlineIntegrated = Array.Empty<Collider[]>();
         IReadOnlyList<EquipmentSpec> outlineEquipment;
         bool showPlateOutline;
         MenuPlayerPoser poser;
@@ -243,14 +244,17 @@ namespace AmmoGraph.Client
         {
             if (showPlateOutline == visible) return;
             showPlateOutline = visible;
-            if (!visible)
-            {
-                outlineEquipment = null;
-                plateShapes = Array.Empty<Collider>();
-                outlinePlates = Array.Empty<Collider[]>();
-                overlay?.ClearOutlines();
-            }
+            if (!visible) ClearOutlines();
             dirty = true;
+        }
+
+        void ClearOutlines()
+        {
+            outlineEquipment = null;
+            plateShapes = Array.Empty<Collider>();
+            outlinePlates = Array.Empty<Collider[]>();
+            outlineIntegrated = Array.Empty<Collider[]>();
+            overlay?.ClearOutlines();
         }
 
         internal void Tick(SimulationRequest request)
@@ -450,13 +454,19 @@ namespace AmmoGraph.Client
                     var detached = BuildEquipment(applied);
                     geometry.ActivatePlates(detached);
                     plateShapes = geometry.EquippedPlateShapes(detached);
-                    outlinePlates = plateShapes.GroupBy(geometry.PlateIdentity)
+                    outlinePlates = plateShapes.GroupBy(geometry.OutlineIdentity)
                         .Select(group => group.ToArray()).ToArray();
+                    outlineIntegrated = IntegratedOutlines(detached);
+                    overlay.ClearOutlines();
                     outlineEquipment = specs;
                 }
-                if (plateShapes.Length != 0) geometry.SynchronizeOutlineQueries();
+                if (plateShapes.Length != 0 || outlineIntegrated.Length != 0) geometry.SynchronizeOutlineQueries();
+                foreach (var zone in outlineIntegrated)
+                    if (zone.Any(shape => geometry.IntegratedVisible(camera, shape)))
+                        overlay.DrawOutline(zone, poser.transform, NativeSimulationPlot.LatestColor);
                 foreach (var plate in outlinePlates)
-                    if (plate.Any(shape => geometry.PlateVisible(camera, shape))) overlay.DrawPlate(plate, poser.transform);
+                    if (plate.Any(shape => geometry.PlateVisible(camera, shape)))
+                        overlay.DrawOutline(plate, poser.transform, ReferenceOverlay.PlateColor);
             }
             var target = desired.PreciseTarget;
             markerCheckPending = false;
@@ -465,16 +475,27 @@ namespace AmmoGraph.Client
                 overlay.DrawMarker(poser.transform, target);
         }
 
+        Collider[][] IntegratedOutlines(InventoryEquipment equipment)
+        {
+            try
+            {
+                return geometry.EquippedIntegratedShapes(equipment).GroupBy(geometry.OutlineIdentity)
+                    .Select(group => group.ToArray()).ToArray();
+            }
+            catch (NotSupportedException error)
+            {
+                log?.Invoke("Reference integrated protection outlines unavailable · " + error.Message);
+                return Array.Empty<Collider[]>();
+            }
+        }
+
         void VerifyCurrentGeometry()
         {
             var catalog = editor.Adapter().GetCatalog();
             if (ReferenceEquals(catalog, geometry.Catalog)) return;
             geometry.Dispose();
             geometry = null;
-            overlay?.ClearOutlines();
-            outlineEquipment = null;
-            plateShapes = Array.Empty<Collider>();
-            outlinePlates = Array.Empty<Collider[]>();
+            ClearOutlines();
             geometry = new ReferenceTargetGeometry(poser, catalog);
             Center();
         }

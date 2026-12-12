@@ -66,7 +66,7 @@ namespace AmmoGraph.Client
                 return false;
             var config = verified.GetType("PlatesOverhaul.PluginConfig", true);
             if (!(config.GetProperty("EnableDiagnostics", Static)?.GetValue(null) is ConfigEntry<bool> entry) || entry.Value)
-                throw Unsupported("Disable Plates Overhaul's Enable Diagnostic Logging to use the isolated simulator");
+                throw new UnsupportedBallisticsException(BallisticCapability.PrefabGeometry, ClientText.PlatesOverhaulDiagnosticsMessage);
             return true;
         }
 

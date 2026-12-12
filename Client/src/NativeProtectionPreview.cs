@@ -106,8 +106,8 @@ namespace AmmoGraph.Client
                     var body = NativeHitZoneCatalog.ResolveBody(hit.collider);
                     if (body == null || !bodies.Contains(body)) continue;
                     var plate = (body as ArmorPlateCollider)?.ArmorPlateColliderType ?? 0;
-                    var matches = armor.Where(piece => piece.Repairable.Durability > Mathf.Epsilon &&
-                        piece.ShotMatches(body.BodyPartColliderType, plate)).Select(piece => ArmorState.SlotPath(piece.Item));
+                    var matches = armor.Where(piece => Covers(piece, body.BodyPartColliderType, plate))
+                        .Select(piece => ArmorState.SlotPath(piece.Item));
                     contacts.Add(new ProtectionContact(body.BodyPartColliderType.ToString(), plate == 0 ? null : plate.ToString(), matches));
                     if (plate == 0)
                     {
@@ -134,6 +134,14 @@ namespace AmmoGraph.Client
         {
             var equipment = (InventoryEquipment)adapter.Create(NativeBallisticsAdapter.EquipmentTemplateId);
             new VirtualEquipmentBuilder(adapter, true).Build(equipment, null, configuration);
+            return ReadDetachedArmor(equipment);
+        }
+
+        internal static bool Covers(ArmorComponent piece, EBodyPartColliderType collider, EArmorPlateCollider plate) =>
+            piece.Repairable.Durability > Mathf.Epsilon && piece.ShotMatches(collider, plate);
+
+        internal static List<ArmorComponent> ReadDetachedArmor(InventoryEquipment equipment)
+        {
             var inventory = new Inventory(equipment, null, null, null, null, null, null,
                 new Dictionary<EBoundItem, MongoID>(), null, new List<MongoID>(), null, false);
             var armor = new List<ArmorComponent>();

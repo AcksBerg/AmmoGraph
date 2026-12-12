@@ -11,6 +11,7 @@ namespace AmmoGraph.Client
     // Collider or GameObject is created for the overlay.
     internal sealed class ReferenceOverlay : IDisposable
     {
+        internal static readonly Color PlateColor = new Color32(101, 225, 233, 255);
         internal readonly CommandBuffer Commands = new CommandBuffer { name = "AmmoGraph reference overlays" };
         readonly Dictionary<Collider, Mesh> outlines = new Dictionary<Collider, Mesh>();
         readonly MaterialPropertyBlock color = new MaterialPropertyBlock();
@@ -49,7 +50,7 @@ namespace AmmoGraph.Client
                 Vector3.one), new Color32(228, 71, 64, 255));
         }
 
-        internal void DrawPlate(Collider[] shapes, Transform actor)
+        internal void DrawOutline(Collider[] shapes, Transform actor, Color ink)
         {
             var shape = shapes[0];
             if (!outlines.TryGetValue(shape, out var mesh))
@@ -58,14 +59,14 @@ namespace AmmoGraph.Client
                 else
                 {
                     if (shapes.Any(part => !(part is BoxCollider)))
-                        throw new NotSupportedException("Compound plate outlines require verified box colliders");
+                        throw new NotSupportedException("Compound protection outlines require verified box colliders");
                     var edges = CompoundPlateOutline.Edges(shapes.Cast<BoxCollider>().ToArray(), actor);
-                    if (edges.Count == 0) throw new NotSupportedException("The compound plate has no verifiable outer edges");
-                    mesh = CreateMesh("AmmoGraph compound plate outline", edges, Enumerable.Range(0, edges.Count).ToList(), MeshTopology.Lines);
+                    if (edges.Count == 0) throw new NotSupportedException("The compound protection zone has no verifiable outer edges");
+                    mesh = CreateMesh("AmmoGraph compound protection outline", edges, Enumerable.Range(0, edges.Count).ToList(), MeshTopology.Lines);
                 }
                 outlines.Add(shape, mesh);
             }
-            Draw(mesh, (shapes.Length == 1 ? shape.transform : actor).localToWorldMatrix, new Color32(101, 225, 233, 255));
+            Draw(mesh, (shapes.Length == 1 ? shape.transform : actor).localToWorldMatrix, ink);
         }
 
         internal void ClearOutlines()
@@ -113,7 +114,7 @@ namespace AmmoGraph.Client
                 CapsuleSide(capsule.center, axis, other, straight, capsule.radius, points, indices);
             }
             else throw new NotSupportedException("Unsupported reference outline primitive " + collider.GetType().Name);
-            return CreateMesh("AmmoGraph plate outline", points, indices, MeshTopology.Lines);
+            return CreateMesh("AmmoGraph protection outline", points, indices, MeshTopology.Lines);
         }
 
         static void Circle(Vector3 center, Vector3 x, Vector3 y, float radius, List<Vector3> points, List<int> indices)

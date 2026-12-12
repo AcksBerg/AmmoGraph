@@ -85,6 +85,8 @@ namespace AmmoGraph.Client
             string status;
             if (service.Running)
                 status = string.Format(T(service.Cancelling ? "Results.Cancelling" : "Results.Progress"), service.FinishedRuns, SimulationRequest.MagazineRuns);
+            else if (service.Issue == "Native.Unsupported" && service.IssueDetail == ClientText.PlatesOverhaulDiagnosticsMessage)
+                status = T(ClientText.PlatesOverhaulDiagnosticsKey);
             else if (service.Issue != null && service.Issue != "Native.Completed")
                 status = T(service.Issue) + (string.IsNullOrEmpty(service.IssueDetail) ? "" : "  ·  " + service.IssueDetail);
             else

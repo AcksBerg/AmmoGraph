@@ -55,6 +55,10 @@ internal static class InfrastructureChecks
             new ClientText("fr")["Native.Completed"] == "Native simulation completed.", "exported localization and local English fallback");
         Require(new ClientText("en")["Editor.Pellets"] == "Pellet hit chance (%)" &&
             new ClientText("de")["Editor.Pellets"] == "Schrot-Trefferchance (%)", "pellet hit chance captions in English and German");
+        Require(new ClientText("en")[ClientText.PlatesOverhaulDiagnosticsKey] == ClientText.PlatesOverhaulDiagnosticsMessage &&
+            new ClientText("de")[ClientText.PlatesOverhaulDiagnosticsKey].Contains("F12-Menü") &&
+            new ClientText("de")[ClientText.PlatesOverhaulDiagnosticsKey].Contains("Enable Diagnostic Logging"),
+            "Plates Overhaul diagnostic guidance is localized and identifies the actual setting");
 
         transport.Responses.Enqueue(Ok("en", changed));
         Require((await service.Load("en", true, default)).Catalog.Data.Revision == changed, "new server revision replaces the locale");

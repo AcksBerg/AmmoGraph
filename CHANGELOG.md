@@ -3,8 +3,9 @@
 ## Unreleased
 
 - The four native item shortcuts can be toggled independently in the F12 Context Menu section. Changes apply at the next menu opening.
-- The Reference Target offers optional outlines of installed plates, including the combined outer edges of angled native sub-colliders, and shows the confirmed point with a spatial red ring and stem.
+- The Reference Target shows optional blue plate outlines and pink integrated protection outlines, including the combined outer edges of angled native sub-colliders. A spatial red ring and stem mark the confirmed point.
 - The optional Plates Overhaul test release supplies its loaded compound plate and body shapes to the isolated Reference Target, coverage and native flight paths.
+- If Plates Overhaul diagnostic logging prevents a simulation, AmmoGraph points to the exact setting in the F12 menu.
 
 ## 1.0.1
 

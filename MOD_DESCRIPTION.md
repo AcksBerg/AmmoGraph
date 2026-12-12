@@ -28,4 +28,4 @@ Use **Browser Ammo Graph** after the introduction, **Native Ammo Graph** after a
 
 ## Unreleased feature copy
 
-Switch the four AmmoGraph item shortcuts independently in the F12 **Context Menu** section. Enable plate outlines in the Reference Target to see the effective plate shape, including angled edges. The red ring and stem turn with the character and remain fixed to the selected point. [Development screenshots](docs/phases/update-1.1.0/screenshots.md)
+Switch the four AmmoGraph item shortcuts independently in the F12 **Context Menu** section. Enable protection outlines in the Reference Target to see armor plates in blue and integrated protection in pink. The red ring and stem turn with the character and remain fixed to the selected point. [Development screenshots](docs/phases/update-1.1.0/screenshots.md)

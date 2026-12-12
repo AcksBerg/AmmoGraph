@@ -40,5 +40,24 @@ Fixture paths below are relative to the SPT modding workspace. Disposable SPT 4.
 - ConfigurationManager text was unreadable in the F12 capture under Wine. Direct settings changes and real native context menus provided behavior evidence. A readable F12 settings screenshot and manual F12 interaction remain open.
 - The scripted return from the native Hideout inspection logged an EFT `ScreenManager.CloseCurrentScreen` `NullReferenceException` after the probe requested the main menu. The overlays had already retired and the game accepted normal Exit. The root cause and whether this also occurs with manual navigation remain open.
 - The shape witness establishes matching native collider dimensions and effective preview data. The tests did not isolate a world-space ray lying only inside the added width or repeat the exact same contact witness in both layouts. This stronger boundary-specific comparison remains open.
-- Common Lib alone, concurrent Plates Overhaul with WTT or Fika, the complete equipment and transparency matrix, in-raid physical F12 input and native Windows were outside the executed exact-package matrix. User acceptance remains pending.
+- Common Lib alone, concurrent Plates Overhaul with WTT or Fika, the complete equipment and transparency matrix, in-raid physical F12 input and native Windows were outside the executed exact-package matrix.
 - Bounded fixture supervisors collected the client and server processes after native Exit. The final audit found no remaining disposable test process or listeners on ports 16982, 16983, 16984, 16986, 16987, 16988 and 16989. Disposable test settings were restored. The primary installation was outside test ownership.
+
+## dev.3 user acceptance
+
+On 2026-12-12 the user passed all 14 checks on dev.3, including the actual F12 interaction and the Plates Overhaul diagnostic message. Their follow-up requested pink integrated protection outlines alongside the existing blue plate outlines, and a message that names the exact F12 setting. [User acceptance](user-acceptance.md)
+
+## dev.4 follow-up
+
+The private follow-up archive is `artifacts/release-1.0.0-dev.4/AmmoGraph-1.0.0-dev.4.zip`. Both production components retain version `1.0.0`.
+
+| File | SHA-256 |
+| --- | --- |
+| Unified archive | `f4a151fcf63ae3d4484a42a88e3c650950dcc26f800c3533e397dc2a1c0d920b` |
+| Server DLL | `56593a81969cd3d2f55c04577c0cc49898b0a72c1bdf229f279add36977992c1` |
+| Client DLL | `3c3aad60c9f98e7a922fb7a3ad0d55e4a925abf54958e81480666e4d20d6f219` |
+
+- The exact packaged client passed 394 assembly checks. The development build passed 393 assembly checks, 19 simulation contract checks, 119 infrastructure checks and 15 diagnostic settings checks per configuration. The server core suite passed all 361 checks. The build used locally available dependencies. NuGet vulnerability metadata was unreachable and emitted `NU1900` warnings. Evidence is in `.phase11/dev4-production-assembly.log`, `.phase11/client-checks-dev4.log`, `.phase11/dev4-server-core.log` and `.phase11/package-build-4.log`.
+- The exact package ran in stock SPT and with the supplied Plates Overhaul release. In both tests the mounted carrier contributed nine integrated outline groups. The front and rear views showed four and five groups respectively. Fully depleting the integrated parts removed their pink outlines and left the blue plates active. Picking the same pixel still returned the same native contact, both simulations completed ten trials, and the overlay material and command buffer counts returned to zero on close. [Screenshots](screenshots.md#dev4-follow-up)
+- With Plates Overhaul diagnostic logging on, the native guard returned `Unsupported` and the German game displayed the specific F12 path with no generic unsupported prefix. Turning the setting off let the same draft complete all ten trials. The fixture restored its original settings. The English message and German localization passed automated checks.
+- Both clients exited normally and both local supervisors reported clean ports. The native `ScreenManager.CloseCurrentScreen` exception from the scripted Hideout return recurred after overlay retirement. The profile audits preserved inventory, durability, ammunition, skills, health and builds, with the same health timestamp exception as dev.3. Evidence is in `.phase8/clean/dev11-stock-dev4/client.log`, `.phase11/realism/dev11-realism-dev4/client.log` and `.phase11/dev4-profile-audit.log`.

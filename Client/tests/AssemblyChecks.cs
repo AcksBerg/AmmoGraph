@@ -182,7 +182,8 @@ internal static class AssemblyChecks
         var inspect = preview.Methods.Single(method => method.Name == "Inspect");
         Calls(inspect, "RequireCompatible", "DetachedArmor", "CreateScene", "GetPhysicsScene",
             "SetArmorPlateCollidersState", "Resolve", "ResolvePrecise", "Raycast", "Release");
-        Calls(preview.Methods.Single(method => method.Name == "DetachedArmor"), "Build", "GetPutOnArmorsNonAlloc", "GetAllItems");
+        Calls(preview.Methods.Single(method => method.Name == "DetachedArmor"), "Build", "ReadDetachedArmor");
+        Calls(preview.Methods.Single(method => method.Name == "ReadDetachedArmor"), "GetPutOnArmorsNonAlloc", "GetAllItems");
         Require(!Methods(preview).Where(method => method.HasBody).SelectMany(References).Any(call =>
             call.DeclaringType.Name == "EffectiveNativeLayout" || call.DeclaringType.Name == "NativeRun" ||
             call.Name == "CreateProfile" || call.Name == "SetUpPlayer" || call.Name == "ApplyDamage"),
@@ -245,14 +246,21 @@ internal static class AssemblyChecks
         Calls(target.Methods.Single(method => method.Name == "Pick"), "ShowForQuery", "HideIdleModel");
         Calls(target.Methods.Single(method => method.Name == "Tick"), "Draw", "HideIdleModel");
         Calls(target.Methods.Single(method => method.Name == "PrepareOverlays"),
-            "CanShow", "DrawMarker", "EquippedPlateShapes", "GroupBy", "Any", "DrawPlate");
-        Require(Methods(target).Where(method => method.HasBody && method.Name.StartsWith("<PrepareOverlays>", StringComparison.Ordinal))
-            .SelectMany(References).Any(call => call.Name == "PlateVisible"),
-            "Compound plate visibility checks the native constituent shapes");
+            "CanShow", "DrawMarker", "EquippedPlateShapes", "IntegratedOutlines", "GroupBy", "Any", "DrawOutline");
+        var overlayPredicates = Methods(target).Where(method => method.HasBody && method.Name.StartsWith("<PrepareOverlays>", StringComparison.Ordinal))
+            .SelectMany(References).Select(call => call.Name).ToArray();
+        Require(overlayPredicates.Contains("PlateVisible") && overlayPredicates.Contains("IntegratedVisible"),
+            "Protection outline visibility checks the native constituent shapes");
+        Calls(target.Methods.Single(method => method.Name == "IntegratedOutlines"), "EquippedIntegratedShapes");
+        var protectionPreview = addon.GetType("AmmoGraph.Client.NativeProtectionPreview");
+        var covers = protectionPreview.Methods.Single(method => method.Name == "Covers");
+        Calls(covers, "ShotMatches");
+        Require(covers.Body.Instructions.Any(instruction => instruction.Operand is FieldReference field && field.Name == "Durability"),
+            "Integrated coverage checks the native durability before matching the hit zone");
         Calls(referenceRender.Methods.Single(method => method.Name == "Draw" && method.Parameters.Count == 2),
             "Invoke", "AddCommandBuffer", "RemoveCommandBuffer");
         var overlay = addon.GetType("AmmoGraph.Client.ReferenceOverlay");
-        Require(References(overlay.Methods.Single(method => method.Name == "DrawPlate")).Any(call =>
+        Require(References(overlay.Methods.Single(method => method.Name == "DrawOutline")).Any(call =>
             call.Name == "Edges" && call.DeclaringType.Name == "CompoundPlateOutline"),
             "Compound plate meshes draw geometric union edges");
         Require(Methods(overlay).SelectMany(References).All(call =>

@@ -240,6 +240,14 @@ namespace AmmoGraph.Client
                 (piece.ArmorPlateCollidersMask & pair.Value.Plate) == pair.Value.Plate)).Select(pair => pair.Key).ToArray();
         }
 
+        internal Collider[] EquippedIntegratedShapes(InventoryEquipment equipment)
+        {
+            NativeCoverageLayout.RequireCompatible();
+            var armor = NativeProtectionPreview.ReadDetachedArmor(equipment);
+            return shapes.Where(pair => pair.Value.Plate == 0 && armor.Any(piece =>
+                NativeProtectionPreview.Covers(piece, pair.Value.Collider, 0))).Select(pair => pair.Key).ToArray();
+        }
+
         internal bool PlateVisible(Camera camera, Collider plate)
         {
             if (!plate.enabled || !plate.gameObject.activeInHierarchy) return false;
@@ -259,7 +267,18 @@ namespace AmmoGraph.Client
             return true;
         }
 
-        internal string PlateIdentity(Collider plate) => NativeHitZoneCatalog.ParentIdentity(shapes[plate].Identity);
+        internal bool IntegratedVisible(Camera camera, Collider shape)
+        {
+            var origin = camera.transform.position;
+            var ray = new Ray(origin, shape.bounds.center - origin);
+            if (!shape.Raycast(ray, out var contact, NativeHitZoneCatalog.PreciseRayLength)) return false;
+            float occlusionDistance = contact.distance - .012f;
+            return occlusionDistance <= 0 || !shapes.Any(pair => pair.Value.Plate == 0 && pair.Key != shape &&
+                !NativeHitZoneCatalog.SameBody(pair.Value.Identity, shapes[shape].Identity) &&
+                pair.Key.Raycast(ray, out _, occlusionDistance));
+        }
+
+        internal string OutlineIdentity(Collider shape) => NativeHitZoneCatalog.ParentIdentity(shapes[shape].Identity);
         internal void SynchronizeOutlineQueries() => physics.Simulate(1f / 60);
 
         internal void ActivatePlates(InventoryEquipment equipment)
@@ -349,10 +368,12 @@ namespace AmmoGraph.Client
         {
             internal readonly string Zone, Identity;
             internal readonly EArmorPlateCollider Plate;
+            internal readonly EBodyPartColliderType Collider;
             internal readonly EBodyPart Part;
             internal Shape(BodyPartCollider body, Transform node, Transform root)
             {
-                Zone = body.BodyPartColliderType.ToString();
+                Collider = body.BodyPartColliderType;
+                Zone = Collider.ToString();
                 Part = body.BodyPartType;
                 Plate = (body as ArmorPlateCollider)?.ArmorPlateColliderType ?? 0;
                 Identity = body.BodyPartType + "/" + Zone + "/" + Plate + "/" + NativeHitZoneCatalog.RigPath(node, root) + "/" + body.name;
@@ -360,7 +381,8 @@ namespace AmmoGraph.Client
 
             internal Shape(HitZone zone, string identity)
             {
-                Zone = zone.Collider.ToString();
+                Collider = zone.Collider;
+                Zone = Collider.ToString();
                 Part = zone.Part;
                 Plate = zone.Plate;
                 Identity = identity;
