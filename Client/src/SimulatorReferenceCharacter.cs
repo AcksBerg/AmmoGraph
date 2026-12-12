@@ -14,6 +14,7 @@ namespace AmmoGraph.Client
     {
         RawImage referenceImage;
         Texture2D referenceBrightnessIcon;
+        Texture2D referenceResetIcon;
         TextMeshProUGUI referenceStatus;
         ReferenceTargetPreview characterPreview;
         bool referenceUnavailable, referenceClickRejected;
@@ -237,16 +238,12 @@ namespace AmmoGraph.Client
 
         void DrawReferenceCameraControls(RectTransform parent)
         {
-            var controls = GraphUi.Rect("Reference camera controls", parent);
-            GraphUi.Anchor(controls, 0, 1, .61f, 1, 7, -59, -4, -7);
-            var brightness = GraphUi.Rect("Reference Brightness", controls);
-            GraphUi.Anchor(brightness, 0, 1, .78f, 1, 0, -24, 0, 0);
+            var brightness = GraphUi.Rect("Reference Brightness", parent);
+            GraphUi.Anchor(brightness, 0, 1, .48f, 1, 7, -31, -4, -7);
             GraphUi.Paint(brightness, new Color32(16, 20, 22, 216));
-            var icon = GraphUi.Rect("Reference brightness icon", brightness).gameObject.AddComponent<RawImage>();
+            var icon = ReferenceControlIcon(brightness, "Reference brightness icon", "AmmoGraph.Client.BrightnessIcon.png",
+                ref referenceBrightnessIcon);
             GraphUi.Anchor(icon.rectTransform, 0, .5f, 0, .5f, 4, -10, 24, 10);
-            icon.texture = ReferenceBrightnessIcon();
-            icon.color = icon.texture != null ? GraphUi.Ink : Color.clear;
-            icon.raycastTarget = false;
 
             var sliderArea = GraphUi.Rect("Reference brightness slider", brightness);
             GraphUi.Anchor(sliderArea, 0, 0, 1, 1, 27, 1, -5, -1);
@@ -272,23 +269,36 @@ namespace AmmoGraph.Client
                 application.QueueGraphSave();
             });
 
-            var reset = ui.Button(controls, T("Editor.ResetReferenceCamera"), ResetReferenceCamera, 14);
-            GraphUi.Anchor((RectTransform)reset.transform, 0, 0, 1, 0, 0, 0, 0, 23);
+            var reset = GraphUi.Rect("Reference camera reset", parent);
+            GraphUi.Anchor(reset, 1, 1, 1, 1, -39, -39, -7, -7);
+            GraphUi.Button(reset, ResetReferenceCamera);
+            var resetIcon = ReferenceControlIcon(reset, "Reference camera reset icon", "AmmoGraph.Client.CameraResetIcon.png",
+                ref referenceResetIcon);
+            GraphUi.Anchor(resetIcon.rectTransform, .5f, .5f, .5f, .5f, -10, -10, 10, 10);
         }
 
-        Texture2D ReferenceBrightnessIcon()
+        static RawImage ReferenceControlIcon(RectTransform parent, string name, string resource, ref Texture2D texture)
         {
-            if (referenceBrightnessIcon != null) return referenceBrightnessIcon;
-            using (var source = typeof(SimulatorEditorView).Assembly.GetManifestResourceStream("AmmoGraph.Client.BrightnessIcon.png"))
+            if (texture == null) texture = LoadReferenceControlIcon(name, resource);
+            var icon = GraphUi.Rect(name, parent).gameObject.AddComponent<RawImage>();
+            icon.texture = texture;
+            icon.color = texture != null ? GraphUi.Ink : Color.clear;
+            icon.raycastTarget = false;
+            return icon;
+        }
+
+        static Texture2D LoadReferenceControlIcon(string name, string resource)
+        {
+            using (var source = typeof(SimulatorEditorView).Assembly.GetManifestResourceStream(resource))
             using (var bytes = new MemoryStream())
             {
                 if (source == null) return null;
                 source.CopyTo(bytes);
-                var icon = new Texture2D(2, 2, TextureFormat.RGBA32, false) { name = "AmmoGraph brightness icon" };
-                if (ImageConversion.LoadImage(icon, bytes.ToArray(), true)) referenceBrightnessIcon = icon;
-                else UnityEngine.Object.Destroy(icon);
+                var icon = new Texture2D(2, 2, TextureFormat.RGBA32, false) { name = name };
+                if (ImageConversion.LoadImage(icon, bytes.ToArray(), true)) return icon;
+                UnityEngine.Object.Destroy(icon);
+                return null;
             }
-            return referenceBrightnessIcon;
         }
 
         void ResetReferenceCamera()
@@ -375,7 +385,9 @@ namespace AmmoGraph.Client
             if (referenceImage != null) UnityEngine.Object.Destroy(referenceImage.gameObject);
             referenceImage = null;
             if (referenceBrightnessIcon != null) UnityEngine.Object.Destroy(referenceBrightnessIcon);
+            if (referenceResetIcon != null) UnityEngine.Object.Destroy(referenceResetIcon);
             referenceBrightnessIcon = null;
+            referenceResetIcon = null;
             referenceStatus = null;
             referenceUnavailable = referenceClickRejected = false;
         }

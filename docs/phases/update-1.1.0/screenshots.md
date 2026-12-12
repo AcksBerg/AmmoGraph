@@ -23,3 +23,7 @@ A readable capture of the F12 settings remains open. ConfigurationManager opened
 
 - [Close-up after zoom and pan](screenshots/dev.5/camera-tools.png) shows the supplied light-bulb icon, the reset button and the independent plate and insert controls.
 - [Reset view](screenshots/dev.5/camera-reset.png) shows the original framing with both outlines and the adjusted lighting retained.
+
+## dev.6 camera reset icon
+
+- [Upper-right camera reset icon](screenshots/dev.6/camera-reset-icon.png) shows the reset beside the viewer's top-right edge, with the brightness control at top left.

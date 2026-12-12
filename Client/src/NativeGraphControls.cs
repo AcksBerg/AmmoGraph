@@ -72,6 +72,14 @@ namespace AmmoGraph.Client
         internal Button Button(Transform parent, string title, Action activate, float size = 16, bool center = true)
         {
             var rect = Rect(title, parent);
+            var button = Button(rect, activate);
+            var label = Label(rect, title, size, center ? TextAlignmentOptions.Center : TextAlignmentOptions.MidlineLeft);
+            Anchor(label.rectTransform, 0, 0, 1, 1, 8, 0, -8, 0);
+            return button;
+        }
+
+        internal static Button Button(RectTransform rect, Action activate)
+        {
             var image = Paint(rect, Field, true);
             var button = rect.gameObject.AddComponent<Button>();
             button.targetGraphic = image;
@@ -80,8 +88,6 @@ namespace AmmoGraph.Client
             colors.selectedColor = new Color(1.26f, 1.25f, 1.16f);
             colors.pressedColor = new Color(0.82f, 0.79f, 0.70f);
             button.colors = colors;
-            var label = Label(rect, title, size, center ? TextAlignmentOptions.Center : TextAlignmentOptions.MidlineLeft);
-            Anchor(label.rectTransform, 0, 0, 1, 1, 8, 0, -8, 0);
             button.onClick.AddListener(() => activate());
             return button;
         }

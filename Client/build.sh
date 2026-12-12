@@ -47,4 +47,5 @@ mcs -nostdlib -langversion:7.2 -target:library -optimize+ -warnaserror \
     -r:"$managed/UnityEngine.AnimationModule.dll" \
     -r:"$spt_root/BepInEx/plugins/spt/spt-common.dll" -r:"$bep/BepInEx.dll" -r:"$bep/0Harmony.dll" \
     -resource:"$project/assets/brightness.png,AmmoGraph.Client.BrightnessIcon.png" \
+    -resource:"$project/assets/camera-reset-objektiv.png,AmmoGraph.Client.CameraResetIcon.png" \
     -out:"$output/AmmoGraph.Client.dll" "${defines[@]}" "${sources[@]}"

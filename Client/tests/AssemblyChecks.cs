@@ -35,6 +35,8 @@ internal static class AssemblyChecks
         Require(game.GetType("EFT.IEftSession") != null, "Named SPT session type");
         Require(addon.Resources.Any(resource => resource is EmbeddedResource && resource.Name == "AmmoGraph.Client.BrightnessIcon.png"),
             "The reference brightness icon is embedded in the client");
+        Require(addon.Resources.Any(resource => resource is EmbeddedResource && resource.Name == "AmmoGraph.Client.CameraResetIcon.png"),
+            "The reference camera reset icon is embedded in the client");
         MenuIsolation(game, addon);
         var shot = game.GetType("EFT.Ballistics.Shot");
         var damage = game.GetType("EFT.Ballistics.DamageInfo");

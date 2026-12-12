@@ -76,3 +76,16 @@ The private follow-up archive is `artifacts/release-1.0.0-dev.5/AmmoGraph-1.0.0-
 - Stock and Plates Overhaul fixtures exercised the actual Unity controls through raycast pointer events. Each outline could be toggled on its own and its checkbox reflected the state. The embedded bulb rendered beside the slider, and slider changes affected the copied preview lights. Zoom and right-button pan preserved the corresponding native ray and did not publish a new selection. The reset restored the default framing and rotation while retaining the lighting. Both fixtures completed ten native trials. [Screenshots](screenshots.md#dev5-camera-controls)
 - Early probe runs held a checkbox reference across a UI reconstruction or assumed the persisted brightness was lower than the next test gesture. The final probe looks up the current controls and verifies the actual direction of the slider change. The final logs are `.phase8/clean/dev11-stock-dev5-icon/client.log` and `.phase11/realism/dev11-realism-dev5-icon/client.log`.
 - Both final supervisors exited normally and released their ports. The known native exception during the scripted Hideout return recurred after overlay retirement. The profile audit preserved inventory, skills, health and builds and found no item movement requests. Evidence is in `.phase11/dev5-profile-audit.log`.
+
+## dev.6 camera reset icon
+
+The private follow-up archive is `artifacts/release-1.0.0-dev.6/AmmoGraph-1.0.0-dev.6.zip`. Both production components retain version `1.0.0`.
+
+| File | SHA-256 |
+| --- | --- |
+| Unified archive | `ee816d94684375111ffdf7d83482354bbc084a242e2e0f9bb8319c0ddc49f290` |
+| Server DLL | `db25c47c618df5be45335a36187eb7bf1aa6e29ef0ae8cb8babc6929703d8d09` |
+| Client DLL | `39928139764bcb7689480678b8fc6a43334f518f9bb30e9c7dabac20d8bfe99f` |
+
+- The packaged client passed 399 assembly checks. The development build passed 398 assembly checks, 19 simulation contract checks, 122 infrastructure checks and 15 diagnostic settings checks per configuration.
+- The exact package ran in the stock SPT fixture. A raycast click on the camera icon in the upper-right corner restored the original framing and rotation while retaining the selected point and brightness. The probe verified that the button contained the embedded icon and had no caption. Ten native trials completed, visual resources retired and the client exited normally. The known scripted Hideout return exception recurred after overlay retirement. The profile audit preserved inventory, skills, health and builds. Evidence is in `.phase8/clean/dev11-stock-dev6/client.log`. [Runtime screenshot](screenshots/dev.6/camera-reset-icon.png)
