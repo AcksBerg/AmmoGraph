@@ -420,7 +420,8 @@ namespace AmmoGraph.Client
         {
             if (Result == null)
                 Result = new SimulationResult(adapter.Identity, inputFingerprint == null ? provenance :
-                    provenance + "; sampled ballistic inputs SHA-256 " + inputFingerprint, NativeHitZoneCatalog.Pose, Assumptions,
+                    provenance + "; geometry SHA-256 " + catalog.GeometryDigest +
+                    "; sampled ballistic inputs SHA-256 " + inputFingerprint, NativeHitZoneCatalog.Pose, Assumptions,
                     request, terminal.Value, detail, results, measuredImpactHealthLoss: true, measuredArmorContacts: true);
         }
 

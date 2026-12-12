@@ -3,7 +3,7 @@
 ## Unreleased
 
 - The four native item shortcuts can be toggled independently in the F12 Context Menu section. Changes apply at the next menu opening.
-- The Reference Target offers optional outlines of installed plates and shows the confirmed point with a spatial red ring and stem.
+- The Reference Target offers optional outlines of installed plates, including angled native sub-colliders, and shows the confirmed point with a spatial red ring and stem.
 - The optional Plates Overhaul test release supplies its loaded compound plate and body shapes to the isolated Reference Target, coverage and native flight paths.
 
 ## 1.0.1

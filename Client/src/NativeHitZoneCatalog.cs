@@ -17,6 +17,7 @@ namespace AmmoGraph.Client
         internal readonly IReadOnlyList<HitZoneDescriptor> Zones;
         internal string GeometryDigest { get; }
         internal string EffectiveRevision { get; }
+        internal bool HasCompoundGeometry => shapes.Any(shape => shape.HasSubshapes);
         internal int FragmentableShapes => shapes.Count(shape => shape.AuthoredFragmentation > float.Epsilon);
 
         internal NativeHitZoneCatalog(PlateOverhaulLayout layout = null)
@@ -258,6 +259,7 @@ namespace AmmoGraph.Client
         readonly AuthoredBox[] vanillaChildren;
         readonly float penetration, penetrationChance, fragmentation, ricochet, deviation, deviationChance;
         internal float AuthoredFragmentation => fragmentation;
+        internal bool HasSubshapes => vanillaChildren?.Length > 0 || rule?.Boxes.Length > 0;
 
         internal Vector3[] Sample(Matrix4x4[] matrices)
         {
@@ -301,12 +303,14 @@ namespace AmmoGraph.Client
             name = customPlate?.ToString() ?? body.name;
             Zone = new HitZone(body.BodyPartType, body.BodyPartColliderType, customPlate ?? (body as ArmorPlateCollider)?.ArmorPlateColliderType ?? 0);
             rule = layout?.For(Zone);
-            if (layout != null && Zone.Plate != 0 && rule?.RemoveVanillaChildren != true)
+            if (Zone.Plate != 0 && rule?.RemoveVanillaChildren != true)
             {
                 if (body.transform != collider.transform)
                     throw PlateOverhaulLayout.Unsupported("The source ballistic component and main plate collider have different anchors");
+                // In the pool's authored asset these direct boxes can have enabled=false.
+                // The normal native player checkout enables them along with the main plate.
                 var authored = body.transform.Cast<Transform>().Where(child => child.gameObject.activeSelf)
-                    .SelectMany(child => child.GetComponents<Collider>()).Where(child => child.enabled).ToArray();
+                    .SelectMany(child => child.GetComponents<Collider>()).ToArray();
                 if (authored.Any(child => !(child is BoxCollider) || child.GetComponent<BaseBallistic>() != null))
                     throw PlateOverhaulLayout.Unsupported("A retained native plate child differs from the verified box layout");
                 vanillaChildren = authored.Cast<BoxCollider>().Select(child => new AuthoredBox(child)).ToArray();
@@ -351,7 +355,7 @@ namespace AmmoGraph.Client
             Provenance = Identity + "/" + primitive + "/" + string.Join(",", parameters.Select(NativeHitZoneCatalog.NumberKey)) +
                 "/" + NativeHitZoneCatalog.MatrixKey(collider.transform.localToWorldMatrix) +
                 "/" + trigger + "/" + collider.enabled + "/" + collider.gameObject.activeSelf;
-            if (vanillaChildren != null)
+            if (vanillaChildren?.Length > 0)
                 Provenance += "/" + string.Join("/", vanillaChildren.Select(child => NativeHitZoneCatalog.MatrixKey(
                     Matrix4x4.TRS(child.Position, child.Rotation, child.Scale)) + "/" + VectorKey(child.Center) +
                     "/" + VectorKey(child.Size) + "/" + child.Trigger));

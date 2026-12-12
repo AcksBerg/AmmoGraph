@@ -1,5 +1,5 @@
 # Geplantes AmmoGraph-Update 1.1.0 – Nutzerabnahme des privaten Kandidaten
-Voraussetzungen: AmmoGraph-1.0.0-dev.1.zip unter SPT 4.1.6. Für M01–M03 zusätzlich Realism Common Lib 1.0.0 mit Prepatcher und Server 0.1.0 sowie Plates Overhaul 0.1.0 mit Server 0.1.0 aus dem v1.0.0-test1-Paket. Für den isolierten Schusstest die optionale Plates-Overhaul-Einstellung Enable Diagnostic Logging ausschalten.
+Voraussetzungen: AmmoGraph-1.0.0-dev.2.zip unter SPT 4.1.6. Für M01–M03 zusätzlich Realism Common Lib 1.0.0 mit Prepatcher und Server 0.1.0 sowie Plates Overhaul 0.1.0 mit Server 0.1.0 aus dem v1.0.0-test1-Paket. Für den isolierten Schusstest die optionale Plates-Overhaul-Einstellung Enable Diagnostic Logging ausschalten.
 Geprüft: 0/14 | Bestanden: 0 | Beanstandet: 0 | Übersprungen: 0
 
 ## 1. F – Kontextmenü

@@ -82,7 +82,7 @@ namespace AmmoGraph.Client
             }
             if (BoneCount != 76 || ShapeCount != 39 || shapes.Values.Select(shape => shape.Identity).Distinct().Count() != 39)
                 throw new NotSupportedException("The installed reference rig differs from the verified binding");
-            if (catalog.EffectiveRevision != null)
+            if (catalog.EffectiveRevision != null || catalog.HasCompoundGeometry)
             {
                 foreach (Transform child in nativeRoot.transform)
                 {
@@ -92,7 +92,7 @@ namespace AmmoGraph.Client
                 shapes.Clear();
                 catalog.BuildReference(nativeRoot.transform, (collider, zone, identity) => shapes.Add(collider, new Shape(zone, identity)));
                 if (shapes.Count < 39 || shapes.Values.Select(shape => shape.Identity).Distinct().Count() != shapes.Count)
-                    throw PlateOverhaulLayout.Unsupported("The effective reference collider inventory cannot be bound");
+                    throw new NotSupportedException("The effective reference collider inventory cannot be bound");
             }
             foreach (var animator in poser.GetComponentsInChildren<Animator>(true)) animator.enabled = false;
             foreach (var behaviour in poser.GetComponentsInChildren<MonoBehaviour>(true))
