@@ -100,6 +100,7 @@ namespace AmmoGraph.Client
         public bool ProtectionTilePicker { get; set; }
         public string SimulatorCaliber { get; set; }
         public float? ReferenceYaw { get; set; }
+        public bool ShowPlateOutline { get; set; }
         public bool SimulatorHeadDetail { get; set; }
         public bool SimulatorRightSide { get; set; }
         public SimulationRequest Draft { get; set; }
@@ -120,6 +121,7 @@ namespace AmmoGraph.Client
         internal bool ProtectionTilePicker { get; set; }
         internal string SimulatorCaliber { get; set; }
         internal float? ReferenceYaw { get; private set; }
+        internal bool ShowPlateOutline { get; set; }
         internal bool SimulatorHeadDetail { get; set; }
         internal bool SimulatorRightSide { get; set; }
         public IReadOnlyList<SimulationPreset> Presets => presets.AsReadOnly();
@@ -136,6 +138,7 @@ namespace AmmoGraph.Client
             ProtectionTilePicker = workspace.ProtectionTilePicker;
             SimulatorCaliber = workspace.SimulatorCaliber;
             SetReferenceYaw(workspace.ReferenceYaw);
+            ShowPlateOutline = workspace.ShowPlateOutline;
             SimulatorHeadDetail = workspace.SimulatorHeadDetail;
             SimulatorRightSide = workspace.SimulatorRightSide;
             Simulation = simulation;
@@ -213,6 +216,7 @@ namespace AmmoGraph.Client
             ProtectionTilePicker = ProtectionTilePicker,
             SimulatorCaliber = SimulatorCaliber,
             ReferenceYaw = ReferenceYaw,
+            ShowPlateOutline = ShowPlateOutline,
             SimulatorHeadDetail = SimulatorHeadDetail,
             SimulatorRightSide = SimulatorRightSide,
             Draft = Simulation.Draft,

@@ -320,6 +320,7 @@ namespace AmmoGraph.Client
                     $" preview_slot_pool_checkouts={slotCheckouts + characterPreviews.Sum(preview => preview.SlotCheckouts)}" +
                     $" preview_slot_pool_returns={slotReturns + characterPreviews.Sum(preview => preview.SlotReturns)}" +
                     $" preview_geometry_proxies={characterPreviews.Sum(preview => preview.GeometryProxies)} preview_owned_meshes={characterPreviews.Sum(preview => preview.OwnedMeshes)}" +
+                    $" preview_overlay_materials={characterPreviews.Sum(preview => preview.OverlayMaterials)} preview_overlay_buffers={characterPreviews.Sum(preview => preview.OverlayBuffers)}" +
                     $" preview_renders={referenceRenders + characterPreviews.Sum(preview => preview.DrawCount)}" +
                     $" preview_depth_checks={referenceDepthChecks + characterPreviews.Sum(preview => preview.DepthChecks)}" +
                     FormattableString.Invariant($" preview_depth_ms={referenceDepthMs + characterPreviews.Sum(preview => preview.DepthMilliseconds):F3}") +

@@ -72,13 +72,20 @@ namespace AmmoGraph.Client
                     }
                     bodies.Add(body);
                     return body;
-                }, (body, identity) => identities.Add(body.Collider, identity));
+                }, (body, identity) => identities.Add(body.Collider, identity),
+                    (collider, body, identity) =>
+                    {
+                        if (!ReferenceEquals(NativeHitZoneCatalog.ResolveBody(collider), body))
+                            throw new InvalidOperationException("The coverage collider has no owned native parent");
+                        identities.Add(collider, identity);
+                    });
                 // Keep the receiver inactive so PlayerBones.Awake never registers its static body-part map.
                 var activation = new GameObject("AmmoGraph editor plate activation");
                 activation.SetActive(false);
                 activation.transform.SetParent(root.transform, false);
                 var bones = activation.AddComponent<PlayerBones>();
                 bones.ArmorPlateColliders = plates.ToArray();
+                bones.BodyPartCollidersHashSet.UnionWith(identities.Keys);
                 bones.SetArmorPlateCollidersState(FlightScope.SurvivingPlateMask(armor));
                 root.SetActive(true);
                 var physics = scene.GetPhysicsScene();
@@ -96,7 +103,7 @@ namespace AmmoGraph.Client
                 bool reachedBody = false;
                 foreach (var hit in hits.Take(count).OrderBy(value => value.distance))
                 {
-                    var body = hit.collider.GetComponent<BodyPartCollider>();
+                    var body = NativeHitZoneCatalog.ResolveBody(hit.collider);
                     if (body == null || !bodies.Contains(body)) continue;
                     var plate = (body as ArmorPlateCollider)?.ArmorPlateColliderType ?? 0;
                     var matches = armor.Where(piece => piece.Repairable.Durability > Mathf.Epsilon &&

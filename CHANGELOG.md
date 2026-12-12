@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- The four native item shortcuts can be toggled independently in the F12 Context Menu section. Changes apply at the next menu opening.
+- The Reference Target offers optional outlines of installed plates and shows the confirmed point with a spatial red ring and stem.
+- The optional Plates Overhaul test release supplies its loaded compound plate and body shapes to the isolated Reference Target, coverage and native flight paths.
+
 ## 1.0.1
 
 - The server DLL declares its mod version as a compile-time literal so The Forge can verify the archive. Both components derive their version from the shared build configuration.

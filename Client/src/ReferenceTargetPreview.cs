@@ -25,7 +25,6 @@ namespace AmmoGraph.Client
         readonly Scene scene;
         readonly GameObject host;
         readonly RawImage image;
-        readonly Image marker;
         readonly Camera camera;
         readonly ReferenceCameraRender rendering;
         readonly Light[] ownedLights;
@@ -39,6 +38,10 @@ namespace AmmoGraph.Client
         readonly InventoryEquipment equipment;
         readonly bool hideout;
         ReferenceTargetGeometry geometry;
+        ReferenceOverlay overlay;
+        Collider[] plateShapes = Array.Empty<Collider>();
+        IReadOnlyList<EquipmentSpec> outlineEquipment;
+        bool showPlateOutline;
         MenuPlayerPoser poser;
         SimulationRequest desired, applied;
         Task work;
@@ -48,7 +51,7 @@ namespace AmmoGraph.Client
         string appliedRevision, publishedRevision;
         bool dirty, disposed, quitting, markerCheckPending;
         float markerStableAt;
-        internal bool Ready => !disposed && geometry != null && applied == desired && work?.IsCompleted == true &&
+        internal bool Ready => !disposed && !dirty && geometry != null && applied == desired && work?.IsCompleted == true &&
             appliedRevision == publishedRevision && rendering.HasImage;
         internal float Yaw => rotation.CurrentYaw;
         internal string Issue { get; private set; }
@@ -72,7 +75,10 @@ namespace AmmoGraph.Client
         internal int SlotCheckouts => model.SlotCheckouts;
         internal int SlotReturns => model.SlotReturns;
         internal int GeometryProxies => geometry == null ? 0 : geometry.ShapeCount + geometry.SurfaceCount;
-        internal int OwnedMeshes => geometry?.BakedMeshCount ?? 0;
+        internal int OwnedMeshes => (geometry?.BakedMeshCount ?? 0) + (overlay?.MeshCount ?? 0);
+        internal int OverlayMaterials => overlay?.MaterialCount ?? 0;
+        internal int OverlayBuffers => overlay == null ? 0 : 1;
+        internal string GeometryDigest => geometry?.Catalog.GeometryDigest;
 
         internal ReferenceTargetPreview(NativeEditorData editor, SimulationRequest draft, RawImage image, Action<string> log)
             : this(editor, draft, image, log, null) { }
@@ -129,12 +135,6 @@ namespace AmmoGraph.Client
                 imageSettings.TextureFormat, imageSettings.RenderTextureReadWrite, keepImageWhenHidden: hideout);
             rotation = host.AddComponent<XCoordRotation>();
             AccessTools.Field(typeof(XCoordRotation), "_rotationSpeed").SetValue(rotation, Read<float>(nativeRotation, "_rotationSpeed"));
-            marker = new GameObject("Reference target marker", typeof(RectTransform), typeof(Image)).GetComponent<Image>();
-            marker.rectTransform.SetParent(image.rectTransform, false);
-            marker.rectTransform.sizeDelta = new Vector2(5, 5);
-            marker.color = new Color(.95f, .68f, .31f);
-            marker.raycastTarget = false;
-            marker.gameObject.SetActive(false);
             Application.quitting += Quit;
             desired = draft;
             AssignWork(() => Load(layer, draft));
@@ -238,6 +238,19 @@ namespace AmmoGraph.Client
 
         void Center() => poser.transform.position = pivot - poser.transform.TransformVector(geometry.AxisOffset);
 
+        internal void SetPlateOutline(bool visible)
+        {
+            if (showPlateOutline == visible) return;
+            showPlateOutline = visible;
+            if (!visible)
+            {
+                outlineEquipment = null;
+                plateShapes = Array.Empty<Collider>();
+                overlay?.ClearOutlines();
+            }
+            dirty = true;
+        }
+
         internal void Tick(SimulationRequest request)
         {
             if (disposed || Issue != null || !image.isActiveAndEnabled) return;
@@ -249,16 +262,15 @@ namespace AmmoGraph.Client
                 string revision = PreciseTargetSelection.VisualRevision(desired.Equipment);
                 if (revision != appliedRevision)
                 {
-                    marker.gameObject.SetActive(false);
+                    rendering.ClearImage();
                     AssignWork(() => ChangeEquipment(desired));
                     return;
                 }
                 MarkApplied(desired);
             }
             var size = image.rectTransform.rect.size;
-            if (!dirty && drawnSize == size)
+            if (!dirty && drawnSize == size && !(markerCheckPending && Time.unscaledTime >= markerStableAt))
             {
-                if (markerCheckPending && Time.unscaledTime >= markerStableAt) RefreshMarker();
                 if (DrawCount > 0 && !rendering.HasImage && !host.activeSelf)
                     Fail(new NotSupportedException("A foreign camera overlaps the reference preview"));
                 return;
@@ -268,7 +280,9 @@ namespace AmmoGraph.Client
             try
             {
                 if (!host.activeSelf) model.Show(host);
-                bool completed = rendering.Draw();
+                VerifyCurrentGeometry();
+                if (overlay == null) overlay = new ReferenceOverlay();
+                bool completed = rendering.Draw(overlay.Commands, PrepareOverlays);
                 DrawAttempts++;
                 TotalDrawMilliseconds += rendering.LastMilliseconds;
                 PeakDrawMilliseconds = Math.Max(PeakDrawMilliseconds, rendering.LastMilliseconds);
@@ -276,11 +290,9 @@ namespace AmmoGraph.Client
                 {
                     publishedRevision = appliedRevision;
                     DrawCount++;
-                    RefreshMarker();
                 }
                 else
                 {
-                    marker.gameObject.SetActive(false);
                     if (size.x >= 1 && size.y >= 1)
                         Fail(new NotSupportedException("The owned reference render could not publish"));
                 }
@@ -376,6 +388,11 @@ namespace AmmoGraph.Client
             try
             {
                 shown = ShowForQuery();
+                if (!ReferenceEquals(editor.Adapter().GetCatalog(), geometry.Catalog))
+                {
+                    dirty = true;
+                    return null;
+                }
                 var picked = geometry.Pick(rendering.RayForTexel(uv), BuildEquipment(desired), appliedRevision, out zone, report, rendering.ProbeDepth);
                 if (picked == null && report != null) reporter.ReferencePickRejected(report, DescribeEquipment(report), uv, Yaw);
                 return picked;
@@ -420,20 +437,41 @@ namespace AmmoGraph.Client
             return string.Join(",", items.Take(24).Select(item => ArmorState.SlotPath(item) + "=" + item.StringTemplateId));
         }
 
-        void RefreshMarker()
+        void PrepareOverlays()
         {
-            var target = desired.PreciseTarget;
-            Vector3 viewport = default;
-            markerCheckPending = false;
-            bool visible = false;
-            if (target != null && desired.TargetMatchesEquipment && target.GeometryDigest == editor.Adapter().GetCatalog().GeometryDigest)
+            if (showPlateOutline)
             {
-                bool shown = ShowForQuery();
-                try { visible = geometry.CanShow(camera, target.MarkerAnchor, out viewport, rendering.RayForTexel, MarkerDepth); }
-                finally { if (shown) HideIdleModel(); }
+                var specs = applied.Equipment;
+                if (outlineEquipment == null || outlineEquipment.Count != specs.Count ||
+                    !outlineEquipment.Zip(specs, (before, after) => EquipmentSpec.SameCoverage(before, after, Mathf.Epsilon)).All(same => same))
+                {
+                    var detached = BuildEquipment(applied);
+                    geometry.ActivatePlates(detached);
+                    plateShapes = geometry.EquippedPlateShapes(detached);
+                    outlineEquipment = specs;
+                }
+                if (plateShapes.Length != 0) geometry.SynchronizeOutlineQueries();
+                foreach (var plate in plateShapes)
+                    if (geometry.PlateVisible(camera, plate)) overlay.DrawPlate(plate);
             }
-            marker.gameObject.SetActive(visible);
-            if (visible) marker.rectTransform.anchorMin = marker.rectTransform.anchorMax = new Vector2(viewport.x, viewport.y);
+            var target = desired.PreciseTarget;
+            markerCheckPending = false;
+            if (target != null && desired.TargetMatchesEquipment && target.GeometryDigest == geometry.Catalog.GeometryDigest &&
+                geometry.CanShow(camera, target.MarkerAnchor, out _, rendering.RayForRenderTexel, MarkerDepth))
+                overlay.DrawMarker(poser.transform, target);
+        }
+
+        void VerifyCurrentGeometry()
+        {
+            var catalog = editor.Adapter().GetCatalog();
+            if (ReferenceEquals(catalog, geometry.Catalog)) return;
+            geometry.Dispose();
+            geometry = null;
+            overlay?.ClearOutlines();
+            outlineEquipment = null;
+            plateShapes = Array.Empty<Collider>();
+            geometry = new ReferenceTargetGeometry(poser, catalog);
+            Center();
         }
 
         ReferenceDepth MarkerDepth(Vector3 point)
@@ -456,7 +494,8 @@ namespace AmmoGraph.Client
             disposed = true;
             host.SetActive(false);
             rendering.Dispose();
-            marker.gameObject.SetActive(false);
+            overlay?.Dispose();
+            overlay = null;
             diagnostics?.ReferenceClosing(this);
             try { model.RequestCancellation(); }
             catch (Exception error) { log?.Invoke("Reference target cancellation failed · " + error.Message); }
@@ -507,6 +546,8 @@ namespace AmmoGraph.Client
         {
             quitting = true;
             rendering.Dispose();
+            overlay?.Dispose();
+            overlay = null;
             model.Quit();
         }
     }

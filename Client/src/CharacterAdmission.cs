@@ -179,7 +179,7 @@ namespace AmmoGraph.Client
             if (available && (eligible || HasShopSession(ItemUiContext.Instance.Session)))
             {
                 if (itemMenus == null && client.ItemMenusEnabled)
-                    try { itemMenus = new NativeItemMenus(this, client.ReportItemMenuError); }
+                    try { itemMenus = new NativeItemMenus(this, client.ItemMenuSettings, client.ReportItemMenuError); }
                     catch (Exception error) { client.ReportItemMenuError(error); }
             }
             else ReleaseItemMenus();

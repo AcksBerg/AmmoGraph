@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using System.Reflection.Emit;
+using BepInEx.Configuration;
 using EFT;
 using EFT.Communications;
 using EFT.InventoryLogic;
@@ -25,12 +26,14 @@ namespace AmmoGraph.Client
         static NativeItemMenus installed;
         readonly Harmony harmony = new Harmony(Owner);
         readonly CharacterAdmission admission;
+        readonly ContextMenuSettings settings;
         readonly Action<Exception> report;
         OpenMenu open;
 
-        internal NativeItemMenus(CharacterAdmission admission, Action<Exception> report)
+        internal NativeItemMenus(CharacterAdmission admission, ContextMenuSettings settings, Action<Exception> report)
         {
             this.admission = admission;
+            this.settings = settings;
             this.report = report;
             if (installed != null) throw new InvalidOperationException("An AmmoGraph item menu lease is already installed");
             if (Show?.Module.ModuleVersionId != EftBindings.VerifiedModule)
@@ -90,9 +93,9 @@ namespace AmmoGraph.Client
             var item = source.Item;
             var text = Text();
             open = new OpenMenu(context, source, actions, interactions, ClearMenu);
-            if (item is Ammo)
-                AddAction(text["Import.ShowAmmo"], captured => new NavigationRequest(variantId: captured.StringTemplateId));
-            else if (item is AmmoBox box)
+            if (item is Ammo && settings.ShowAmmoInGraph.Value)
+                AddAction(settings.ShowAmmoInGraph, text["Import.ShowAmmo"], captured => new NavigationRequest(variantId: captured.StringTemplateId));
+            else if (item is AmmoBox box && settings.ShowAmmoBoxesInGraph.Value)
             {
                 var rounds = NativeItemImport.ReadBox(box);
                 foreach (var group in rounds)
@@ -101,7 +104,7 @@ namespace AmmoGraph.Client
                     string label = text["Import.ShowAmmo"];
                     if (rounds.Length > 1)
                         label = NativeEditorData.Localize(key + " ShortName", key) + " ×" + group.Count + " · " + label;
-                    AddAction(label, captured =>
+                    AddAction(settings.ShowAmmoBoxesInGraph, label, captured =>
                     {
                         if (!NativeItemImport.ReadBox((AmmoBox)captured).Any(entry => entry.Template == key && entry.Count == group.Count))
                             throw NativeItemImport.Refuse("Import.SourceChanged");
@@ -109,10 +112,13 @@ namespace AmmoGraph.Client
                     });
                 }
             }
-            else if (item is Magazine magazine && NativeItemImport.IsOrdinaryMagazine(magazine) && magazine.Count > 0)
-                AddAction(text["Import.Simulator"], captured => new NavigationRequest(NativeItemImport.ReadMagazine((Magazine)captured)));
-            else if (NativeItemImport.HasProtection(item) && MayBeRootProtection(item))
-                AddAction(text["Import.Simulator"], captured => new NavigationRequest(NativeEditorData.CaptureProtection(captured)));
+            else if (item is Magazine magazine && settings.ImportMagazinesIntoSimulator.Value &&
+                NativeItemImport.IsOrdinaryMagazine(magazine) && magazine.Count > 0)
+                AddAction(settings.ImportMagazinesIntoSimulator, text["Import.Simulator"],
+                    captured => new NavigationRequest(NativeItemImport.ReadMagazine((Magazine)captured)));
+            else if (settings.ImportProtectionIntoSimulator.Value && NativeItemImport.HasProtection(item) && MayBeRootProtection(item))
+                AddAction(settings.ImportProtectionIntoSimulator, text["Import.Simulator"],
+                    captured => new NavigationRequest(NativeEditorData.CaptureProtection(captured)));
             if (open.Keys.Count == 0) ClearMenu();
         }
 
@@ -120,20 +126,20 @@ namespace AmmoGraph.Client
         static bool MayBeRootProtection(Item item) =>
             !(item is ArmorPlate) && (item is CompoundItem || item.Template is ArmorTemplate);
 
-        void AddAction(string label, Func<Item, NavigationRequest> read)
+        void AddAction(ConfigEntry<bool> preference, string label, Func<Item, NavigationRequest> read)
         {
             var binding = open;
             if (binding.Actions.ContainsKey(label)) return;
             var token = binding.Token;
-            var action = new DynamicContextInteraction(Owner, label, () => Choose(token, read), null);
+            var action = new DynamicContextInteraction(Owner, label, () => Choose(token, preference, read), null);
             binding.Actions.Add(label, action);
             binding.Keys.Add(action);
         }
 
-        void Choose(object token, Func<Item, NavigationRequest> read)
+        void Choose(object token, ConfigEntry<bool> preference, Func<Item, NavigationRequest> read)
         {
             var binding = open;
-            if (!ReferenceEquals(binding?.Token, token)) return;
+            if (!ReferenceEquals(binding?.Token, token) || !preference.Value) return;
             var ui = binding.Context;
             try
             {

@@ -79,7 +79,13 @@ namespace AmmoGraph.Client
             foreach (var contract in FikaArmor)
                 contract.Verify(fika);
             foreach (var contract in Plain)
+            {
+                if (contract.Method.DeclaringType == typeof(ArmorPlateCollider) &&
+                    PlateOverhaulLayout.VerifiedIdleDiagnostic(contract.Method, "PlateApplyHitPatch", false)) continue;
+                if (contract.Method.DeclaringType == typeof(ArmorComponent) && contract.Method.Name == "ApplyDamage" &&
+                    PlateOverhaulLayout.VerifiedIdleDiagnostic(contract.Method, "ArmorApplyDamagePatch", true)) continue;
                 contract.Verify(false);
+            }
             damage = VerifiedDamageLayout.Read(fika, Revival.Match);
             return fika;
         }

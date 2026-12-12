@@ -237,12 +237,20 @@ internal static class AssemblyChecks
         var referenceRender = addon.GetType("AmmoGraph.Client.ReferenceCameraRender");
         Calls(referenceRender.Methods.Single(method => method.Name == "EnsureTarget"), "get_rect", "set_aspect", "set_targetTexture");
         Calls(referenceRender.Methods.Single(method => method.Name == "RayForTexel"),
-            "get_HasImage", "Floor", "ViewportPointToRay");
+            "get_HasImage", "RayForViewport");
+        Calls(referenceRender.Methods.Single(method => method.Name == "RayForRenderTexel"), "IsCreated", "RayForViewport");
+        Calls(referenceRender.Methods.Single(method => method.Name == "RayForViewport"), "Floor", "ViewportPointToRay");
         var target = addon.GetType("AmmoGraph.Client.ReferenceTargetPreview");
         Calls(target.Methods.Single(method => method.Name == "ShowForQuery"), "Show");
         Calls(target.Methods.Single(method => method.Name == "Pick"), "ShowForQuery", "HideIdleModel");
         Calls(target.Methods.Single(method => method.Name == "Tick"), "Draw", "HideIdleModel");
-        Calls(target.Methods.Single(method => method.Name == "RefreshMarker"), "ShowForQuery", "HideIdleModel");
+        Calls(target.Methods.Single(method => method.Name == "PrepareOverlays"), "CanShow", "DrawMarker", "PlateVisible");
+        Calls(referenceRender.Methods.Single(method => method.Name == "Draw" && method.Parameters.Count == 2),
+            "Invoke", "AddCommandBuffer", "RemoveCommandBuffer");
+        var overlay = addon.GetType("AmmoGraph.Client.ReferenceOverlay");
+        Require(Methods(overlay).SelectMany(References).All(call =>
+            call.DeclaringType.Name != "GameObject" && call.Name != "AddComponent"),
+            "reference overlays never allocate objects visible to surface queries or physics");
         var depth = addon.GetType("AmmoGraph.Client.ReferenceDepthProbe");
         Calls(depth.Methods.Single(method => method.Name == "Compare"),
             "GetTemporary", "AddCommandBuffer", "ReadPixels", "RemoveCommandBuffer", "ReleaseTemporary", "Destroy");

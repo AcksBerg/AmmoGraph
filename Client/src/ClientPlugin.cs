@@ -23,6 +23,7 @@ namespace AmmoGraph.Client
         NavigationRequest pendingItemNavigation;
         float pendingItemDeadline;
         bool bootstrapped;
+        ContextMenuSettings itemMenuSettings;
 #if AMMOGRAPH_DIAGNOSTICS
         CharacterUiDiagnostic diagnostic;
         UsabilityDiagnostic usability;
@@ -34,6 +35,14 @@ namespace AmmoGraph.Client
         void OnEnable()
         {
             if (quitting) return;
+            if (itemMenuSettings == null)
+            {
+                var config = LoadDiagnosticConfig();
+                if (startupSettings == null)
+                    startupSettings = new DiagnosticSettings(config,
+                        Array.IndexOf(Environment.GetCommandLineArgs(), "-ammograph-lifecycle") >= 0);
+                itemMenuSettings = new ContextMenuSettings(config);
+            }
             if (admission?.IsCurrent != true)
             {
                 if (!bootstrapped)
@@ -45,8 +54,7 @@ namespace AmmoGraph.Client
                 return;
             }
             shutdown = false;
-            var settings = startupSettings ?? (startupSettings = new DiagnosticSettings(LoadDiagnosticConfig(),
-                Array.IndexOf(Environment.GetCommandLineArgs(), "-ammograph-lifecycle") >= 0));
+            var settings = startupSettings;
             runtime = settings.Recording ? new RuntimeDiagnostics(settings, BepInEx.Paths.ConfigPath, Logger.LogInfo) : null;
             long start = Stopwatch.GetTimestamp();
             runtime?.Event("plugin initialization begin");
@@ -157,6 +165,7 @@ namespace AmmoGraph.Client
         internal void BindCharacterAdmission(CharacterAdmission receiver) => admission = receiver;
 
         internal bool ItemMenusEnabled => !quitting && (startupSettings == null || startupSettings.Character && startupSettings.Application);
+        internal ContextMenuSettings ItemMenuSettings => itemMenuSettings;
 
         internal void ReportItemMenuError(Exception error) => Logger.LogWarning("AmmoGraph item menu: " + error.Message);
 

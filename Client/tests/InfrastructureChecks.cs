@@ -251,6 +251,8 @@ internal static class InfrastructureChecks
             var preciseStore = new WorkspaceStore(Path.Combine(directory, "precise"));
             restored.PutPreset("precise", "Precise", precise);
             restored.Simulation.SetDraft(stale);
+            Require(!restored.ShowPlateOutline, "legacy workspace defaults to no plate outline");
+            restored.ShowPlateOutline = true;
             Require(restored.SetReferenceYaw(-33) && restored.ReferenceYaw == 327 &&
                 !restored.SetReferenceYaw(687) && ReferenceEquals(restored.Simulation.Draft, stale),
                 "cosmetic yaw normalizes without editing the saved native ray");
@@ -261,6 +263,8 @@ internal static class InfrastructureChecks
                     .Request.PreciseTarget.RayOrigin.Z == 4 && mixed.Workspace.Results[0].Result.Request.TargetKind == TargetSelectionKind.Legacy,
                 "workspace restores precise data and legacy history while stale equipment still blocks the precise request");
             var yawState = new ApplicationState(mixed.Workspace, new SimulationApplicationService(() => null, () => true, _ => true));
+            Require(yawState.ShowPlateOutline && ReferenceEquals(yawState.Simulation.Draft, mixed.Workspace.Draft),
+                "workspace restores plate visibility independently of the precise request");
             Require(yawState.ReferenceYaw == 327 && yawState.Simulation.Draft.PreciseTarget.RayOrigin.Z == 4 &&
                 yawState.SetReferenceYaw(float.PositiveInfinity) && yawState.ReferenceYaw == null &&
                 !yawState.SetReferenceYaw(float.NaN), "workspace restores yaw and ignores non-finite cosmetic values");

@@ -28,6 +28,7 @@ namespace AmmoGraph.Client
         internal int ShapeCount => shapes.Count;
         internal int SurfaceCount => surfaces.Count;
         internal int BakedMeshCount => baked.Count;
+        internal NativeHitZoneCatalog Catalog => catalog;
 
         internal ReferenceTargetGeometry(MenuPlayerPoser poser, NativeHitZoneCatalog catalog)
         {
@@ -81,6 +82,18 @@ namespace AmmoGraph.Client
             }
             if (BoneCount != 76 || ShapeCount != 39 || shapes.Values.Select(shape => shape.Identity).Distinct().Count() != 39)
                 throw new NotSupportedException("The installed reference rig differs from the verified binding");
+            if (catalog.EffectiveRevision != null)
+            {
+                foreach (Transform child in nativeRoot.transform)
+                {
+                    child.gameObject.SetActive(false);
+                    Object.Destroy(child.gameObject);
+                }
+                shapes.Clear();
+                catalog.BuildReference(nativeRoot.transform, (collider, zone, identity) => shapes.Add(collider, new Shape(zone, identity)));
+                if (shapes.Count < 39 || shapes.Values.Select(shape => shape.Identity).Distinct().Count() != shapes.Count)
+                    throw PlateOverhaulLayout.Unsupported("The effective reference collider inventory cannot be bound");
+            }
             foreach (var animator in poser.GetComponentsInChildren<Animator>(true)) animator.enabled = false;
             foreach (var behaviour in poser.GetComponentsInChildren<MonoBehaviour>(true))
             {
@@ -167,17 +180,15 @@ namespace AmmoGraph.Client
         {
             zone = null;
             VerifyPose();
-            var mask = FlightScope.SurvivingPlateMask(equipment.GetAllItems().Select(item => item.GetItemComponent<ArmorComponent>())
-                .Where(piece => piece != null));
-            foreach (var pair in shapes)
-                pair.Key.gameObject.SetActive(pair.Value.Plate == 0 || (mask & pair.Value.Plate) == pair.Value.Plate);
+            ActivatePlates(equipment);
             var ordered = Query(ray, BallisticsCalculatorConstants.HitMask | (1 << PickLayer));
             if (ordered == null)
             {
                 if (report != null) report.Reason = ReferencePickReason.QueryCapacity;
                 return null;
             }
-            var body = ordered.FirstOrDefault(hit => shapes.TryGetValue(hit.collider, out var shape) && shape.Plate == 0);
+            var body = ordered.Where(hit => shapes.TryGetValue(hit.collider, out var shape) && shape.Plate == 0)
+                .OrderBy(hit => hit.distance).ThenBy(hit => shapes[hit.collider].Identity, StringComparer.Ordinal).FirstOrDefault();
             if (report != null && body.collider != null)
             {
                 report.Body = shapes[body.collider].Identity;
@@ -191,6 +202,7 @@ namespace AmmoGraph.Client
             }
             var otherBody = ordered.FirstOrDefault(hit => hit.collider != body.collider &&
                 shapes.TryGetValue(hit.collider, out var other) && other.Plate == 0 &&
+                !NativeHitZoneCatalog.SameBody(other.Identity, shapes[body.collider].Identity) &&
                 Mathf.Abs(hit.distance - body.distance) < .0005f);
             if (otherBody.collider != null)
             {
@@ -217,6 +229,44 @@ namespace AmmoGraph.Client
             var ray = rayForPixel(viewport);
             var ordered = Query(ray, 1 << PickLayer);
             return ordered != null && TryVisible(ray, ordered, out var hit, null, depth) && Vector3.Distance(hit.point, point) <= .006f;
+        }
+
+        internal Collider[] EquippedPlateShapes(InventoryEquipment equipment)
+        {
+            var plates = equipment.GetAllItems().OfType<ArmorPlate>()
+                .Select(item => item.GetItemComponent<ArmorComponent>())
+                .Where(piece => piece != null && piece.Repairable.Durability > Mathf.Epsilon).ToArray();
+            return shapes.Where(pair => pair.Value.Plate != 0 && plates.Any(piece =>
+                (piece.ArmorPlateCollidersMask & pair.Value.Plate) == pair.Value.Plate)).Select(pair => pair.Key).ToArray();
+        }
+
+        internal bool PlateVisible(Camera camera, Collider plate)
+        {
+            if (!plate.enabled || !plate.gameObject.activeInHierarchy) return false;
+            var center = plate.bounds.center;
+            var ray = new Ray(camera.transform.position, center - camera.transform.position);
+            var nativePart = shapes[plate].Part;
+            var torso = shapes.Where(pair => pair.Value.Plate == 0 && pair.Value.Part == nativePart)
+                .Select(pair => pair.Key.bounds.center).OrderBy(point => (center - point).sqrMagnitude).ToArray();
+            if (torso.Length == 0 || Vector3.Dot(Vector3.ProjectOnPlane(center - torso[0], poser.transform.up), -ray.direction) <= 0)
+                return false;
+            if (!plate.Raycast(ray, out var contact, NativeHitZoneCatalog.PreciseRayLength)) return false;
+            // The gear mesh is deliberately not a depth mask here. The first native
+            // body intersection limits visibility to plates on the near side.
+            foreach (var pair in shapes)
+                if (pair.Value.Plate == 0 && pair.Key.Raycast(ray, out _, Mathf.Max(0, contact.distance - .012f)))
+                    return false;
+            return true;
+        }
+
+        internal void SynchronizeOutlineQueries() => physics.Simulate(1f / 60);
+
+        internal void ActivatePlates(InventoryEquipment equipment)
+        {
+            var mask = FlightScope.SurvivingPlateMask(equipment.GetAllItems().Select(item => item.GetItemComponent<ArmorComponent>())
+                .Where(piece => piece != null));
+            foreach (var pair in shapes)
+                pair.Key.gameObject.SetActive(pair.Value.Plate == 0 || (mask & pair.Value.Plate) == pair.Value.Plate);
         }
 
         RaycastHit[] Query(Ray ray, int mask)
@@ -298,11 +348,21 @@ namespace AmmoGraph.Client
         {
             internal readonly string Zone, Identity;
             internal readonly EArmorPlateCollider Plate;
+            internal readonly EBodyPart Part;
             internal Shape(BodyPartCollider body, Transform node, Transform root)
             {
                 Zone = body.BodyPartColliderType.ToString();
+                Part = body.BodyPartType;
                 Plate = (body as ArmorPlateCollider)?.ArmorPlateColliderType ?? 0;
                 Identity = body.BodyPartType + "/" + Zone + "/" + Plate + "/" + NativeHitZoneCatalog.RigPath(node, root) + "/" + body.name;
+            }
+
+            internal Shape(HitZone zone, string identity)
+            {
+                Zone = zone.Collider.ToString();
+                Part = zone.Part;
+                Plate = zone.Plate;
+                Identity = identity;
             }
         }
     }

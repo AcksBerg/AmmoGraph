@@ -14,6 +14,7 @@ namespace AmmoGraph.Client
         CancellationTokenSource cancellation;
         bool disposed;
         bool resultOutdated;
+        string targetGeometry;
         public SimulationRequest Draft { get; private set; }
         public SimulationResult MostRecentResult { get; private set; }
         internal void RestoreResult(SimulationResult result, bool invalidated = false)
@@ -48,6 +49,16 @@ namespace AmmoGraph.Client
             Changed?.Invoke();
         }
 
+        internal bool ObserveTargetGeometry(string digest)
+        {
+            if (targetGeometry == digest) return false;
+            targetGeometry = digest;
+            if (MostRecentResult?.Request?.PreciseTarget is PreciseTargetSelection target && target.GeometryDigest != digest)
+                resultOutdated = true;
+            Changed?.Invoke();
+            return true;
+        }
+
         static bool SameInput(SimulationRequest a, SimulationRequest b) =>
             ReferenceEquals(a, b) || a != null && b != null &&
             a.HitZone == b.HitZone && a.Approach == b.Approach && a.TargetKind == b.TargetKind &&
@@ -63,7 +74,8 @@ namespace AmmoGraph.Client
                 string.IsNullOrWhiteSpace(request.HitZone) || !Enum.IsDefined(typeof(ImpactApproach), request.Approach) ||
                 double.IsNaN(request.PelletHitPercent) || request.PelletHitPercent < 0 || request.PelletHitPercent > 100)
                 return "Native.InvalidDraft";
-            if (!request.TargetWellFormed || !request.TargetMatchesEquipment)
+            if (!request.TargetWellFormed || !request.TargetMatchesEquipment ||
+                targetGeometry != null && request.PreciseTarget != null && request.PreciseTarget.GeometryDigest != targetGeometry)
                 return "Native.InvalidDraft";
             return TemplateReferences.Missing(request, templateExists).Count == 0 ? null : "Native.MissingTemplate";
         }

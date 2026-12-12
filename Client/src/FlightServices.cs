@@ -205,6 +205,9 @@ namespace AmmoGraph.Client
             {
                 bones = Target.gameObject.AddComponent<PlayerBones>();
                 bones.ArmorPlateColliders = Plates.ToArray();
+                foreach (var shape in Shapes)
+                    if (shape != null && NativeHitZoneCatalog.ResolveBody(shape) is BodyPartCollider owner && Colliders.Contains(owner))
+                        bones.BodyPartCollidersHashSet.Add(shape);
             }
             bones.SetArmorPlateCollidersState(mask);
             if (afterDamage) DamageMaskRefreshes++;
@@ -276,8 +279,10 @@ namespace AmmoGraph.Client
                 Setup(Method(typeof(BallisticsCalculator), "CreateShot", typeof(Ammo), typeof(Vector3), typeof(Vector3), typeof(int),
                     typeof(string), typeof(Item), typeof(float), typeof(int)), transpiler: nameof(UseDefaultAtShot));
                 RequireUnpatched(Method(typeof(Shot), "Tick", typeof(float)));
-                RequireUnpatched(Method(typeof(Player), "ApplyShot", typeof(DamageInfo), typeof(EBodyPart),
-                    typeof(EBodyPartColliderType), typeof(EArmorPlateCollider), typeof(ShotId)));
+                var applyShot = Method(typeof(Player), "ApplyShot", typeof(DamageInfo), typeof(EBodyPart),
+                    typeof(EBodyPartColliderType), typeof(EArmorPlateCollider), typeof(ShotId));
+                if (!PlateOverhaulLayout.VerifiedIdleDiagnostic(applyShot, "PlayerApplyShotPatch", true))
+                    RequireUnpatched(applyShot);
                 Setup(typeof(Shot).GetMethods(Methods).Single(method => method.Name == "Create"),
                     nameof(BeginSpawn), nameof(UseOwnedShot), nameof(EndSpawn));
                 Setup(Method(typeof(Shot), nameof(Shot.FormTrajectory), typeof(Vector3), typeof(Vector3),

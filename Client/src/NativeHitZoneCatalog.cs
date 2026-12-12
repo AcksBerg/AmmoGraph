@@ -16,17 +16,35 @@ namespace AmmoGraph.Client
         readonly PoseTransform[] transforms;
         internal readonly IReadOnlyList<HitZoneDescriptor> Zones;
         internal string GeometryDigest { get; }
+        internal string EffectiveRevision { get; }
         internal int FragmentableShapes => shapes.Count(shape => shape.AuthoredFragmentation > float.Epsilon);
 
-        internal NativeHitZoneCatalog()
+        internal NativeHitZoneCatalog(PlateOverhaulLayout layout = null)
         {
+            EffectiveRevision = layout?.Revision;
             using (var prefab = new NativeColliderPrefab("playersuperior"))
             {
                 var nodes = new List<PoseTransform>();
                 var index = new Dictionary<Transform, int>();
                 var root = prefab.Prefab.transform;
-                shapes = prefab.Bodies.Select(body => new NativeHitShape(body, root,
-                    node => CaptureTransform(node, root, nodes, index))).ToArray();
+                Func<Transform, int> capture = node => CaptureTransform(node, root, nodes, index);
+                var authored = prefab.Bodies.Select(body => new NativeHitShape(body, root, capture, layout)).ToList();
+                if (layout != null)
+                {
+                    if (authored.Count != 39 || authored.Select(shape => shape.Identity).Distinct().Count() != 39)
+                        throw PlateOverhaulLayout.Unsupported("The source prefab differs from the verified native rig");
+                    var plateBodies = prefab.Prefab.GetComponentInChildren<PlayerBones>(true)?.ArmorPlateColliders ??
+                        prefab.Bodies.OfType<ArmorPlateCollider>().ToArray();
+                    foreach (var clone in layout.Clones)
+                    {
+                        var source = plateBodies.FirstOrDefault(plate => plate != null && plate.ArmorPlateColliderType == clone.Item2);
+                        if (source == null || !prefab.Bodies.Contains(source) || plateBodies.Any(plate =>
+                            plate != null && plate.ArmorPlateColliderType == clone.Item1))
+                            throw PlateOverhaulLayout.Unsupported("Cannot bind the native clone anchor for " + clone.Item1);
+                        authored.Add(new NativeHitShape(source, root, capture, layout, clone.Item1));
+                    }
+                }
+                shapes = authored.ToArray();
                 transforms = nodes.ToArray();
                 string[] identities = shapes.Select(shape => shape.Identity).ToArray();
                 if (identities.Distinct(StringComparer.Ordinal).Count() != identities.Length)
@@ -36,7 +54,7 @@ namespace AmmoGraph.Client
                     .Select(node => RigPath(node, rig) + "/" + MatrixKey(node.localToWorldMatrix));
                 var records = poseRecords.Concat(shapes.Select(shape => shape.Provenance)).OrderBy(value => value, StringComparer.Ordinal);
                 GeometryDigest = PreciseTargetSelection.Digest(typeof(EFT.Profile).Assembly.ManifestModule.ModuleVersionId + "/" +
-                    root.name + "\n" + string.Join("\n", records));
+                    root.name + (layout == null ? "" : "/" + layout.Revision) + "\n" + string.Join("\n", records));
             }
 
             var zones = shapes.Where(shape => shape.Zone.Plate == 0)
@@ -79,23 +97,45 @@ namespace AmmoGraph.Client
 
         internal static string NumberKey(float value) => value.ToString("R", CultureInfo.InvariantCulture);
 
-        internal void Build(FlightMagazine flight) => Build(flight.GeometryRoot, flight.AddBody, flight.RegisterShape);
+        internal void Build(FlightMagazine flight) => Build(flight.GeometryRoot, flight.AddBody, flight.RegisterShape, flight.RegisterSubshape);
 
         internal void Build(Transform geometry, Func<Collider, HitZone, BodyPartCollider> createBody,
-            Action<BodyPartCollider, string> register = null)
+            Action<BodyPartCollider, string> register = null,
+            Action<Collider, BodyPartCollider, string> registerSubshape = null)
         {
             geometry.position = FlightMagazine.Origin;
+            var nodes = BuildTransforms(geometry);
+            foreach (var shape in shapes)
+            {
+                var main = shape.CreatePrimitive(nodes);
+                var body = createBody(main, shape.Zone);
+                shape.Configure(body);
+                register?.Invoke(body, shape.Identity);
+                foreach (var item in shape.CreateSubshapes(main))
+                    registerSubshape?.Invoke(item.Collider, body, item.Identity);
+            }
+        }
+
+        internal void BuildReference(Transform geometry, Action<Collider, HitZone, string> register)
+        {
+            var nodes = BuildTransforms(geometry);
+            foreach (var shape in shapes)
+            {
+                var main = shape.CreatePrimitive(nodes);
+                if (main.enabled) register(main, shape.Zone, shape.Identity);
+                foreach (var item in shape.CreateSubshapes(main)) register(item.Collider, shape.Zone, item.Identity);
+            }
+        }
+
+        Transform[] BuildTransforms(Transform geometry)
+        {
             var nodes = new Transform[transforms.Length];
             for (int index = 0; index < nodes.Length; index++)
             {
                 var node = transforms[index];
                 nodes[index] = node.Build(node.Parent < 0 ? geometry : nodes[node.Parent]);
             }
-            foreach (var shape in shapes)
-            {
-                var body = shape.Build(createBody, nodes);
-                register?.Invoke(body, shape.Identity);
-            }
+            return nodes;
         }
 
         internal void RequirePreciseTarget(SimulationRequest request)
@@ -103,7 +143,7 @@ namespace AmmoGraph.Client
             var selection = request.PreciseTarget;
             if (request.TargetKind != TargetSelectionKind.Precise || !request.TargetWellFormed ||
                 selection.Pose != Pose || selection.GeometryDigest != GeometryDigest || !request.TargetMatchesEquipment ||
-                !shapes.Any(shape => shape.Zone.Plate == 0 && shape.Identity == selection.FirstBodyShape &&
+                !shapes.Any(shape => shape.Zone.Plate == 0 && shape.ContainsIdentity(selection.FirstBodyShape) &&
                     shape.Zone.Collider.ToString() == request.HitZone))
                 throw Unavailable("The confirmed point is incompatible with the loaded pose, shape or equipment. Select a new point.");
         }
@@ -119,9 +159,11 @@ namespace AmmoGraph.Client
             if (count == hits.Length)
                 throw Unavailable("The precise ray reached the native hit-buffer bound");
             var bodies = hits.Take(count).Where(hit => identities.ContainsKey(hit.collider) &&
-                !(hit.collider.GetComponent<BodyPartCollider>() is ArmorPlateCollider)).OrderBy(hit => hit.distance).ToArray();
+                !(ResolveBody(hit.collider) is ArmorPlateCollider)).OrderBy(hit => hit.distance)
+                .ThenBy(hit => identities[hit.collider], StringComparer.Ordinal).ToArray();
             if (bodies.Length == 0 || identities[bodies[0].collider] != selection.FirstBodyShape ||
-                (bodies.Length > 1 && bodies[1].distance - bodies[0].distance < CoincidentBodies) ||
+                bodies.Skip(1).Any(hit => hit.distance - bodies[0].distance < CoincidentBodies &&
+                    !SameBody(identities[hit.collider], identities[bodies[0].collider])) ||
                 Vector3.Distance(bodies[0].collider.transform.InverseTransformPoint(bodies[0].point),
                     ToVector(selection.BodyLocalPoint)) > BodyPointTolerance)
                 throw Unavailable("The precise ray no longer confirms its original native body intersection");
@@ -135,13 +177,19 @@ namespace AmmoGraph.Client
         }
 
         static Vector3 ToVector(TargetPoint point) => new Vector3(point.X, point.Y, point.Z);
+        internal static bool SameBody(string left, string right) =>
+            left.Split(new[] { "/effective:" }, StringSplitOptions.None)[0] ==
+            right.Split(new[] { "/effective:" }, StringSplitOptions.None)[0];
+        internal static BodyPartCollider ResolveBody(Collider shape) => shape.GetComponent<BodyPartCollider>() ??
+            shape.transform.parent?.GetComponent<BodyPartCollider>();
         static UnsupportedBallisticsException Unavailable(string reason) =>
             new UnsupportedBallisticsException(BallisticCapability.PrefabGeometry, reason);
 
         internal AimLine Resolve(PhysicsScene physics, IEnumerable<BodyPartCollider> colliders, string selected, ImpactApproach approach)
         {
             var bodies = colliders.Where(body => !(body is ArmorPlateCollider) &&
-                body.BodyPartColliderType.ToString() == selected).Select(body => body.Collider).ToArray();
+                body.BodyPartColliderType.ToString() == selected)
+                .SelectMany(body => body.GetComponents<Collider>()).Where(shape => shape.enabled).ToArray();
             var outward = ApproachVector(approach);
             var reference = approach == ImpactApproach.Above ? Vector3.forward : Vector3.up;
             var sideways = Vector3.Cross(outward, reference).normalized;
@@ -159,7 +207,7 @@ namespace AmmoGraph.Client
                 if (count == hits.Length)
                     continue;
                 var firstBody = hits.Take(count).OrderBy(hit => hit.distance)
-                    .FirstOrDefault(hit => hit.collider.GetComponent<BodyPartCollider>() is BodyPartCollider body && !(body is ArmorPlateCollider));
+                    .FirstOrDefault(hit => ResolveBody(hit.collider) is BodyPartCollider body && !(body is ArmorPlateCollider));
                 if (firstBody.collider != shape)
                     continue;
                 return new AimLine(origin, -outward);
@@ -206,6 +254,8 @@ namespace AmmoGraph.Client
         readonly int capsuleAxis;
         readonly bool trigger;
         readonly int transform;
+        readonly PlateOverhaulLayout.Rule rule;
+        readonly AuthoredBox[] vanillaChildren;
         readonly float penetration, penetrationChance, fragmentation, ricochet, deviation, deviationChance;
         internal float AuthoredFragmentation => fragmentation;
 
@@ -213,6 +263,14 @@ namespace AmmoGraph.Client
         {
             var matrix = matrices[transform];
             var points = new List<Vector3>();
+            if (rule?.Boxes.Length > 0 && Zone.Plate == 0)
+            {
+                foreach (var box in rule.Boxes)
+                    for (int i = 0; i < 8; i++)
+                        points.Add(matrix.MultiplyPoint3x4(box.Position + Vector3.Scale(box.Size, new Vector3(
+                            (i & 1) == 0 ? -.5f : .5f, (i & 2) == 0 ? -.5f : .5f, (i & 4) == 0 ? -.5f : .5f))));
+                return points.ToArray();
+            }
             if (primitive == Primitive.Box)
             {
                 for (int i = 0; i < 8; i++)
@@ -234,13 +292,25 @@ namespace AmmoGraph.Client
             return points.ToArray();
         }
 
-        internal NativeHitShape(BodyPartCollider body, Transform root, Func<Transform, int> captureTransform)
+        internal NativeHitShape(BodyPartCollider body, Transform root, Func<Transform, int> captureTransform,
+            PlateOverhaulLayout layout = null, EArmorPlateCollider? customPlate = null)
         {
             var collider = NativeColliderPrefab.ShapeOf(body);
             if (collider == null)
                 throw new UnsupportedBallisticsException(BallisticCapability.PrefabGeometry, "Missing shape for " + body.name);
-            name = body.name;
-            Zone = new HitZone(body.BodyPartType, body.BodyPartColliderType, (body as ArmorPlateCollider)?.ArmorPlateColliderType ?? 0);
+            name = customPlate?.ToString() ?? body.name;
+            Zone = new HitZone(body.BodyPartType, body.BodyPartColliderType, customPlate ?? (body as ArmorPlateCollider)?.ArmorPlateColliderType ?? 0);
+            rule = layout?.For(Zone);
+            if (layout != null && Zone.Plate != 0 && rule?.RemoveVanillaChildren != true)
+            {
+                if (body.transform != collider.transform)
+                    throw PlateOverhaulLayout.Unsupported("The source ballistic component and main plate collider have different anchors");
+                var authored = body.transform.Cast<Transform>().Where(child => child.gameObject.activeSelf)
+                    .SelectMany(child => child.GetComponents<Collider>()).Where(child => child.enabled).ToArray();
+                if (authored.Any(child => !(child is BoxCollider) || child.GetComponent<BaseBallistic>() != null))
+                    throw PlateOverhaulLayout.Unsupported("A retained native plate child differs from the verified box layout");
+                vanillaChildren = authored.Cast<BoxCollider>().Select(child => new AuthoredBox(child)).ToArray();
+            }
             if (collider is BoxCollider box)
             {
                 primitive = Primitive.Box;
@@ -281,9 +351,25 @@ namespace AmmoGraph.Client
             Provenance = Identity + "/" + primitive + "/" + string.Join(",", parameters.Select(NativeHitZoneCatalog.NumberKey)) +
                 "/" + NativeHitZoneCatalog.MatrixKey(collider.transform.localToWorldMatrix) +
                 "/" + trigger + "/" + collider.enabled + "/" + collider.gameObject.activeSelf;
+            if (vanillaChildren != null)
+                Provenance += "/" + string.Join("/", vanillaChildren.Select(child => NativeHitZoneCatalog.MatrixKey(
+                    Matrix4x4.TRS(child.Position, child.Rotation, child.Scale)) + "/" + VectorKey(child.Center) +
+                    "/" + VectorKey(child.Size) + "/" + child.Trigger));
         }
 
-        internal BodyPartCollider Build(Func<Collider, HitZone, BodyPartCollider> createBody, Transform[] transforms)
+        static string VectorKey(Vector3 value) => string.Join(",", new[] { value.x, value.y, value.z }.Select(NativeHitZoneCatalog.NumberKey));
+
+        internal bool ContainsIdentity(string identity)
+        {
+            int replaced = rule?.Boxes.Length ?? 0;
+            if (identity == Identity) return replaced == 0;
+            string prefix = Identity + "/effective:";
+            return identity.StartsWith(prefix, StringComparison.Ordinal) &&
+                int.TryParse(identity.Substring(prefix.Length), out int index) && index >= 0 &&
+                index < replaced + (vanillaChildren?.Length ?? 0);
+        }
+
+        internal Collider CreatePrimitive(Transform[] transforms)
         {
             var node = new GameObject(name) { layer = LayerMask.NameToLayer("HitCollider") };
             node.transform.SetParent(transforms[transform], false);
@@ -314,7 +400,12 @@ namespace AmmoGraph.Client
 
             collider.contactOffset = contactOffset;
             collider.isTrigger = trigger;
-            var body = createBody(collider, Zone);
+            collider.enabled = !(rule?.Boxes.Length > 0);
+            return collider;
+        }
+
+        internal void Configure(BodyPartCollider body)
+        {
             body.FragmentationChance = fragmentation;
             body.RicochetChance = ricochet;
             body.TrajectoryDeviation = deviation;
@@ -324,9 +415,60 @@ namespace AmmoGraph.Client
                 body.PenetrationLevel = penetration;
                 body.PenetrationChance = penetrationChance;
             }
-            return body;
         }
 
+        internal IEnumerable<(Collider Collider, string Identity)> CreateSubshapes(Collider main)
+        {
+            int index = 0;
+            if (vanillaChildren != null)
+                foreach (var child in vanillaChildren)
+                {
+                    var node = Child(main.transform, child.Position, child.Rotation, child.Scale);
+                    var collider = node.AddComponent<BoxCollider>();
+                    collider.center = child.Center;
+                    collider.size = child.Size;
+                    collider.isTrigger = child.Trigger;
+                    yield return (collider, Identity + "/effective:" + index++);
+                }
+            if (rule == null) yield break;
+            foreach (var box in rule.Boxes)
+            {
+                var node = Zone.Plate == 0 ? main.gameObject :
+                    Child(main.transform, box.Position, Quaternion.Euler(box.Angles), Vector3.one);
+                var collider = node.AddComponent<BoxCollider>();
+                collider.center = Zone.Plate == 0 ? box.Position : Vector3.zero;
+                collider.size = box.Size;
+                collider.isTrigger = main.isTrigger;
+                yield return (collider, Identity + "/effective:" + index++);
+            }
+        }
+
+        static GameObject Child(Transform parent, Vector3 position, Quaternion rotation, Vector3 scale)
+        {
+            var node = new GameObject("Effective hit shape") { layer = parent.gameObject.layer };
+            node.transform.SetParent(parent, false);
+            node.transform.localPosition = position;
+            node.transform.localRotation = rotation;
+            node.transform.localScale = scale;
+            return node;
+        }
+
+        readonly struct AuthoredBox
+        {
+            internal readonly Vector3 Position, Scale, Center, Size;
+            internal readonly Quaternion Rotation;
+            internal readonly bool Trigger;
+
+            internal AuthoredBox(BoxCollider collider)
+            {
+                Position = collider.transform.localPosition;
+                Rotation = collider.transform.localRotation;
+                Scale = collider.transform.localScale;
+                Center = collider.center;
+                Size = collider.size;
+                Trigger = collider.isTrigger;
+            }
+        }
     }
 
     internal readonly struct PoseTransform

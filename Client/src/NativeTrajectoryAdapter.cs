@@ -212,6 +212,14 @@ namespace AmmoGraph.Client
 
         internal void RegisterShape(BodyPartCollider body, string identity) => shapeIdentities.Add(body.Collider, identity);
 
+        internal void RegisterSubshape(Collider collider, BodyPartCollider body, string identity)
+        {
+            if (!scope.Colliders.Contains(body) || !ReferenceEquals(NativeHitZoneCatalog.ResolveBody(collider), body) ||
+                collider.gameObject.scene != body.gameObject.scene || !scope.Shapes.Add(collider))
+                throw new InvalidOperationException("The effective hit shape is outside its owned native parent");
+            shapeIdentities.Add(collider, identity);
+        }
+
         internal void AddSurface(BallisticCollider surface)
         {
             fixtureSurfaces.Add(surface);

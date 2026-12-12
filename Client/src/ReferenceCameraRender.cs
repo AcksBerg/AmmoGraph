@@ -54,6 +54,16 @@ namespace AmmoGraph.Client
 
         internal bool Draw() => Draw(camera.Render);
 
+        internal bool Draw(CommandBuffer overlay, Action prepare)
+        {
+            if (disposed || drawing || !image.isActiveAndEnabled || !EnsureTarget()) return false;
+            overlay.Clear();
+            prepare();
+            camera.AddCommandBuffer(CameraEvent.AfterEverything, overlay);
+            try { return Render(camera.Render, target, true); }
+            finally { camera.RemoveCommandBuffer(CameraEvent.AfterEverything, overlay); }
+        }
+
         internal bool Draw(Action render)
         {
             if (disposed || drawing || !image.isActiveAndEnabled || !EnsureTarget())
@@ -64,11 +74,15 @@ namespace AmmoGraph.Client
             return Render(render, target, true);
         }
 
-        internal Ray RayForTexel(Vector2 viewport)
+        internal Ray RayForTexel(Vector2 viewport) => RayForViewport(viewport, HasImage);
+
+        internal Ray RayForRenderTexel(Vector2 viewport) => RayForViewport(viewport, target != null && target.IsCreated());
+
+        Ray RayForViewport(Vector2 viewport, bool quantize)
         {
             // Use the rendered pixel center for both visual and native geometry. The confirmed
             // ray is still the exact ray through that pixel and stays fixed after selection.
-            if (HasImage)
+            if (quantize)
                 viewport = new Vector2((Mathf.Floor(viewport.x * target.width) + .5f) / target.width,
                     (Mathf.Floor(viewport.y * target.height) + .5f) / target.height);
             return camera.ViewportPointToRay(viewport);
@@ -76,7 +90,7 @@ namespace AmmoGraph.Client
 
         internal ReferenceDepth ProbeDepth(Vector3 point)
         {
-            if (disposed || drawing || !HasImage || content == null || !content.activeSelf)
+            if (disposed || drawing || target == null || !target.IsCreated() || content == null || !content.activeSelf)
                 return ReferenceDepth.Unavailable;
             long started = Stopwatch.GetTimestamp();
             try
@@ -152,6 +166,7 @@ namespace AmmoGraph.Client
         }
 
         internal bool HasImage => target != null && target.IsCreated() && image != null && image.texture == target;
+        internal void ClearImage() => Publish(null);
 
         internal bool HideLostImage()
         {

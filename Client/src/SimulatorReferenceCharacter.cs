@@ -73,7 +73,9 @@ namespace AmmoGraph.Client
             flow.Text(hint, 39, 13, GraphUi.Muted);
         }
 
-        bool HasCoverageTarget => Draft.TargetKind == TargetSelectionKind.Precise && Draft.TargetMatchesEquipment && selectedZone() != null;
+        bool HasCoverageTarget => Draft.TargetKind == TargetSelectionKind.Precise && Draft.TargetMatchesEquipment &&
+            (characterPreview?.GeometryDigest == null || Draft.PreciseTarget?.GeometryDigest == characterPreview.GeometryDigest) &&
+            selectedZone() != null;
 
         void InvalidateCoverage()
         {
@@ -186,9 +188,35 @@ namespace AmmoGraph.Client
             var display = GraphUi.Rect("Selected reference location", space);
             GraphUi.Anchor(display, 0, 0, 1, 0, 6, 6, -6, 31);
             GraphUi.Paint(display, new Color32(16, 20, 22, 185));
-            referenceStatus = RowLabel(display, 0, 1, "", 15, GraphUi.Ink);
+            referenceStatus = RowLabel(display, 0, 1, "", 14, GraphUi.Ink);
             referenceStatus.raycastTarget = false;
             referenceStatus.overflowMode = TextOverflowModes.Ellipsis;
+
+            var control = GraphUi.Rect("Show Plate Outline", display);
+            var hit = GraphUi.Paint(control, Color.clear, true);
+            var toggle = control.gameObject.AddComponent<Toggle>();
+            toggle.targetGraphic = hit;
+            var box = GraphUi.Rect("Checkbox", control);
+            GraphUi.Anchor(box, 0, .5f, 0, .5f, 2, -7, 16, 7);
+            GraphUi.Paint(box, GraphUi.Field);
+            var check = GraphUi.Rect("Checked", box);
+            GraphUi.Anchor(check, 0, 0, 1, 1, 3, 3, -3, -3);
+            toggle.graphic = GraphUi.Paint(check, GraphUi.Accent);
+            var label = ui.Label(control, T("Editor.ShowPlateOutline"), 14);
+            GraphUi.Anchor(label.rectTransform, 0, 0, 1, 1, 20, 0, 0, 0);
+            label.enableAutoSizing = true;
+            label.fontSizeMin = 10;
+            label.fontSizeMax = 14;
+            float outlineWidth = Mathf.Min(display.rect.width * .58f, label.GetPreferredValues(label.text).x + 24);
+            GraphUi.Anchor(control, 1, 0, 1, 1, -outlineWidth, 0, -3, 0);
+            GraphUi.Anchor(referenceStatus.rectTransform, 0, 0, 1, 1, 5, 0, -outlineWidth - 4, 0);
+            toggle.isOn = application.State.ShowPlateOutline;
+            toggle.onValueChanged.AddListener(value =>
+            {
+                application.State.ShowPlateOutline = value;
+                characterPreview?.SetPlateOutline(value);
+                application.QueueGraphSave();
+            });
         }
 
         void TickReferenceCharacter()
@@ -202,7 +230,11 @@ namespace AmmoGraph.Client
             }
             if (characterPreview == null && ReferenceTargetPreview.CanOpen)
             {
-                try { characterPreview = new ReferenceTargetPreview(native, Draft, referenceImage, log, application.State.ReferenceYaw); }
+                try
+                {
+                    characterPreview = new ReferenceTargetPreview(native, Draft, referenceImage, log, application.State.ReferenceYaw);
+                    characterPreview.SetPlateOutline(application.State.ShowPlateOutline);
+                }
                 catch (Exception issue)
                 {
                     MarkReferenceUnavailable(issue.Message);
@@ -215,10 +247,16 @@ namespace AmmoGraph.Client
                 MarkReferenceUnavailable(unavailable);
                 return;
             }
+            if (characterPreview?.GeometryDigest is string digest && application.State.Simulation.ObserveTargetGeometry(digest))
+            {
+                InvalidateCoverage();
+                application.QueueGraphSave();
+            }
             if (referenceStatus == null) return;
             var selected = selectedZone();
             if (referenceClickRejected) referenceStatus.text = T("Editor.ReferencePointUnavailable");
-            else if (Draft.TargetKind == TargetSelectionKind.Precise && !Draft.TargetMatchesEquipment)
+            else if (Draft.TargetKind == TargetSelectionKind.Precise && (!Draft.TargetMatchesEquipment ||
+                characterPreview?.GeometryDigest is string current && Draft.PreciseTarget?.GeometryDigest != current))
                 referenceStatus.text = T("Editor.ReferencePointUnavailable");
             else if (selected != null && Draft.TargetKind == TargetSelectionKind.Precise) referenceStatus.text = ZoneName(selected);
             else if (Draft.TargetKind == TargetSelectionKind.Legacy && selected != null && characterPreview?.Ready == true)

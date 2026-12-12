@@ -44,7 +44,13 @@ namespace AmmoGraph.Client
             return GetCatalog().Zones;
         }
 
-        internal NativeHitZoneCatalog GetCatalog() => catalog ?? (catalog = new NativeHitZoneCatalog());
+        internal NativeHitZoneCatalog GetCatalog()
+        {
+            var layout = PlateOverhaulLayout.Read();
+            if (catalog == null || catalog.EffectiveRevision != layout?.Revision)
+                catalog = new NativeHitZoneCatalog(layout);
+            return catalog;
+        }
         internal int FragmentableShapes => GetCatalog().FragmentableShapes;
 
         public ISimulationExecution Start(SimulationRequest request, CancellationToken cancellation = default)

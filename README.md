@@ -5,7 +5,7 @@ Compare ammunition loaded by your SPT installation in the browser or from the na
 ## Install on SPT 4.1.6
 
 1. Close EFT and stop the SPT server.
-2. Extract `AmmoGraph-1.0.1.zip` into the SPT root containing `SPT_Runtime` and `BepInEx`. Check for `SPT_Runtime/user/mods/AmmoGraph/AmmoGraph.dll` and `BepInEx/plugins/AmmoGraph.Client/AmmoGraph.Client.dll`.
+2. Extract the AmmoGraph ZIP into the SPT root containing `SPT_Runtime` and `BepInEx`. Check for `SPT_Runtime/user/mods/AmmoGraph/AmmoGraph.dll` and `BepInEx/plugins/AmmoGraph.Client/AmmoGraph.Client.dll`.
 3. Start the server and EFT. Open the **AmmoGraph** link from SPT's web panel, or choose **AmmoGraph** in the out-of-raid Character screen.
 
 The ZIP contains both production components. SPT supplies their runtime dependencies. [Compatibility and optional mods](COMPATIBILITY.md)
@@ -22,6 +22,8 @@ Back up the two mod directories and `BepInEx/config/AmmoGraph.Client` before rep
 - **Reference Shots to Kill.** Both graphs show standardized server comparisons against representative armor classes. These use fixed reference inputs. Native results use the selected hit, magazine, effective client configuration and observed outcomes from ten runs. Native flight measures immediate damage and uses a static pose. See [reference assumptions](docs/shots-to-kill.md).
 
 The native addon retires its work before playable raid gameplay. The read-only browser graph remains available from the SPT server. The client requests reference data only from the active SPT backend using the existing authenticated session. AmmoGraph provides no analytics or external runtime services.
+
+The F12 **Context Menu** section can independently hide the ammunition, ammunition box, magazine and protection shortcuts. The same settings are available in `BepInEx/config/com.acksberg.ammograph.cfg`. In the Reference Target, **Show Plate Outline** displays the active geometry of the installed armor plates. The red marker stays on the confirmed impact point as you rotate the target.
 
 ## Remove AmmoGraph
 

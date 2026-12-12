@@ -23,6 +23,7 @@ namespace AmmoGraph.Client
             ["Editor.ReferencePointUnavailable"] = new[] { "Impact point unavailable. Select a visible point.", "Trefferpunkt nicht verfügbar. Wähle einen sichtbaren Punkt." },
             ["Editor.ReferenceClick"] = new[] { "Click to select an impact point", "Klicke auf einen Trefferpunkt" },
             ["Editor.ReferenceLoading"] = new[] { "Loading character…", "Charakter wird geladen…" },
+            ["Editor.ShowPlateOutline"] = new[] { "Show Plate Outline", "Plattenumrisse anzeigen" },
             ["Editor.PelletsInactive"] = new[] { "Available when the firing order contains a supported multi-projectile cartridge.", "Verfügbar, wenn die Schussfolge eine unterstützte Mehrprojektilpatrone enthält." },
             ["Editor.PassiveUnavailable"] = new[] { "Native window artwork is unavailable in this menu.", "Native Fenstergrafik ist in diesem Menü nicht verfügbar." },
             ["Editor.ConflictTitle"] = new[] { "Incompatible equipment", "Inkompatible Ausrüstung" },
