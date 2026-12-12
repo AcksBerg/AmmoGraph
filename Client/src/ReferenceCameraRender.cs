@@ -78,6 +78,18 @@ namespace AmmoGraph.Client
 
         internal Ray RayForRenderTexel(Vector2 viewport) => RayForViewport(viewport, target != null && target.IsCreated());
 
+        internal void Frame(float fieldOfView, Vector2 shift)
+        {
+            camera.fieldOfView = fieldOfView;
+            camera.ResetProjectionMatrix();
+            if (shift == Vector2.zero) return;
+            // Shift the projection in screen space while retaining the camera's optical center.
+            var projection = camera.projectionMatrix;
+            projection.m02 -= 2 * shift.x;
+            projection.m12 -= 2 * shift.y;
+            camera.projectionMatrix = projection;
+        }
+
         Ray RayForViewport(Vector2 viewport, bool quantize)
         {
             // Use the rendered pixel center for both visual and native geometry. The confirmed

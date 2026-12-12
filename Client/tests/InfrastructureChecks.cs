@@ -255,8 +255,14 @@ internal static class InfrastructureChecks
             var preciseStore = new WorkspaceStore(Path.Combine(directory, "precise"));
             restored.PutPreset("precise", "Precise", precise);
             restored.Simulation.SetDraft(stale);
-            Require(!restored.ShowPlateOutline, "legacy workspace defaults to no plate outline");
+            Require(!restored.ShowPlateOutline && !restored.ShowIntegratedOutline && restored.ReferenceBrightness == 1,
+                "legacy workspace defaults to hidden outlines and native preview lighting");
+            var combined = new ApplicationState(new LocalWorkspace { ShowPlateOutline = true },
+                new SimulationApplicationService(() => null, () => true, _ => true));
+            Require(combined.ShowPlateOutline && combined.ShowIntegratedOutline, "legacy combined setting restores both outlines");
             restored.ShowPlateOutline = true;
+            restored.ShowIntegratedOutline = false;
+            restored.SetReferenceBrightness(1.75f);
             Require(restored.SetReferenceYaw(-33) && restored.ReferenceYaw == 327 &&
                 !restored.SetReferenceYaw(687) && ReferenceEquals(restored.Simulation.Draft, stale),
                 "cosmetic yaw normalizes without editing the saved native ray");
@@ -267,8 +273,13 @@ internal static class InfrastructureChecks
                     .Request.PreciseTarget.RayOrigin.Z == 4 && mixed.Workspace.Results[0].Result.Request.TargetKind == TargetSelectionKind.Legacy,
                 "workspace restores precise data and legacy history while stale equipment still blocks the precise request");
             var yawState = new ApplicationState(mixed.Workspace, new SimulationApplicationService(() => null, () => true, _ => true));
-            Require(yawState.ShowPlateOutline && ReferenceEquals(yawState.Simulation.Draft, mixed.Workspace.Draft),
-                "workspace restores plate visibility independently of the precise request");
+            Require(yawState.ShowPlateOutline && !yawState.ShowIntegratedOutline && yawState.ReferenceBrightness == 1.75f &&
+                ReferenceEquals(yawState.Simulation.Draft, mixed.Workspace.Draft),
+                "workspace restores separate outline choices and brightness independently of the precise request");
+            yawState.SetReferenceBrightness(4);
+            Require(yawState.ReferenceBrightness == ApplicationState.MaximumReferenceBrightness, "preview brightness is bounded");
+            yawState.SetReferenceBrightness(float.NaN);
+            Require(yawState.ReferenceBrightness == 1, "invalid preview brightness restores the default");
             Require(yawState.ReferenceYaw == 327 && yawState.Simulation.Draft.PreciseTarget.RayOrigin.Z == 4 &&
                 yawState.SetReferenceYaw(float.PositiveInfinity) && yawState.ReferenceYaw == null &&
                 !yawState.SetReferenceYaw(float.NaN), "workspace restores yaw and ignores non-finite cosmetic values");

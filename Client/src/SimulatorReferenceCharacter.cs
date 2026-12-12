@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.IO;
 using System.Linq;
 using TMPro;
 using UnityEngine;
@@ -12,6 +13,7 @@ namespace AmmoGraph.Client
     internal sealed partial class SimulatorEditorView
     {
         RawImage referenceImage;
+        Texture2D referenceBrightnessIcon;
         TextMeshProUGUI referenceStatus;
         ReferenceTargetPreview characterPreview;
         bool referenceUnavailable, referenceClickRejected;
@@ -173,26 +175,41 @@ namespace AmmoGraph.Client
                 referenceImage = GraphUi.Rect("Native reference character", space).gameObject.AddComponent<RawImage>();
                 referenceImage.color = Color.clear;
                 var input = referenceImage.gameObject.AddComponent<ReferenceCharacterPointer>();
-                input.OwnsInput = () => modal == null && characterPreview?.Ready == true;
-                input.Move = delta =>
+                input.OwnsInput = () => modal == null && characterPreview?.CanAdjustView == true;
+                input.Rotate = delta =>
                 {
-                    if (characterPreview?.Ready != true) return;
                     characterPreview.Rotate(delta);
                     if (application.State.SetReferenceYaw(characterPreview.Yaw)) application.QueueGraphSave();
                 };
+                input.Pan = drag => characterPreview?.Pan(drag);
+                input.Zoom = scroll => characterPreview?.Zoom(scroll);
                 input.Select = SelectReferenceCharacter;
                 input.Reject = () => characterPreview?.ReportInputRejection(modal == null ? (ReferencePickReason?)null : ReferencePickReason.Input);
             }
             else referenceImage.transform.SetParent(space, false);
             GraphUi.Anchor(referenceImage.rectTransform, 0, 0, 1, 1, 5, 5, -5, -5);
+            DrawReferenceCameraControls(space);
+
             var display = GraphUi.Rect("Selected reference location", space);
-            GraphUi.Anchor(display, 0, 0, 1, 0, 6, 6, -6, 31);
+            GraphUi.Anchor(display, 0, 0, .54f, 0, 6, 6, 0, 31);
             GraphUi.Paint(display, new Color32(16, 20, 22, 185));
             referenceStatus = RowLabel(display, 0, 1, "", 14, GraphUi.Ink);
             referenceStatus.raycastTarget = false;
             referenceStatus.overflowMode = TextOverflowModes.Ellipsis;
 
-            var control = GraphUi.Rect("Show Plate Outline", display);
+            var outlines = GraphUi.Rect("Reference protection outlines", space);
+            GraphUi.Anchor(outlines, .54f, 0, 1, 0, 3, 6, -6, 58);
+            GraphUi.Paint(outlines, new Color32(16, 20, 22, 216));
+            ReferenceOutlineToggle(outlines, "Show Plate Outline", "Editor.ShowPlateOutline", 27, ReferenceOverlay.PlateColor,
+                application.State.ShowPlateOutline, value => application.State.ShowPlateOutline = value);
+            ReferenceOutlineToggle(outlines, "Show Integrated Outline", "Editor.ShowIntegratedOutline", 2, NativeSimulationPlot.LatestColor,
+                application.State.ShowIntegratedOutline, value => application.State.ShowIntegratedOutline = value);
+        }
+
+        void ReferenceOutlineToggle(RectTransform parent, string name, string caption, float bottom, Color ink, bool initial, Action<bool> change)
+        {
+            var control = GraphUi.Rect(name, parent);
+            GraphUi.Anchor(control, 0, 0, 1, 0, 4, bottom, -3, bottom + 22);
             var hit = GraphUi.Paint(control, Color.clear, true);
             var toggle = control.gameObject.AddComponent<Toggle>();
             toggle.targetGraphic = hit;
@@ -201,22 +218,85 @@ namespace AmmoGraph.Client
             GraphUi.Paint(box, GraphUi.Field);
             var check = GraphUi.Rect("Checked", box);
             GraphUi.Anchor(check, 0, 0, 1, 1, 3, 3, -3, -3);
-            toggle.graphic = GraphUi.Paint(check, GraphUi.Accent);
-            var label = ui.Label(control, T("Editor.ShowPlateOutline"), 14);
+            var checkmark = GraphUi.Paint(check, ink);
+            checkmark.enabled = initial;
+            var label = ui.Label(control, T(caption), 14);
             GraphUi.Anchor(label.rectTransform, 0, 0, 1, 1, 20, 0, 0, 0);
             label.enableAutoSizing = true;
             label.fontSizeMin = 10;
             label.fontSizeMax = 14;
-            float outlineWidth = Mathf.Min(display.rect.width * .58f, label.GetPreferredValues(label.text).x + 24);
-            GraphUi.Anchor(control, 1, 0, 1, 1, -outlineWidth, 0, -3, 0);
-            GraphUi.Anchor(referenceStatus.rectTransform, 0, 0, 1, 1, 5, 0, -outlineWidth - 4, 0);
-            toggle.isOn = application.State.ShowPlateOutline;
+            toggle.isOn = initial;
             toggle.onValueChanged.AddListener(value =>
             {
-                application.State.ShowPlateOutline = value;
-                characterPreview?.SetPlateOutline(value);
+                checkmark.enabled = value;
+                change(value);
+                characterPreview?.SetProtectionOutlines(application.State.ShowPlateOutline, application.State.ShowIntegratedOutline);
                 application.QueueGraphSave();
             });
+        }
+
+        void DrawReferenceCameraControls(RectTransform parent)
+        {
+            var controls = GraphUi.Rect("Reference camera controls", parent);
+            GraphUi.Anchor(controls, 0, 1, .61f, 1, 7, -59, -4, -7);
+            var brightness = GraphUi.Rect("Reference Brightness", controls);
+            GraphUi.Anchor(brightness, 0, 1, .78f, 1, 0, -24, 0, 0);
+            GraphUi.Paint(brightness, new Color32(16, 20, 22, 216));
+            var icon = GraphUi.Rect("Reference brightness icon", brightness).gameObject.AddComponent<RawImage>();
+            GraphUi.Anchor(icon.rectTransform, 0, .5f, 0, .5f, 4, -10, 24, 10);
+            icon.texture = ReferenceBrightnessIcon();
+            icon.color = icon.texture != null ? GraphUi.Ink : Color.clear;
+            icon.raycastTarget = false;
+
+            var sliderArea = GraphUi.Rect("Reference brightness slider", brightness);
+            GraphUi.Anchor(sliderArea, 0, 0, 1, 1, 27, 1, -5, -1);
+            GraphUi.Paint(sliderArea, Color.clear, true);
+            var track = GraphUi.Rect("Track", sliderArea);
+            GraphUi.Anchor(track, 0, .5f, 1, .5f, 5, -2, -5, 2);
+            GraphUi.Paint(track, GraphUi.Muted);
+            var travel = GraphUi.Rect("Handle area", sliderArea);
+            GraphUi.Anchor(travel, 0, .5f, 1, .5f, 5, -7, -5, 7);
+            var handle = GraphUi.Rect("Handle", travel);
+            GraphUi.Anchor(handle, 0, 0, 0, 1, -5, 0, 5, 0);
+            var thumb = GraphUi.Paint(handle, GraphUi.Accent, true);
+            var slider = sliderArea.gameObject.AddComponent<Slider>();
+            slider.targetGraphic = thumb;
+            slider.handleRect = handle;
+            slider.minValue = ApplicationState.MinimumReferenceBrightness;
+            slider.maxValue = ApplicationState.MaximumReferenceBrightness;
+            slider.value = application.State.ReferenceBrightness;
+            slider.onValueChanged.AddListener(value =>
+            {
+                application.State.SetReferenceBrightness(value);
+                characterPreview?.SetBrightness(application.State.ReferenceBrightness);
+                application.QueueGraphSave();
+            });
+
+            var reset = ui.Button(controls, T("Editor.ResetReferenceCamera"), ResetReferenceCamera, 14);
+            GraphUi.Anchor((RectTransform)reset.transform, 0, 0, 1, 0, 0, 0, 0, 23);
+        }
+
+        Texture2D ReferenceBrightnessIcon()
+        {
+            if (referenceBrightnessIcon != null) return referenceBrightnessIcon;
+            using (var source = typeof(SimulatorEditorView).Assembly.GetManifestResourceStream("AmmoGraph.Client.BrightnessIcon.png"))
+            using (var bytes = new MemoryStream())
+            {
+                if (source == null) return null;
+                source.CopyTo(bytes);
+                var icon = new Texture2D(2, 2, TextureFormat.RGBA32, false) { name = "AmmoGraph brightness icon" };
+                if (ImageConversion.LoadImage(icon, bytes.ToArray(), true)) referenceBrightnessIcon = icon;
+                else UnityEngine.Object.Destroy(icon);
+            }
+            return referenceBrightnessIcon;
+        }
+
+        void ResetReferenceCamera()
+        {
+            if (modal != null || characterPreview?.CanAdjustView != true) return;
+            InterruptReferenceGesture();
+            characterPreview.ResetCamera();
+            if (application.State.SetReferenceYaw(null)) application.QueueGraphSave();
         }
 
         void TickReferenceCharacter()
@@ -233,7 +313,8 @@ namespace AmmoGraph.Client
                 try
                 {
                     characterPreview = new ReferenceTargetPreview(native, Draft, referenceImage, log, application.State.ReferenceYaw);
-                    characterPreview.SetPlateOutline(application.State.ShowPlateOutline);
+                    characterPreview.SetProtectionOutlines(application.State.ShowPlateOutline, application.State.ShowIntegratedOutline);
+                    characterPreview.SetBrightness(application.State.ReferenceBrightness);
                 }
                 catch (Exception issue)
                 {
@@ -293,37 +374,43 @@ namespace AmmoGraph.Client
             characterPreview = null;
             if (referenceImage != null) UnityEngine.Object.Destroy(referenceImage.gameObject);
             referenceImage = null;
+            if (referenceBrightnessIcon != null) UnityEngine.Object.Destroy(referenceBrightnessIcon);
+            referenceBrightnessIcon = null;
             referenceStatus = null;
             referenceUnavailable = referenceClickRejected = false;
         }
     }
 
     internal sealed class ReferenceCharacterPointer : MonoBehaviour, IPointerDownHandler, IPointerUpHandler, IPointerClickHandler,
-        IBeginDragHandler, IDragHandler, IEndDragHandler, IPointerExitHandler, ICancelHandler
+        IBeginDragHandler, IDragHandler, IEndDragHandler, IPointerExitHandler, ICancelHandler, IScrollHandler
     {
         internal Func<bool> OwnsInput;
-        internal Action<float> Move;
+        internal Action<float> Rotate;
+        internal Action<PointerEventData> Pan, Zoom;
         internal Action<PointerEventData> Select;
         internal Action Reject;
         int pointer;
+        PointerEventData.InputButton button;
         bool pressed, dragging, click;
 
         public void OnPointerDown(PointerEventData value)
         {
-            if (value.button != PointerEventData.InputButton.Left || pressed) return;
+            if (value.button == PointerEventData.InputButton.Middle || pressed) return;
             if (!OwnsPoint(value))
             {
-                if (value.pointerCurrentRaycast.gameObject == gameObject) Reject?.Invoke();
+                if (value.button == PointerEventData.InputButton.Left && value.pointerCurrentRaycast.gameObject == gameObject)
+                    Reject?.Invoke();
                 return;
             }
             pointer = value.pointerId;
+            button = value.button;
             pressed = true;
             dragging = click = false;
         }
         public void OnPointerUp(PointerEventData value)
         {
             if (!Matches(value)) return;
-            click = pressed && !dragging && OwnsPoint(value);
+            click = button == PointerEventData.InputButton.Left && pressed && !dragging && OwnsPoint(value);
             pressed = dragging = false;
         }
         public void OnPointerClick(PointerEventData value)
@@ -335,12 +422,21 @@ namespace AmmoGraph.Client
         public void OnBeginDrag(PointerEventData value) { if (pressed && Matches(value)) dragging = true; }
         public void OnDrag(PointerEventData value)
         {
-            if (pressed && dragging && Matches(value) && OwnsInput?.Invoke() == true) Move?.Invoke(value.delta.x);
+            if (!pressed || !dragging || !Matches(value) || OwnsInput?.Invoke() != true) return;
+            if (button == PointerEventData.InputButton.Right) Pan?.Invoke(value);
+            else Rotate?.Invoke(value.delta.x);
         }
         public void OnEndDrag(PointerEventData value) { if (Matches(value)) CancelGesture(); }
         public void OnPointerExit(PointerEventData value)
         {
-            if (value.pointerId == pointer && !dragging) pressed = click = false;
+            if (Matches(value) && !dragging) pressed = click = false;
+        }
+
+        public void OnScroll(PointerEventData value)
+        {
+            if (!OwnsPoint(value) || value.scrollDelta.y == 0) return;
+            Zoom?.Invoke(value);
+            value.Use();
         }
 
         public void OnCancel(BaseEventData value) => CancelGesture();
@@ -348,7 +444,7 @@ namespace AmmoGraph.Client
         void OnApplicationFocus(bool focused) { if (!focused) CancelGesture(); }
         internal void CancelGesture() => pressed = dragging = click = false;
 
-        bool Matches(PointerEventData value) => value.pointerId == pointer && value.button == PointerEventData.InputButton.Left;
+        bool Matches(PointerEventData value) => value.pointerId == pointer && value.button == button;
         bool OwnsPoint(PointerEventData value) => OwnsInput?.Invoke() == true && value.pointerCurrentRaycast.gameObject == gameObject;
     }
 }

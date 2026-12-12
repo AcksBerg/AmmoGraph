@@ -33,6 +33,8 @@ internal static class AssemblyChecks
     {
         Require(game.Mvid == new Guid("cc2d80b0-6d5b-4cb1-a581-6d2cc901d4c7"), "Verified SPT module identity");
         Require(game.GetType("EFT.IEftSession") != null, "Named SPT session type");
+        Require(addon.Resources.Any(resource => resource is EmbeddedResource && resource.Name == "AmmoGraph.Client.BrightnessIcon.png"),
+            "The reference brightness icon is embedded in the client");
         MenuIsolation(game, addon);
         var shot = game.GetType("EFT.Ballistics.Shot");
         var damage = game.GetType("EFT.Ballistics.DamageInfo");
@@ -241,12 +243,13 @@ internal static class AssemblyChecks
             "get_HasImage", "RayForViewport");
         Calls(referenceRender.Methods.Single(method => method.Name == "RayForRenderTexel"), "IsCreated", "RayForViewport");
         Calls(referenceRender.Methods.Single(method => method.Name == "RayForViewport"), "Floor", "ViewportPointToRay");
+        Calls(referenceRender.Methods.Single(method => method.Name == "Frame"), "ResetProjectionMatrix", "set_projectionMatrix");
         var target = addon.GetType("AmmoGraph.Client.ReferenceTargetPreview");
         Calls(target.Methods.Single(method => method.Name == "ShowForQuery"), "Show");
         Calls(target.Methods.Single(method => method.Name == "Pick"), "ShowForQuery", "HideIdleModel");
         Calls(target.Methods.Single(method => method.Name == "Tick"), "Draw", "HideIdleModel");
         Calls(target.Methods.Single(method => method.Name == "PrepareOverlays"),
-            "CanShow", "DrawMarker", "EquippedPlateShapes", "IntegratedOutlines", "GroupBy", "Any", "DrawOutline");
+            "Frame", "CanShow", "DrawMarker", "EquippedPlateShapes", "IntegratedOutlines", "GroupBy", "Any", "DrawOutline");
         var overlayPredicates = Methods(target).Where(method => method.HasBody && method.Name.StartsWith("<PrepareOverlays>", StringComparison.Ordinal))
             .SelectMany(References).Select(call => call.Name).ToArray();
         Require(overlayPredicates.Contains("PlateVisible") && overlayPredicates.Contains("IntegratedVisible"),

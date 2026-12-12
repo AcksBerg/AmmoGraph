@@ -28,6 +28,8 @@ namespace AmmoGraph.Client
         readonly Camera camera;
         readonly ReferenceCameraRender rendering;
         readonly Light[] ownedLights;
+        readonly float[] lightIntensities;
+        readonly float defaultFieldOfView;
         readonly RuntimeDiagnostics diagnostics;
         AsyncOperation unload;
         readonly PlayerModelLoader loader = new PlayerModelLoader();
@@ -43,17 +45,20 @@ namespace AmmoGraph.Client
         Collider[][] outlinePlates = Array.Empty<Collider[]>();
         Collider[][] outlineIntegrated = Array.Empty<Collider[]>();
         IReadOnlyList<EquipmentSpec> outlineEquipment;
-        bool showPlateOutline;
+        bool showPlateOutline, showIntegratedOutline;
         MenuPlayerPoser poser;
         SimulationRequest desired, applied;
         Task work;
         bool assigningWork;
         Vector3 pivot;
         Vector2 drawnSize;
+        Vector2 pan;
+        float zoom = 1, brightness = 1, defaultYaw;
         string appliedRevision, publishedRevision;
         bool dirty, disposed, quitting, markerCheckPending;
         float markerStableAt;
-        internal bool Ready => !disposed && !dirty && geometry != null && applied == desired && work?.IsCompleted == true &&
+        internal bool Ready => !dirty && CanAdjustView;
+        internal bool CanAdjustView => !disposed && geometry != null && applied == desired && work?.IsCompleted == true &&
             appliedRevision == publishedRevision && rendering.HasImage;
         internal float Yaw => rotation.CurrentYaw;
         internal string Issue { get; private set; }
@@ -127,12 +132,13 @@ namespace AmmoGraph.Client
             camera.farClipPlane = 40;
             camera.clearFlags = CameraClearFlags.SolidColor;
             camera.backgroundColor = new Color(.10f, .11f, .12f, 1);
-            camera.fieldOfView = sourceCamera.fieldOfView;
+            defaultFieldOfView = camera.fieldOfView = sourceCamera.fieldOfView;
             camera.allowHDR = sourceCamera.allowHDR;
             var center = host.transform.position + Vector3.up * .93f;
             float distance = 1.15f / Mathf.Tan(camera.fieldOfView * Mathf.Deg2Rad * .5f);
             camera.transform.SetPositionAndRotation(center - sourceCamera.transform.forward * distance, sourceCamera.transform.rotation);
             ownedLights = nativeLights.Where(source => source != null).Select(source => CopyLight(source, sourcePosition, layer)).ToArray();
+            lightIntensities = ownedLights.Select(light => light.intensity).ToArray();
             rendering = new ReferenceCameraRender(camera, image, host, ownedLights, imageSettings.TextureDepth, imageSettings.Antialiasing,
                 imageSettings.TextureFormat, imageSettings.RenderTextureReadWrite, keepImageWhenHidden: hideout);
             rotation = host.AddComponent<XCoordRotation>();
@@ -204,6 +210,7 @@ namespace AmmoGraph.Client
                     throw new NotSupportedException("Native loader did not publish an owned character");
                 pivot = poser.transform.position;
                 rotation.Init(poser.transform);
+                defaultYaw = rotation.CurrentYaw;
                 if (initialYaw is float yaw) rotation.SetRotation(yaw);
                 model.Show(host);
                 var elapsed = Stopwatch.StartNew();
@@ -240,11 +247,20 @@ namespace AmmoGraph.Client
 
         void Center() => poser.transform.position = pivot - poser.transform.TransformVector(geometry.AxisOffset);
 
-        internal void SetPlateOutline(bool visible)
+        internal void SetProtectionOutlines(bool plates, bool integrated)
         {
-            if (showPlateOutline == visible) return;
-            showPlateOutline = visible;
-            if (!visible) ClearOutlines();
+            if (showPlateOutline == plates && showIntegratedOutline == integrated) return;
+            showPlateOutline = plates;
+            showIntegratedOutline = integrated;
+            ClearOutlines();
+            dirty = true;
+        }
+
+        internal void SetBrightness(float multiplier)
+        {
+            if (disposed || brightness == multiplier) return;
+            brightness = multiplier;
+            for (int i = 0; i < ownedLights.Length; i++) ownedLights[i].intensity = lightIntensities[i] * multiplier;
             dirty = true;
         }
 
@@ -365,11 +381,57 @@ namespace AmmoGraph.Client
 
         internal void Rotate(float delta)
         {
-            if (!Ready) return;
+            if (!CanAdjustView) return;
             rotation.Rotate(delta);
-            markerStableAt = Time.unscaledTime + .15f;
             Center();
+            CameraChanged();
+        }
+
+        internal void Zoom(PointerEventData pointer)
+        {
+            if (!CanAdjustView || !Viewport(pointer.position, pointer.enterEventCamera, out var anchor)) return;
+            float next = Mathf.Clamp(zoom * Mathf.Pow(1.22f, pointer.scrollDelta.y), 1, 5);
+            if (next == zoom) return;
+            var center = anchor - Vector2.one * .5f;
+            pan = (pan - center) * (next / zoom) + center;
+            zoom = next;
+            CameraChanged();
+        }
+
+        internal void Pan(PointerEventData pointer)
+        {
+            if (!CanAdjustView || !Viewport(pointer.position, pointer.pressEventCamera, out var current) ||
+                !Viewport(pointer.position - pointer.delta, pointer.pressEventCamera, out var previous)) return;
+            pan += current - previous;
+            CameraChanged();
+        }
+
+        internal void ResetCamera()
+        {
+            if (!CanAdjustView) return;
+            zoom = 1;
+            pan = Vector2.zero;
+            rotation.SetRotation(defaultYaw);
+            Center();
+            CameraChanged();
+        }
+
+        void CameraChanged()
+        {
+            float limit = .6f * zoom;
+            pan = new Vector2(Mathf.Clamp(pan.x, -limit, limit), Mathf.Clamp(pan.y, -limit, limit));
+            markerStableAt = Time.unscaledTime + .15f;
             dirty = true;
+        }
+
+        bool Viewport(Vector2 position, Camera eventCamera, out Vector2 viewport)
+        {
+            viewport = default;
+            var rect = image.rectTransform.rect;
+            if (rect.width <= 0 || rect.height <= 0 || !RectTransformUtility.ScreenPointToLocalPointInRectangle(
+                image.rectTransform, position, eventCamera, out var local)) return false;
+            viewport = new Vector2((local.x - rect.xMin) / rect.width, (local.y - rect.yMin) / rect.height);
+            return true;
         }
 
         internal PreciseTargetSelection Pick(PointerEventData pointer, out string zone)
@@ -381,13 +443,11 @@ namespace AmmoGraph.Client
                 return null;
             }
             if (pointer.pointerCurrentRaycast.gameObject != image.gameObject ||
-                !RectTransformUtility.ScreenPointToLocalPointInRectangle(image.rectTransform, pointer.position, pointer.pressEventCamera,
-                    out var local) || !image.rectTransform.rect.Contains(local))
+                !Viewport(pointer.position, pointer.pressEventCamera, out var uv) || uv.x < 0 || uv.x >= 1 || uv.y < 0 || uv.y >= 1)
             {
                 ReportInputRejection(ReferencePickReason.Input);
                 return null;
             }
-            var uv = Rect.PointToNormalized(image.rectTransform.rect, local);
             var reporter = RuntimeDiagnostics.Current;
             var report = reporter?.TraceReferencePicks == true ? new ReferencePickReport() : null;
             bool shown = false;
@@ -445,18 +505,23 @@ namespace AmmoGraph.Client
 
         void PrepareOverlays()
         {
-            if (showPlateOutline)
+            float fieldOfView = 2 * Mathf.Atan(Mathf.Tan(defaultFieldOfView * Mathf.Deg2Rad * .5f) / zoom) * Mathf.Rad2Deg;
+            rendering.Frame(fieldOfView, pan);
+            if (showPlateOutline || showIntegratedOutline)
             {
                 var specs = applied.Equipment;
                 if (outlineEquipment == null || outlineEquipment.Count != specs.Count ||
                     !outlineEquipment.Zip(specs, (before, after) => EquipmentSpec.SameCoverage(before, after, Mathf.Epsilon)).All(same => same))
                 {
                     var detached = BuildEquipment(applied);
-                    geometry.ActivatePlates(detached);
-                    plateShapes = geometry.EquippedPlateShapes(detached);
-                    outlinePlates = plateShapes.GroupBy(geometry.OutlineIdentity)
-                        .Select(group => group.ToArray()).ToArray();
-                    outlineIntegrated = IntegratedOutlines(detached);
+                    if (showPlateOutline)
+                    {
+                        geometry.ActivatePlates(detached);
+                        plateShapes = geometry.EquippedPlateShapes(detached);
+                        outlinePlates = plateShapes.GroupBy(geometry.OutlineIdentity)
+                            .Select(group => group.ToArray()).ToArray();
+                    }
+                    if (showIntegratedOutline) outlineIntegrated = IntegratedOutlines(detached);
                     overlay.ClearOutlines();
                     outlineEquipment = specs;
                 }

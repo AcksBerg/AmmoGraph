@@ -18,6 +18,7 @@
       <Private>false</Private>
     </Reference>
     <Compile Include="src/*.cs" />
+    <EmbeddedResource Include="assets/brightness.png" LogicalName="AmmoGraph.Client.BrightnessIcon.png" />
     <Compile Remove="src/DiagnosticPlugin.cs;src/DiagnosticFlightGeometry.cs;src/TrajectoryDiagnostic.cs;src/ProductionDiagnostic.cs;src/InfrastructureDiagnostic.cs;src/CharacterUiDiagnostic.cs;src/EditorUiDiagnostic.cs;src/UsabilityDiagnostic.cs"
       Condition="'$(BuildDiagnostics)' != 'true'" />
     <Reference Include="mscorlib;netstandard;System;System.Core;System.Net.Http;Assembly-CSharp;Comfort;DOTween;DissonanceVoip;ItemComponent.Types;ItemTemplate.Types;Newtonsoft.Json;Sirenix.Serialization;UnityEngine;UnityEngine.CoreModule;UnityEngine.UI;Unity.TextMeshPro;UnityEngine.TextRenderingModule;UnityEngine.UIModule;UnityEngine.InputLegacyModule;UnityEngine.ScreenCaptureModule;UnityEngine.PhysicsModule;UnityEngine.AssetBundleModule;UnityEngine.ImageConversionModule">

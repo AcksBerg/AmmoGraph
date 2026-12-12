@@ -18,3 +18,8 @@ A readable capture of the F12 settings remains open. ConfigurationManager opened
 - [Stock protection outlines](screenshots/dev.4/stock-protection.png) shows pink integrated protection alongside the blue armor plate outlines and red hit marker.
 - [Plates Overhaul protection outlines](screenshots/dev.4/realism-protection.png) shows the pink covered areas and the blue angled plate together.
 - [Diagnostic Logging guidance](screenshots/dev.4/diagnostics-guidance.png) shows the localized instruction and the exact setting name used by Plates Overhaul.
+
+## dev.5 camera controls
+
+- [Close-up after zoom and pan](screenshots/dev.5/camera-tools.png) shows the supplied light-bulb icon, the reset button and the independent plate and insert controls.
+- [Reset view](screenshots/dev.5/camera-reset.png) shows the original framing with both outlines and the adjusted lighting retained.

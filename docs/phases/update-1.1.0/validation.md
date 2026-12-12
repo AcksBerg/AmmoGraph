@@ -61,3 +61,18 @@ The private follow-up archive is `artifacts/release-1.0.0-dev.4/AmmoGraph-1.0.0-
 - The exact package ran in stock SPT and with the supplied Plates Overhaul release. In both tests the mounted carrier contributed nine integrated outline groups. The front and rear views showed four and five groups respectively. Fully depleting the integrated parts removed their pink outlines and left the blue plates active. Picking the same pixel still returned the same native contact, both simulations completed ten trials, and the overlay material and command buffer counts returned to zero on close. [Screenshots](screenshots.md#dev4-follow-up)
 - With Plates Overhaul diagnostic logging on, the native guard returned `Unsupported` and the German game displayed the specific F12 path with no generic unsupported prefix. Turning the setting off let the same draft complete all ten trials. The fixture restored its original settings. The English message and German localization passed automated checks.
 - Both clients exited normally and both local supervisors reported clean ports. The native `ScreenManager.CloseCurrentScreen` exception from the scripted Hideout return recurred after overlay retirement. The profile audits preserved inventory, durability, ammunition, skills, health and builds, with the same health timestamp exception as dev.3. Evidence is in `.phase8/clean/dev11-stock-dev4/client.log`, `.phase11/realism/dev11-realism-dev4/client.log` and `.phase11/dev4-profile-audit.log`.
+
+## dev.5 Reference Target controls
+
+The private follow-up archive is `artifacts/release-1.0.0-dev.5/AmmoGraph-1.0.0-dev.5.zip`. Both production components retain version `1.0.0`.
+
+| File | SHA-256 |
+| --- | --- |
+| Unified archive | `4b7672ebb5765e1c0b4b0b9b96d6db7954b3f146e96237bec1a3294a2a69e92c` |
+| Server DLL | `be9a42bd208c307527329d551fa6edd1fc5162a780554b2d3c3f91020bd05fd8` |
+| Client DLL | `eab61e578f0144ce00c860bd69b9f96d7e885ab0f1baa6d96b0315b745688bee` |
+
+- The exact packaged client passed 398 assembly checks. The development build passed 397 assembly checks, 19 simulation contract checks, 122 infrastructure checks and 15 diagnostic settings checks per configuration. The server core suite passed all 361 checks. The workspace tests cover the old combined outline setting, independent choices, brightness persistence and invalid values. Logs are `.phase11/dev5-icon-production-assembly.log`, `.phase11/client-checks-dev5-icon.log` and `.phase11/dev5-server-core.log`.
+- Stock and Plates Overhaul fixtures exercised the actual Unity controls through raycast pointer events. Each outline could be toggled on its own and its checkbox reflected the state. The embedded bulb rendered beside the slider, and slider changes affected the copied preview lights. Zoom and right-button pan preserved the corresponding native ray and did not publish a new selection. The reset restored the default framing and rotation while retaining the lighting. Both fixtures completed ten native trials. [Screenshots](screenshots.md#dev5-camera-controls)
+- Early probe runs held a checkbox reference across a UI reconstruction or assumed the persisted brightness was lower than the next test gesture. The final probe looks up the current controls and verifies the actual direction of the slider change. The final logs are `.phase8/clean/dev11-stock-dev5-icon/client.log` and `.phase11/realism/dev11-realism-dev5-icon/client.log`.
+- Both final supervisors exited normally and released their ports. The known native exception during the scripted Hideout return recurred after overlay retirement. The profile audit preserved inventory, skills, health and builds and found no item movement requests. Evidence is in `.phase11/dev5-profile-audit.log`.
