@@ -251,7 +251,8 @@ internal static class AssemblyChecks
         Calls(target.Methods.Single(method => method.Name == "Pick"), "ShowForQuery", "HideIdleModel");
         Calls(target.Methods.Single(method => method.Name == "Tick"), "Draw", "HideIdleModel");
         Calls(target.Methods.Single(method => method.Name == "PrepareOverlays"),
-            "Frame", "CanShow", "DrawMarker", "EquippedPlateShapes", "IntegratedOutlines", "GroupBy", "Any", "DrawOutline");
+            "FrameCharacter", "CanShow", "DrawMarker", "EquippedPlateShapes", "IntegratedOutlines", "GroupBy", "Any", "DrawOutline");
+        Calls(target.Methods.Single(method => method.Name == "FrameCharacter"), "TryFrameBounds", "KeepBodyInView", "Frame");
         var overlayPredicates = Methods(target).Where(method => method.HasBody && method.Name.StartsWith("<PrepareOverlays>", StringComparison.Ordinal))
             .SelectMany(References).Select(call => call.Name).ToArray();
         Require(overlayPredicates.Contains("PlateVisible") && overlayPredicates.Contains("IntegratedVisible"),

@@ -32,3 +32,9 @@ A readable capture of the F12 settings remains open. ConfigurationManager opened
 
 - [Default outline controls](screenshots/dev.7/plates-only.png) shows the plate checkbox aligned to the bottom while the insert checkbox is hidden.
 - [Camera tooltip and both outline controls](screenshots/dev.7/reset-tooltip.png) shows the tooltip directly under the camera icon and the enabled insert checkbox above the plate checkbox.
+
+## dev.9 panning limits
+
+- [Front view at the left panning limit](screenshots/dev.9/front-left.png) shows the entire character at standard zoom.
+- [Profile at the right panning limit](screenshots/dev.9/profile-right.png) shows both the extended hands and the feet in the viewport.
+- [Panning limit at maximum zoom](screenshots/dev.9/zoom-limit.png) shows the partial character view kept on screen after a diagonal drag.

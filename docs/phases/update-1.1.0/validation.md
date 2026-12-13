@@ -107,3 +107,18 @@ The private follow-up archive is `artifacts/release-1.0.0-dev.7/AmmoGraph-1.0.0-
 ## dev.8 brightness default
 
 The private follow-up archive is `artifacts/release-1.0.0-dev.8/AmmoGraph-1.0.0-dev.8.zip`, SHA-256 `36664cb24e19173e40c5ad53467b8836e854490570fa7caf3ba6282c8c459a08`. The configuration tests verify the 210% default and confirm that a saved 70% value still takes precedence. The exact client passed 402 assembly checks, and all client test suites passed. No new Wine run was performed for this default-only adjustment.
+
+## dev.9 reference panning limits
+
+The private follow-up archive is `artifacts/release-1.0.0-dev.9/AmmoGraph-1.0.0-dev.9.zip`. Both production components retain version `1.0.0`.
+
+| File | SHA-256 |
+| --- | --- |
+| Unified archive | `7349b72b734e1794c3aeac443da5e2ced9abaff060df58f1f0f4f533e4133675` |
+| Server DLL | `5e74b355aabca8a7bec1dae049cf15e04f2da29487727a81e2e39847ab51ca0e` |
+| Client DLL | `4ca9f34a7d76b251722f47300a75cc80ec0592e0202c4d8e06d77ece13f1b610` |
+
+- The packaged client passed 405 assembly checks. The development build passed 404 assembly checks, 19 simulation contract checks, 120 infrastructure checks and 20 configuration checks per configuration.
+- The exact client passed in Stock and Plates Overhaul. At standard zoom the entire equipped figure stayed within the usable viewer after overdragging to all four corners at four rotations, after narrowing the viewport, and after returning from maximum zoom. At 5×, every tested corner still showed part of the figure. Matching screen rays after ordinary pan, the camera origin, and the saved target remained stable. Both fixtures completed ten native trials. Evidence is in `.phase8/clean/dev11-stock-dev9/client.log` and `.phase11/realism/dev11-realism-dev9-retry/client.log`. [Runtime screenshots](screenshots.md#dev9-panning-limits)
+- The combined launcher ended with SIGTERM before its first Plates Overhaul run reached the completion marker. The retry used the same package and probe and ran the Plates Overhaul fixture by itself. The known scripted Hideout return exception remained observable after overlay retirement.
+- The completed runs exited normally and released their test ports. The profile audits preserved inventory, skills, health and builds. Evidence is in `.phase11/dev9-profile-audit.log`.

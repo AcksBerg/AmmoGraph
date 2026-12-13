@@ -30,6 +30,7 @@ namespace AmmoGraph.Client
         readonly Light[] ownedLights;
         readonly float[] lightIntensities;
         readonly float defaultFieldOfView;
+        readonly float reservedFooter;
         readonly RuntimeDiagnostics diagnostics;
         AsyncOperation unload;
         readonly PlayerModelLoader loader = new PlayerModelLoader();
@@ -90,9 +91,11 @@ namespace AmmoGraph.Client
         internal ReferenceTargetPreview(NativeEditorData editor, SimulationRequest draft, RawImage image, Action<string> log)
             : this(editor, draft, image, log, null) { }
 
-        internal ReferenceTargetPreview(NativeEditorData editor, SimulationRequest draft, RawImage image, Action<string> log, float? yaw)
+        internal ReferenceTargetPreview(NativeEditorData editor, SimulationRequest draft, RawImage image, Action<string> log,
+            float? yaw, float reservedFooter = 0)
         {
             initialYaw = yaw;
+            this.reservedFooter = reservedFooter;
             diagnostics = RuntimeDiagnostics.Current?.TrackResources == true ? RuntimeDiagnostics.Current : null;
             this.editor = editor;
             this.log = log;
@@ -418,8 +421,6 @@ namespace AmmoGraph.Client
 
         void CameraChanged()
         {
-            float limit = .6f * zoom;
-            pan = new Vector2(Mathf.Clamp(pan.x, -limit, limit), Mathf.Clamp(pan.y, -limit, limit));
             markerStableAt = Time.unscaledTime + .15f;
             dirty = true;
         }
@@ -505,8 +506,7 @@ namespace AmmoGraph.Client
 
         void PrepareOverlays()
         {
-            float fieldOfView = 2 * Mathf.Atan(Mathf.Tan(defaultFieldOfView * Mathf.Deg2Rad * .5f) / zoom) * Mathf.Rad2Deg;
-            rendering.Frame(fieldOfView, pan);
+            FrameCharacter();
             if (showPlateOutline || showIntegratedOutline)
             {
                 var specs = applied.Equipment;
@@ -538,6 +538,38 @@ namespace AmmoGraph.Client
             if (target != null && desired.TargetMatchesEquipment && target.GeometryDigest == geometry.Catalog.GeometryDigest &&
                 geometry.CanShow(camera, target.MarkerAnchor, out _, rendering.RayForRenderTexel, MarkerDepth))
                 overlay.DrawMarker(poser.transform, target);
+        }
+
+        void FrameCharacter()
+        {
+            rendering.Frame(defaultFieldOfView, Vector2.zero);
+            if (!geometry.TryFrameBounds(camera, out var modelBounds))
+            {
+                pan = Vector2.zero;
+                return;
+            }
+
+            float bottom = Mathf.Clamp((reservedFooter + 4) / drawnSize.y, .015f, .8f);
+            var viewport = Rect.MinMaxRect(.015f, bottom, .985f, .985f);
+            float fit = Mathf.Min(1, Mathf.Min(viewport.width / modelBounds.width, viewport.height / modelBounds.height));
+            float scale = fit * zoom;
+            var center = Vector2.one * .5f;
+            var first = viewport.min - (center + (modelBounds.min - center) * scale);
+            var second = viewport.max - (center + (modelBounds.max - center) * scale);
+            // Fit the whole model on an axis whenever it fits. On an oversized axis,
+            // allow panning between the model edges to inspect the clipped regions.
+            var min = Vector2.Min(first, second);
+            var max = Vector2.Max(first, second);
+            pan = new Vector2(Mathf.Clamp(pan.x, min.x, max.x), Mathf.Clamp(pan.y, min.y, max.y));
+            if (zoom > 1)
+            {
+                // The overall bounds can contain empty corners, for example beside the head.
+                var inset = Vector2.one * .035f;
+                var safeArea = Rect.MinMaxRect(viewport.xMin + inset.x, viewport.yMin + inset.y, viewport.xMax - inset.x, viewport.yMax - inset.y);
+                pan = geometry.KeepBodyInView(camera, safeArea, new Rect(min, max - min), scale, pan);
+            }
+            float fieldOfView = 2 * Mathf.Atan(Mathf.Tan(defaultFieldOfView * Mathf.Deg2Rad * .5f) / scale) * Mathf.Rad2Deg;
+            rendering.Frame(fieldOfView, pan);
         }
 
         Collider[][] IntegratedOutlines(InventoryEquipment equipment)

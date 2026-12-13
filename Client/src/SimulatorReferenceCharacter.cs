@@ -21,6 +21,8 @@ namespace AmmoGraph.Client
         bool ShowReferenceCharacter => !referenceUnavailable && application.NativeAvailabilityIssue == null;
         const float ViewerFraction = .40f;
         const float CoverageRowHeight = 20;
+        const float ReferenceImageInset = 5;
+        const float ReferenceOutlinePanelTop = 58;
         ScrollRect coverageScroll;
         bool coveragePending;
         float coverageAfter;
@@ -188,7 +190,8 @@ namespace AmmoGraph.Client
                 input.Reject = () => characterPreview?.ReportInputRejection(modal == null ? (ReferencePickReason?)null : ReferencePickReason.Input);
             }
             else referenceImage.transform.SetParent(space, false);
-            GraphUi.Anchor(referenceImage.rectTransform, 0, 0, 1, 1, 5, 5, -5, -5);
+            GraphUi.Anchor(referenceImage.rectTransform, 0, 0, 1, 1, ReferenceImageInset, ReferenceImageInset,
+                -ReferenceImageInset, -ReferenceImageInset);
             DrawReferenceCameraReset(space);
 
             var display = GraphUi.Rect("Selected reference location", space);
@@ -247,7 +250,7 @@ namespace AmmoGraph.Client
             if (referenceInsertOutline != null && referenceInsertOutline.gameObject.activeSelf != showInserts)
             {
                 referenceInsertOutline.gameObject.SetActive(showInserts);
-                GraphUi.Anchor(referenceOutlinePanel, .54f, 0, 1, 0, 3, 6, -6, showInserts ? 58 : 33);
+                GraphUi.Anchor(referenceOutlinePanel, .54f, 0, 1, 0, 3, 6, -6, showInserts ? ReferenceOutlinePanelTop : 33);
             }
             characterPreview?.SetProtectionOutlines(application.State.ShowPlateOutline, showInserts && application.State.ShowIntegratedOutline);
             characterPreview?.SetBrightness(settings?.Brightness ?? ReferenceTargetSettings.DefaultBrightness);
@@ -310,7 +313,8 @@ namespace AmmoGraph.Client
             {
                 try
                 {
-                    characterPreview = new ReferenceTargetPreview(native, Draft, referenceImage, log, application.State.ReferenceYaw);
+                    characterPreview = new ReferenceTargetPreview(native, Draft, referenceImage, log, application.State.ReferenceYaw,
+                        ReferenceOutlinePanelTop - ReferenceImageInset);
                 }
                 catch (Exception issue)
                 {

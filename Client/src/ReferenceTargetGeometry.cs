@@ -20,6 +20,7 @@ namespace AmmoGraph.Client
         readonly Dictionary<Transform, Matrix4x4> bones = new Dictionary<Transform, Matrix4x4>();
         readonly Dictionary<Collider, Shape> shapes = new Dictionary<Collider, Shape>();
         readonly Dictionary<Collider, ReferenceSurface> surfaces = new Dictionary<Collider, ReferenceSurface>();
+        readonly List<(Renderer Renderer, Bounds Bounds)> framingMeshes = new List<(Renderer, Bounds)>();
         readonly List<Renderer> unknown = new List<Renderer>();
         readonly List<Mesh> baked = new List<Mesh>();
         readonly RaycastHit[] hits = new RaycastHit[128];
@@ -157,8 +158,14 @@ namespace AmmoGraph.Client
                     skin.BakeMesh(mesh);
                 }
                 else if (renderer is MeshRenderer) mesh = renderer.GetComponent<MeshFilter>()?.sharedMesh;
-                else { unknown.Add(renderer); continue; }
+                else
+                {
+                    unknown.Add(renderer);
+                    framingMeshes.Add((renderer, renderer.localBounds));
+                    continue;
+                }
                 if (mesh == null) continue;
+                framingMeshes.Add((renderer, mesh.bounds));
                 if (!mesh.isReadable)
                 {
                     mesh = ReferenceSurface.CanRecoverRigid(renderer, bones) ? ReferenceGpuMesh.CopyPositions(mesh) : null;
@@ -174,6 +181,59 @@ namespace AmmoGraph.Client
                 proxy.sharedMesh = mesh;
                 surfaces.Add(proxy, new ReferenceSurface(renderer, mesh, bones, hasSourceUvs));
             }
+        }
+
+        internal bool TryFrameBounds(Camera camera, out Rect bounds)
+        {
+            var minimum = new Vector2(float.PositiveInfinity, float.PositiveInfinity);
+            var maximum = new Vector2(float.NegativeInfinity, float.NegativeInfinity);
+            foreach (var mesh in framingMeshes)
+            {
+                if (mesh.Renderer == null || !mesh.Renderer.enabled || mesh.Renderer.forceRenderingOff ||
+                    !mesh.Renderer.gameObject.activeInHierarchy) continue;
+                var matrix = mesh.Renderer.localToWorldMatrix;
+                for (int corner = 0; corner < 8; corner++)
+                {
+                    var direction = new Vector3((corner & 1) == 0 ? -1 : 1, (corner & 2) == 0 ? -1 : 1, (corner & 4) == 0 ? -1 : 1);
+                    var local = mesh.Bounds.center + Vector3.Scale(mesh.Bounds.extents, direction);
+                    var point = camera.WorldToViewportPoint(matrix.MultiplyPoint3x4(local));
+                    if (point.z <= camera.nearClipPlane)
+                    {
+                        bounds = default;
+                        return false;
+                    }
+                    minimum = Vector2.Min(minimum, point);
+                    maximum = Vector2.Max(maximum, point);
+                }
+            }
+            bounds = Rect.MinMaxRect(minimum.x, minimum.y, maximum.x, maximum.y);
+            return bounds.width > 0 && bounds.height > 0;
+        }
+
+        internal Vector2 KeepBodyInView(Camera camera, Rect viewport, Rect limits, float scale, Vector2 requested)
+        {
+            var center = Vector2.one * .5f;
+            var closest = requested;
+            float distance = float.PositiveInfinity;
+            foreach (var pair in shapes)
+            {
+                if (pair.Value.Plate != 0) continue;
+                var collider = pair.Key;
+                Vector3 local = collider is BoxCollider box ? box.center : collider is CapsuleCollider capsule ? capsule.center :
+                    collider is SphereCollider sphere ? sphere.center : Vector3.zero;
+                Vector2 anchor = camera.WorldToViewportPoint(collider.transform.TransformPoint(local));
+                anchor = center + (anchor - center) * scale;
+                var min = Vector2.Max(limits.min, viewport.min - anchor);
+                var max = Vector2.Min(limits.max, viewport.max - anchor);
+                if (min.x > max.x || min.y > max.y) continue;
+                var candidate = new Vector2(Mathf.Clamp(requested.x, min.x, max.x), Mathf.Clamp(requested.y, min.y, max.y));
+                float currentDistance = (candidate - requested).sqrMagnitude;
+                if (currentDistance == 0) return requested;
+                if (currentDistance >= distance) continue;
+                closest = candidate;
+                distance = currentDistance;
+            }
+            return closest;
         }
 
         internal PreciseTargetSelection Pick(Ray ray, InventoryEquipment equipment, string revision, out string zone, ReferencePickReport report = null, Func<Vector3, ReferenceDepth> depth = null)
@@ -351,6 +411,7 @@ namespace AmmoGraph.Client
             foreach (Transform child in visualRoot.transform) { child.gameObject.SetActive(false); Object.Destroy(child.gameObject); }
             foreach (var mesh in baked) Object.Destroy(mesh);
             baked.Clear(); surfaces.Clear(); unknown.Clear();
+            framingMeshes.Clear();
         }
 
         public void Dispose()
