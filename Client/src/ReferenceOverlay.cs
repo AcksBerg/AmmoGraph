@@ -39,15 +39,27 @@ namespace AmmoGraph.Client
             Commands.DrawMesh(mesh, matrix, material, 0, 0, color);
         }
 
-        internal void DrawMarker(Transform actor, PreciseTargetSelection target)
+        internal void DrawMarker(Transform actor, PreciseTargetSelection target, Transform view, float zoom)
         {
             if (marker == null) marker = MarkerMesh();
             var point = target.MarkerAnchor;
             var direction = target.RayDirection;
             var outward = -new Vector3(direction.X, direction.Y, direction.Z).normalized;
             var center = new Vector3(point.X, point.Y, point.Z) + outward * .001f;
-            Draw(marker, actor.localToWorldMatrix * Matrix4x4.TRS(center, Quaternion.FromToRotation(Vector3.forward, outward),
-                Vector3.one), new Color32(228, 71, 64, 255));
+            var matrix = actor.localToWorldMatrix * Matrix4x4.TRS(center, Quaternion.FromToRotation(Vector3.forward, outward), Vector3.one);
+            if (zoom > 1)
+            {
+                // Scale the image around the anchor's sightline while preserving marker depth and perspective.
+                var anchor = view.InverseTransformPoint(matrix.GetColumn(3));
+                float inverseZoom = 1 / zoom;
+                var correction = Matrix4x4.identity;
+                correction.m00 = correction.m11 = inverseZoom;
+                correction.m02 = (1 - inverseZoom) * anchor.x / anchor.z;
+                correction.m12 = (1 - inverseZoom) * anchor.y / anchor.z;
+                matrix = view.localToWorldMatrix * Matrix4x4.Translate(anchor) * correction * Matrix4x4.Translate(-anchor) *
+                    view.worldToLocalMatrix * matrix;
+            }
+            Draw(marker, matrix, new Color32(228, 71, 64, 255));
         }
 
         internal void DrawOutline(Collider[] shapes, Transform actor, Color ink)

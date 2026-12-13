@@ -14,6 +14,6 @@ The native simulator uses a static reference pose and immediate damage. It requi
 
 If the Fika server enforces client mod matching, include `com.acksberg.ammograph` in its existing optional client mods list. The connected fixture used this policy. The client participates only in local out-of-raid presentation and simulation. The server continues to host the browser graph for players without the client component. [Fika and raid evidence](docs/phases/phase-8/validation.md#connected-fika)
 
-## Private development candidate
+## Plates Overhaul
 
-The supplied Realism Common Lib `v1.0.0-test1` bundle with Plates Overhaul 0.1.0 supplied compound plates and modified body colliders to the development candidate. The isolated native simulator requires **Enable Diagnostic Logging** to be off in Plates Overhaul. This compatibility evidence applies to the specific supplied assemblies and includes the prepatcher and both matching server modules. [Implementation and dependencies](docs/phases/update-1.1.0/implementation.md)
+The Realism Common Lib `v1.0.0-test1` bundle with Plates Overhaul 0.1.0 was verified with its prepatcher and matching server modules. These mods are optional. With **Enable Shape Editor** on, the open Reference Target follows changes to the effective geometry. Select a fresh hit point after editing the shape before running a simulation. The isolated native simulator requires **Enable Diagnostic Logging** to be off in Plates Overhaul. [Implementation and dependencies](docs/phases/update-1.1.0/implementation.md)

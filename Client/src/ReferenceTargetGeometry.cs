@@ -13,28 +13,42 @@ namespace AmmoGraph.Client
     {
         const int PickLayer = 2;
         const float MatrixTolerance = .001f;
+        // A circumscribed octagon bounds the entire yaw orbit between its vertices.
+        const float OrbitCorner = .4142135624f;
+        static readonly Vector2[] OrbitOffsets =
+        {
+            new Vector2(1, OrbitCorner), new Vector2(OrbitCorner, 1), new Vector2(-OrbitCorner, 1), new Vector2(-1, OrbitCorner),
+            new Vector2(-1, -OrbitCorner), new Vector2(-OrbitCorner, -1), new Vector2(OrbitCorner, -1), new Vector2(1, -OrbitCorner)
+        };
         readonly MenuPlayerPoser poser;
         readonly PhysicsScene physics;
-        readonly NativeHitZoneCatalog catalog;
-        readonly GameObject nativeRoot, visualRoot;
+        readonly GameObject visualRoot;
+        GameObject nativeRoot;
         readonly Dictionary<Transform, Matrix4x4> bones = new Dictionary<Transform, Matrix4x4>();
-        readonly Dictionary<Collider, Shape> shapes = new Dictionary<Collider, Shape>();
+        Dictionary<Collider, Shape> shapes = new Dictionary<Collider, Shape>();
         readonly Dictionary<Collider, ReferenceSurface> surfaces = new Dictionary<Collider, ReferenceSurface>();
         readonly List<(Renderer Renderer, Bounds Bounds)> framingMeshes = new List<(Renderer, Bounds)>();
+        readonly List<(Collider Collider, Vector3 Center, Vector3 WorldCenter, Rect Orbit)> framingAnchors =
+            new List<(Collider, Vector3, Vector3, Rect)>();
         readonly List<Renderer> unknown = new List<Renderer>();
         readonly List<Mesh> baked = new List<Mesh>();
         readonly RaycastHit[] hits = new RaycastHit[128];
+        Matrix4x4 framingProjection;
+        Vector3[] framingVertices;
+        Vector3 framingPivot;
+        Rect rotationBounds;
+        bool hasRotationBounds;
         internal Vector3 AxisOffset { get; private set; }
         internal int BoneCount => bones.Count;
         internal int ShapeCount => shapes.Count;
         internal int SurfaceCount => surfaces.Count;
         internal int BakedMeshCount => baked.Count;
-        internal NativeHitZoneCatalog Catalog => catalog;
+        internal NativeHitZoneCatalog Catalog { get; private set; }
 
         internal ReferenceTargetGeometry(MenuPlayerPoser poser, NativeHitZoneCatalog catalog)
         {
             this.poser = poser;
-            this.catalog = catalog;
+            Catalog = catalog;
             physics = poser.gameObject.scene.GetPhysicsScene();
             if (!physics.IsValid() || physics.Equals(Physics.defaultPhysicsScene) ||
                 (BallisticsCalculatorConstants.HitMask & (1 << PickLayer)) != 0)
@@ -83,18 +97,7 @@ namespace AmmoGraph.Client
             }
             if (BoneCount != 76 || ShapeCount != 39 || shapes.Values.Select(shape => shape.Identity).Distinct().Count() != 39)
                 throw new NotSupportedException("The installed reference rig differs from the verified binding");
-            if (catalog.EffectiveRevision != null || catalog.HasCompoundGeometry)
-            {
-                foreach (Transform child in nativeRoot.transform)
-                {
-                    child.gameObject.SetActive(false);
-                    Object.Destroy(child.gameObject);
-                }
-                shapes.Clear();
-                catalog.BuildReference(nativeRoot.transform, (collider, zone, identity) => shapes.Add(collider, new Shape(zone, identity)));
-                if (shapes.Count < 39 || shapes.Values.Select(shape => shape.Identity).Distinct().Count() != shapes.Count)
-                    throw new NotSupportedException("The effective reference collider inventory cannot be bound");
-            }
+            if (Catalog.EffectiveRevision != null || Catalog.HasCompoundGeometry) ReplaceCatalog(Catalog);
             foreach (var animator in poser.GetComponentsInChildren<Animator>(true)) animator.enabled = false;
             foreach (var behaviour in poser.GetComponentsInChildren<MonoBehaviour>(true))
             {
@@ -111,6 +114,32 @@ namespace AmmoGraph.Client
                 bone.Key.localScale = local.lossyScale;
             }
             VerifyPose();
+        }
+
+        internal void ReplaceCatalog(NativeHitZoneCatalog catalog)
+        {
+            var replacement = Node("Reference native primitives", poser.transform);
+            replacement.SetActive(false);
+            var staged = new Dictionary<Collider, Shape>();
+            try
+            {
+                catalog.BuildReference(replacement.transform, (collider, zone, identity) => staged.Add(collider, new Shape(zone, identity)));
+                if (staged.Count < 39 || staged.Values.Select(shape => shape.Identity).Distinct().Count() != staged.Count)
+                    throw new NotSupportedException("The effective reference collider inventory cannot be bound");
+            }
+            catch
+            {
+                Object.Destroy(replacement);
+                throw;
+            }
+            nativeRoot.SetActive(false);
+            Object.Destroy(nativeRoot);
+            nativeRoot = replacement;
+            shapes = staged;
+            Catalog = catalog;
+            framingAnchors.Clear();
+            hasRotationBounds = false;
+            nativeRoot.SetActive(true);
         }
 
         static Dictionary<string, Transform> Rig(Transform parent)
@@ -183,10 +212,8 @@ namespace AmmoGraph.Client
             }
         }
 
-        internal bool TryFrameBounds(Camera camera, out Rect bounds)
+        IEnumerable<Vector3> FrameCorners()
         {
-            var minimum = new Vector2(float.PositiveInfinity, float.PositiveInfinity);
-            var maximum = new Vector2(float.NegativeInfinity, float.NegativeInfinity);
             foreach (var mesh in framingMeshes)
             {
                 if (mesh.Renderer == null || !mesh.Renderer.enabled || mesh.Renderer.forceRenderingOff ||
@@ -196,42 +223,96 @@ namespace AmmoGraph.Client
                 {
                     var direction = new Vector3((corner & 1) == 0 ? -1 : 1, (corner & 2) == 0 ? -1 : 1, (corner & 4) == 0 ? -1 : 1);
                     var local = mesh.Bounds.center + Vector3.Scale(mesh.Bounds.extents, direction);
-                    var point = camera.WorldToViewportPoint(matrix.MultiplyPoint3x4(local));
-                    if (point.z <= camera.nearClipPlane)
-                    {
-                        bounds = default;
-                        return false;
-                    }
-                    minimum = Vector2.Min(minimum, point);
-                    maximum = Vector2.Max(maximum, point);
+                    yield return matrix.MultiplyPoint3x4(local);
                 }
             }
-            bounds = Rect.MinMaxRect(minimum.x, minimum.y, maximum.x, maximum.y);
+        }
+
+        static Rect ProjectBounds(Camera camera, IEnumerable<Vector3> vertices)
+        {
+            var minimum = new Vector2(float.PositiveInfinity, float.PositiveInfinity);
+            var maximum = new Vector2(float.NegativeInfinity, float.NegativeInfinity);
+            foreach (var vertex in vertices)
+            {
+                var point = camera.WorldToViewportPoint(vertex);
+                if (point.z <= camera.nearClipPlane) return default;
+                minimum = Vector2.Min(minimum, point);
+                maximum = Vector2.Max(maximum, point);
+            }
+            return minimum.x <= maximum.x ? Rect.MinMaxRect(minimum.x, minimum.y, maximum.x, maximum.y) : default;
+        }
+
+        internal bool TryFrameBounds(Camera camera, out Rect bounds)
+        {
+            bounds = ProjectBounds(camera, FrameCorners());
+            return bounds.width > 0 && bounds.height > 0;
+        }
+
+        static IEnumerable<Vector3> Orbit(Vector3 vertex, Vector3 pivot)
+        {
+            float radius = new Vector2(vertex.x - pivot.x, vertex.z - pivot.z).magnitude;
+            foreach (var offset in OrbitOffsets)
+                yield return new Vector3(pivot.x + offset.x * radius, vertex.y, pivot.z + offset.y * radius);
+        }
+
+        internal bool TryRotationBounds(Camera camera, out Rect bounds)
+        {
+            if (framingVertices == null)
+            {
+                framingPivot = poser.transform.TransformPoint(AxisOffset);
+                framingVertices = FrameCorners().SelectMany(vertex => Orbit(vertex, framingPivot)).ToArray();
+            }
+            if (framingAnchors.Count == 0)
+            {
+                foreach (var pair in shapes)
+                {
+                    if (pair.Value.Plate != 0) continue;
+                    var collider = pair.Key;
+                    Vector3 center = collider is BoxCollider box ? box.center : collider is CapsuleCollider capsule ? capsule.center :
+                        collider is SphereCollider sphere ? sphere.center : Vector3.zero;
+                    framingAnchors.Add((collider, center, collider.transform.TransformPoint(center), default));
+                }
+            }
+            if (!hasRotationBounds || framingProjection != camera.projectionMatrix)
+            {
+                rotationBounds = ProjectBounds(camera, framingVertices);
+                for (int i = 0; i < framingAnchors.Count; i++)
+                {
+                    var anchor = framingAnchors[i];
+                    anchor.Orbit = ProjectBounds(camera, Orbit(anchor.WorldCenter, framingPivot));
+                    framingAnchors[i] = anchor;
+                }
+                framingProjection = camera.projectionMatrix;
+                hasRotationBounds = true;
+            }
+            bounds = rotationBounds;
             return bounds.width > 0 && bounds.height > 0;
         }
 
         internal Vector2 KeepBodyInView(Camera camera, Rect viewport, Rect limits, float scale, Vector2 requested)
         {
-            var center = Vector2.one * .5f;
             var closest = requested;
-            float distance = float.PositiveInfinity;
-            foreach (var pair in shapes)
+            float nearestY = float.PositiveInfinity, nearestX = float.PositiveInfinity;
+            foreach (var anchor in framingAnchors)
             {
-                if (pair.Value.Plate != 0) continue;
-                var collider = pair.Key;
-                Vector3 local = collider is BoxCollider box ? box.center : collider is CapsuleCollider capsule ? capsule.center :
-                    collider is SphereCollider sphere ? sphere.center : Vector3.zero;
-                Vector2 anchor = camera.WorldToViewportPoint(collider.transform.TransformPoint(local));
-                anchor = center + (anchor - center) * scale;
-                var min = Vector2.Max(limits.min, viewport.min - anchor);
-                var max = Vector2.Min(limits.max, viewport.max - anchor);
-                if (min.x > max.x || min.y > max.y) continue;
-                var candidate = new Vector2(Mathf.Clamp(requested.x, min.x, max.x), Mathf.Clamp(requested.y, min.y, max.y));
-                float currentDistance = (candidate - requested).sqrMagnitude;
-                if (currentDistance == 0) return requested;
-                if (currentDistance >= distance) continue;
-                closest = candidate;
-                distance = currentDistance;
+                // Use the entire orbit vertically. Horizontal correction can still expose a limb in its current view.
+                float minY = Mathf.Max(limits.yMin, viewport.yMin - (.5f + (anchor.Orbit.yMin - .5f) * scale));
+                float maxY = Mathf.Min(limits.yMax, viewport.yMax - (.5f + (anchor.Orbit.yMax - .5f) * scale));
+                if (minY > maxY) continue;
+                float y = Mathf.Clamp(requested.y, minY, maxY);
+                float vertical = Mathf.Abs(y - requested.y);
+                if (vertical > nearestY) continue;
+                float x = camera.WorldToViewportPoint(anchor.Collider.transform.TransformPoint(anchor.Center)).x;
+                x = .5f + (x - .5f) * scale;
+                float minX = Mathf.Clamp(viewport.xMin - x, limits.xMin, limits.xMax);
+                float maxX = Mathf.Clamp(viewport.xMax - x, limits.xMin, limits.xMax);
+                x = Mathf.Clamp(requested.x, minX, maxX);
+                float horizontal = Mathf.Abs(x - requested.x);
+                if (vertical == 0 && horizontal == 0) return requested;
+                if (vertical == nearestY && horizontal >= nearestX) continue;
+                closest = new Vector2(x, y);
+                nearestY = vertical;
+                nearestX = horizontal;
             }
             return closest;
         }
@@ -275,7 +356,7 @@ namespace AmmoGraph.Client
             }
             var confirmed = shapes[body.collider];
             zone = confirmed.Zone;
-            return new PreciseTargetSelection(PreciseTargetSelection.CurrentVersion, NativeHitZoneCatalog.Pose, catalog.GeometryDigest,
+            return new PreciseTargetSelection(PreciseTargetSelection.CurrentVersion, NativeHitZoneCatalog.Pose, Catalog.GeometryDigest,
                 Point(poser.transform.InverseTransformPoint(ray.origin)), Point(poser.transform.InverseTransformDirection(ray.direction).normalized),
                 confirmed.Identity, Point(body.collider.transform.InverseTransformPoint(body.point)),
                 Point(poser.transform.InverseTransformPoint(surface.point)), revision);
@@ -412,6 +493,9 @@ namespace AmmoGraph.Client
             foreach (var mesh in baked) Object.Destroy(mesh);
             baked.Clear(); surfaces.Clear(); unknown.Clear();
             framingMeshes.Clear();
+            framingAnchors.Clear();
+            framingVertices = null;
+            hasRotationBounds = false;
         }
 
         public void Dispose()

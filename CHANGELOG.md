@@ -1,10 +1,12 @@
 # Changelog
 
-## Unreleased
+## 1.1.0
 
 - The four native item shortcuts can be toggled independently in the F12 Context Menu section. Changes apply at the next menu opening.
-- The Reference Target has blue plate outlines, optional pink insert outlines, mouse-wheel zoom and right-drag panning. F12 controls preview brightness and whether the insert outline checkbox is shown. The camera icon in the upper-right corner resets the view. A spatial red ring and stem mark the confirmed point.
-- The optional Plates Overhaul test release supplies its loaded compound plate and body shapes to the isolated Reference Target, coverage and native flight paths.
+- The Reference Target can show armor plates in blue and integrated inserts in pink. Insert outlines follow the body hit zones they protect. They are hidden by default and can be enabled in the F12 Reference Target settings. Compound plates show their outer contours, including angled edges.
+- Scroll to zoom and drag with the right mouse button to pan the Reference Target. The camera icon in the upper-right corner resets the view. F12 controls preview brightness, which defaults to 210%.
+- A red 3D hit marker makes the selected point easier to see. It stays the same size on screen when zooming and disappears when its anchor is obscured.
+- With the verified Plates Overhaul release and its Shape Editor enabled, live geometry edits update the open Reference Target. The updated geometry is also used for coverage and native simulations after selecting a fresh hit point.
 - If Plates Overhaul diagnostic logging prevents a simulation, AmmoGraph points to the exact setting in the F12 menu.
 
 ## 1.0.1

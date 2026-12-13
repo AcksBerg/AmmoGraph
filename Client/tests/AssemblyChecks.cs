@@ -250,9 +250,15 @@ internal static class AssemblyChecks
         Calls(target.Methods.Single(method => method.Name == "ShowForQuery"), "Show");
         Calls(target.Methods.Single(method => method.Name == "Pick"), "ShowForQuery", "HideIdleModel");
         Calls(target.Methods.Single(method => method.Name == "Tick"), "Draw", "HideIdleModel");
+        Calls(target.Methods.Single(method => method.Name == "Tick"), "TakeChange", "VerifyCurrentGeometry");
+        Calls(target.Methods.Single(method => method.Name == "VerifyCurrentGeometry"), "ReplaceCatalog", "ClearOutlines");
+        var replace = addon.GetType("AmmoGraph.Client.ReferenceTargetGeometry").Methods.Single(method => method.Name == "ReplaceCatalog");
+        Calls(replace, "BuildReference", "SetActive", "Destroy");
+        Require(References(replace).All(call => call.Name != "RefreshMeshes" && call.Name != "Bind"),
+            "live plate edits retire only the owned native collider hierarchy");
         Calls(target.Methods.Single(method => method.Name == "PrepareOverlays"),
             "FrameCharacter", "CanShow", "DrawMarker", "EquippedPlateShapes", "IntegratedOutlines", "GroupBy", "Any", "DrawOutline");
-        Calls(target.Methods.Single(method => method.Name == "FrameCharacter"), "TryFrameBounds", "KeepBodyInView", "Frame");
+        Calls(target.Methods.Single(method => method.Name == "FrameCharacter"), "TryRotationBounds", "KeepBodyInView", "Frame");
         var overlayPredicates = Methods(target).Where(method => method.HasBody && method.Name.StartsWith("<PrepareOverlays>", StringComparison.Ordinal))
             .SelectMany(References).Select(call => call.Name).ToArray();
         Require(overlayPredicates.Contains("PlateVisible") && overlayPredicates.Contains("IntegratedVisible"),

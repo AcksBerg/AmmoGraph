@@ -3,6 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
+using System.Threading;
 using BepInEx.Bootstrap;
 using BepInEx.Configuration;
 using EFT;
@@ -58,6 +59,54 @@ namespace AmmoGraph.Client
             if (setup?.Module.ModuleVersionId != EftBindings.VerifiedModule || !ExactPatch(setup, assembly, "PlateSetupPatch", true, true))
                 throw Unsupported("Player.SetupHitColliders has an unexpected patch layout");
             return new PlateOverhaulLayout(assembly);
+        }
+
+        internal static ShapeEditorChanges WatchShapeEditor()
+        {
+            if (verified == null || !Chainloader.PluginInfos.TryGetValue(PluginGuid, out var plugin) ||
+                plugin.Instance.GetType().Assembly != verified) return null;
+            var config = plugin.Instance.Config;
+            return config.TryGetEntry(ShapeEditorChanges.Section, "Enable Shape Editor", out ConfigEntry<bool> enabled)
+                ? new ShapeEditorChanges(config, enabled) : null;
+        }
+
+        internal sealed class ShapeEditorChanges : IDisposable
+        {
+            internal const string Section = "Dev - Plate Shape Editor";
+            const float RefreshInterval = .1f;
+            readonly ConfigFile config;
+            readonly ConfigEntry<bool> enabled;
+            int pending;
+            float nextRead;
+
+            internal ShapeEditorChanges(ConfigFile config, ConfigEntry<bool> enabled)
+            {
+                this.config = config;
+                this.enabled = enabled;
+                config.SettingChanged += Changed;
+            }
+
+            void Changed(object sender, SettingChangedEventArgs args)
+            {
+                var entry = args.ChangedSetting.Definition;
+                if (!enabled.Value || entry.Section != Section) return;
+                string key = entry.Key;
+                if (key == enabled.Definition.Key || key == "Add Box" || key == "Delete Box" || key == "Reload From File" ||
+                    key == "Remove Vanilla Children" || key.StartsWith("Position ", StringComparison.Ordinal) ||
+                    key.StartsWith("Rotation ", StringComparison.Ordinal) || key.StartsWith("Size ", StringComparison.Ordinal))
+                    Interlocked.Exchange(ref pending, 1);
+            }
+
+            // Read the live store from the preview tick after the editor's synchronous handlers have returned.
+            internal bool TakeChange(float now)
+            {
+                if (now < nextRead || Volatile.Read(ref pending) == 0) return false;
+                Interlocked.Exchange(ref pending, 0);
+                nextRead = now + RefreshInterval;
+                return true;
+            }
+
+            public void Dispose() => config.SettingChanged -= Changed;
         }
 
         internal static bool VerifiedIdleDiagnostic(MethodInfo method, string patch, bool prefix)

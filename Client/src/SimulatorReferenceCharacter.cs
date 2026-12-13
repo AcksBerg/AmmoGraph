@@ -332,6 +332,7 @@ namespace AmmoGraph.Client
             if (characterPreview?.GeometryDigest is string digest && application.State.Simulation.ObserveTargetGeometry(digest))
             {
                 InvalidateCoverage();
+                DrawCoverageRows();
                 application.QueueGraphSave();
             }
             if (referenceStatus == null) return;

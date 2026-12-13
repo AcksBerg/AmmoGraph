@@ -41,6 +41,7 @@ namespace AmmoGraph.Client
         readonly InventoryEquipment equipment;
         readonly bool hideout;
         ReferenceTargetGeometry geometry;
+        PlateOverhaulLayout.ShapeEditorChanges plateEditor;
         ReferenceOverlay overlay;
         Collider[] plateShapes = Array.Empty<Collider>();
         Collider[][] outlinePlates = Array.Empty<Collider[]>();
@@ -218,6 +219,7 @@ namespace AmmoGraph.Client
                 model.Show(host);
                 var elapsed = Stopwatch.StartNew();
                 geometry = new ReferenceTargetGeometry(poser, editor.Adapter().GetCatalog());
+                plateEditor = PlateOverhaulLayout.WatchShapeEditor();
                 GeometryMilliseconds = elapsed.Elapsed.TotalMilliseconds;
                 Center();
                 MarkApplied(draft);
@@ -294,18 +296,20 @@ namespace AmmoGraph.Client
                 MarkApplied(desired);
             }
             var size = image.rectTransform.rect.size;
-            if (!dirty && drawnSize == size && !(markerCheckPending && Time.unscaledTime >= markerStableAt))
+            bool needsDraw = dirty || drawnSize != size || markerCheckPending && Time.unscaledTime >= markerStableAt;
+            bool editorChanged = plateEditor?.TakeChange(Time.unscaledTime) == true;
+            if (!needsDraw && !editorChanged)
             {
                 if (DrawCount > 0 && !rendering.HasImage && !host.activeSelf)
                     Fail(new NotSupportedException("A foreign camera overlaps the reference preview"));
                 return;
             }
-            drawnSize = size;
-            dirty = false;
             try
             {
+                if (!VerifyCurrentGeometry() && !needsDraw) return;
+                drawnSize = size;
+                dirty = false;
                 if (!host.activeSelf) model.Show(host);
-                VerifyCurrentGeometry();
                 if (overlay == null) overlay = new ReferenceOverlay();
                 bool completed = rendering.Draw(overlay.Commands, PrepareOverlays);
                 DrawAttempts++;
@@ -537,13 +541,13 @@ namespace AmmoGraph.Client
             markerCheckPending = false;
             if (target != null && desired.TargetMatchesEquipment && target.GeometryDigest == geometry.Catalog.GeometryDigest &&
                 geometry.CanShow(camera, target.MarkerAnchor, out _, rendering.RayForRenderTexel, MarkerDepth))
-                overlay.DrawMarker(poser.transform, target);
+                overlay.DrawMarker(poser.transform, target, camera.transform, zoom);
         }
 
         void FrameCharacter()
         {
             rendering.Frame(defaultFieldOfView, Vector2.zero);
-            if (!geometry.TryFrameBounds(camera, out var modelBounds))
+            if (!geometry.TryRotationBounds(camera, out var modelBounds))
             {
                 pan = Vector2.zero;
                 return;
@@ -586,15 +590,13 @@ namespace AmmoGraph.Client
             }
         }
 
-        void VerifyCurrentGeometry()
+        bool VerifyCurrentGeometry()
         {
             var catalog = editor.Adapter().GetCatalog();
-            if (ReferenceEquals(catalog, geometry.Catalog)) return;
-            geometry.Dispose();
-            geometry = null;
+            if (ReferenceEquals(catalog, geometry.Catalog)) return false;
+            geometry.ReplaceCatalog(catalog);
             ClearOutlines();
-            geometry = new ReferenceTargetGeometry(poser, catalog);
-            Center();
+            return true;
         }
 
         ReferenceDepth MarkerDepth(Vector3 point)
@@ -615,6 +617,8 @@ namespace AmmoGraph.Client
         {
             if (disposed) return;
             disposed = true;
+            plateEditor?.Dispose();
+            plateEditor = null;
             host.SetActive(false);
             rendering.Dispose();
             overlay?.Dispose();
