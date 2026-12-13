@@ -7,7 +7,7 @@ namespace AmmoGraph.Client
         internal const string Section = "Reference Target";
         internal const string BrightnessKey = "Brightness (%)";
         internal const string InsertOutlineKey = "Show insert outline toggle";
-        internal const int DefaultBrightnessPercent = 70;
+        internal const int DefaultBrightnessPercent = 210;
         internal const float DefaultBrightness = DefaultBrightnessPercent / 100f;
 
         readonly ConfigEntry<int> brightness;

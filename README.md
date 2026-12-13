@@ -23,7 +23,7 @@ Back up the two mod directories and `BepInEx/config/AmmoGraph.Client` before rep
 
 The native addon retires its work before playable raid gameplay. The read-only browser graph remains available from the SPT server. The client requests reference data only from the active SPT backend using the existing authenticated session. AmmoGraph provides no analytics or external runtime services.
 
-The F12 **Context Menu** section can independently hide the ammunition, ammunition box, magazine and protection shortcuts. The F12 **Reference Target** section sets preview brightness from 35% to 300%, with a default of 70%, and optionally shows the pink insert outline checkbox above the blue plate outline checkbox. Both F12 settings are stored in `BepInEx/config/com.acksberg.ammograph.cfg`. Scroll inside the viewer to zoom, drag with the right mouse button to pan, and drag with the left mouse button to rotate. The camera icon at the upper right restores the original framing and rotation. The red marker stays on the confirmed impact point.
+The F12 **Context Menu** section can independently hide the ammunition, ammunition box, magazine and protection shortcuts. The F12 **Reference Target** section sets preview brightness from 35% to 300%, with a default of 210%, and optionally shows the pink insert outline checkbox above the blue plate outline checkbox. Both F12 settings are stored in `BepInEx/config/com.acksberg.ammograph.cfg`. Scroll inside the viewer to zoom, drag with the right mouse button to pan, and drag with the left mouse button to rotate. The camera icon at the upper right restores the original framing and rotation. The red marker stays on the confirmed impact point.
 
 ## Remove AmmoGraph
 

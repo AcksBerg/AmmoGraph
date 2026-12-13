@@ -20,8 +20,8 @@ internal static class DiagnosticSettingsChecks
             .Invoke(null, new object[] { Path.ChangeExtension(args[0], "exe"), null, null, null });
         var config = new ConfigFile(args[0], false);
         var target = new ReferenceTargetSettings(config);
-        Check(target.Brightness == .70f && !target.ShowInsertOutlineToggle, "Reference lighting defaults to 70% with the insert toggle hidden");
-        var brightness = config.Bind(ReferenceTargetSettings.Section, ReferenceTargetSettings.BrightnessKey, 70);
+        Check(target.Brightness == 2.10f && !target.ShowInsertOutlineToggle, "Reference lighting defaults to 210% with the insert toggle hidden");
+        var brightness = config.Bind(ReferenceTargetSettings.Section, ReferenceTargetSettings.BrightnessKey, 210);
         var inserts = config.Bind(ReferenceTargetSettings.Section, ReferenceTargetSettings.InsertOutlineKey, false);
         brightness.Value = 20;
         Check(target.Brightness == .35f, "Reference lighting uses the existing lower bound");
@@ -58,11 +58,12 @@ internal static class DiagnosticSettingsChecks
         var legacy = new DiagnosticSettings(config, true);
         Check(legacy.Lifecycle && !legacy.Performance && !legacy.Resources && !legacy.Icons, "Legacy launch flag enables lifecycle only");
         mode.Value = DiagnosticStartupMode.ReferenceOnly;
+        brightness.Value = 70;
         config.Save();
         Check(new DiagnosticSettings(new ConfigFile(args[0], false), false).Mode == DiagnosticStartupMode.ReferenceOnly,
             "Saved selection reloads on restart");
         var restoredTarget = new ReferenceTargetSettings(new ConfigFile(args[0], false));
-        Check(restoredTarget.Brightness == 1.25f && restoredTarget.ShowInsertOutlineToggle, "Reference Target settings reload on restart");
+        Check(restoredTarget.Brightness == .70f && restoredTarget.ShowInsertOutlineToggle, "Saved Reference Target settings take precedence over defaults");
         File.Delete(args[0]);
         Console.WriteLine(checks + " configuration checks passed (" + DiagnosticSettings.Build + ")");
     }

@@ -13,6 +13,7 @@ The authorized scope covers live native context shortcuts, Reference Target plat
 - In dev.5 and dev.6 the brightness control used the supplied light-bulb SVG. A transparent 72 px raster of that artwork was embedded in those DLLs, tinted by the UI and released when the reference view closed.
 - In dev.6 the camera reset is a square icon button in the upper-right corner of the viewer. It uses the supplied `Client/assets/camera-reset-objektiv.svg` through the same embedded texture path as the brightness control.
 - In dev.7 the F12 **Reference Target** settings control brightness and insert-outline availability. The lighting multiplier defaults to 70% with a 35–300% range. The former workspace brightness does not set the new F12 value. The insert checkbox is hidden by default and appears above the plate checkbox when enabled. Hiding it hides the pink outlines and retains any explicit workspace selection. The plate checkbox stays at the bottom. The camera icon tooltip is anchored directly under the button.
+- In dev.8 the brightness default is 210%, corresponding to 70% of the 300% maximum. The 35–300% range and saved F12 values are preserved.
 
 ## Native inserts and plates
 
