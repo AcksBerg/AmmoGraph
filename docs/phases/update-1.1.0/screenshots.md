@@ -27,3 +27,8 @@ A readable capture of the F12 settings remains open. ConfigurationManager opened
 ## dev.6 camera reset icon
 
 - [Upper-right camera reset icon](screenshots/dev.6/camera-reset-icon.png) shows the reset beside the viewer's top-right edge, with the brightness control at top left.
+
+## dev.7 Reference Target settings
+
+- [Default outline controls](screenshots/dev.7/plates-only.png) shows the plate checkbox aligned to the bottom while the insert checkbox is hidden.
+- [Camera tooltip and both outline controls](screenshots/dev.7/reset-tooltip.png) shows the tooltip directly under the camera icon and the enabled insert checkbox above the plate checkbox.

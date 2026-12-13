@@ -39,6 +39,7 @@ namespace AmmoGraph.Client
         public ClientText Text => new ClientText(Language, Reference.Catalog);
         public ReferenceState Reference { get; private set; } = new ReferenceState(ReferenceStatus.Offline);
         public ApplicationState State { get; private set; }
+        internal ReferenceTargetSettings ReferenceTargetSettings { get; }
         public StorageStatus? InitialStorageStatus { get; private set; }
         public bool NativeAssemblySupported => LocalTemplateData.NativeSupported;
         public string NativeAvailabilityIssue => !NativeAssemblySupported ? "Native.UnsupportedAssembly" :
@@ -50,9 +51,10 @@ namespace AmmoGraph.Client
 
         internal ClientApplication(string directory, bool observeGame = true, bool referenceEnabled = true, bool nativeEnabled = true,
             WorkspaceLoad retained = null, SimulationResult lastResult = null, bool commitRetainedWorkspace = false,
-            Func<bool> admitted = null)
+            Func<bool> admitted = null, ReferenceTargetSettings referenceTargetSettings = null)
         {
             this.admitted = admitted;
+            ReferenceTargetSettings = referenceTargetSettings;
             if (!IsAdmitted) throw new InvalidOperationException("Workspace initialization requires the active Character menu.");
             this.referenceEnabled = referenceEnabled && observeGame;
             this.nativeEnabled = nativeEnabled && observeGame;

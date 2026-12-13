@@ -13,9 +13,9 @@ namespace AmmoGraph.Client
     internal sealed partial class SimulatorEditorView
     {
         RawImage referenceImage;
-        Texture2D referenceBrightnessIcon;
         Texture2D referenceResetIcon;
         TextMeshProUGUI referenceStatus;
+        RectTransform referenceOutlinePanel, referenceInsertOutline;
         ReferenceTargetPreview characterPreview;
         bool referenceUnavailable, referenceClickRejected;
         bool ShowReferenceCharacter => !referenceUnavailable && application.NativeAvailabilityIssue == null;
@@ -189,7 +189,7 @@ namespace AmmoGraph.Client
             }
             else referenceImage.transform.SetParent(space, false);
             GraphUi.Anchor(referenceImage.rectTransform, 0, 0, 1, 1, 5, 5, -5, -5);
-            DrawReferenceCameraControls(space);
+            DrawReferenceCameraReset(space);
 
             var display = GraphUi.Rect("Selected reference location", space);
             GraphUi.Anchor(display, 0, 0, .54f, 0, 6, 6, 0, 31);
@@ -198,16 +198,19 @@ namespace AmmoGraph.Client
             referenceStatus.raycastTarget = false;
             referenceStatus.overflowMode = TextOverflowModes.Ellipsis;
 
-            var outlines = GraphUi.Rect("Reference protection outlines", space);
-            GraphUi.Anchor(outlines, .54f, 0, 1, 0, 3, 6, -6, 58);
-            GraphUi.Paint(outlines, new Color32(16, 20, 22, 216));
-            ReferenceOutlineToggle(outlines, "Show Plate Outline", "Editor.ShowPlateOutline", 27, ReferenceOverlay.PlateColor,
+            referenceOutlinePanel = GraphUi.Rect("Reference protection outlines", space);
+            GraphUi.Paint(referenceOutlinePanel, new Color32(16, 20, 22, 216));
+            ReferenceOutlineToggle(referenceOutlinePanel, "Show Plate Outline", "Editor.ShowPlateOutline", 2, ReferenceOverlay.PlateColor,
                 application.State.ShowPlateOutline, value => application.State.ShowPlateOutline = value);
-            ReferenceOutlineToggle(outlines, "Show Integrated Outline", "Editor.ShowIntegratedOutline", 2, NativeSimulationPlot.LatestColor,
+            referenceInsertOutline = ReferenceOutlineToggle(referenceOutlinePanel, "Show Integrated Outline", "Editor.ShowIntegratedOutline", 27,
+                NativeSimulationPlot.LatestColor,
                 application.State.ShowIntegratedOutline, value => application.State.ShowIntegratedOutline = value);
+            referenceInsertOutline.gameObject.SetActive(false);
+            GraphUi.Anchor(referenceOutlinePanel, .54f, 0, 1, 0, 3, 6, -6, 33);
+            ApplyReferenceSettings();
         }
 
-        void ReferenceOutlineToggle(RectTransform parent, string name, string caption, float bottom, Color ink, bool initial, Action<bool> change)
+        RectTransform ReferenceOutlineToggle(RectTransform parent, string name, string caption, float bottom, Color ink, bool initial, Action<bool> change)
         {
             var control = GraphUi.Rect(name, parent);
             GraphUi.Anchor(control, 0, 0, 1, 0, 4, bottom, -3, bottom + 22);
@@ -231,70 +234,55 @@ namespace AmmoGraph.Client
             {
                 checkmark.enabled = value;
                 change(value);
-                characterPreview?.SetProtectionOutlines(application.State.ShowPlateOutline, application.State.ShowIntegratedOutline);
+                ApplyReferenceSettings();
                 application.QueueGraphSave();
             });
+            return control;
         }
 
-        void DrawReferenceCameraControls(RectTransform parent)
+        void ApplyReferenceSettings()
         {
-            var brightness = GraphUi.Rect("Reference Brightness", parent);
-            GraphUi.Anchor(brightness, 0, 1, .48f, 1, 7, -31, -4, -7);
-            GraphUi.Paint(brightness, new Color32(16, 20, 22, 216));
-            var icon = ReferenceControlIcon(brightness, "Reference brightness icon", "AmmoGraph.Client.BrightnessIcon.png",
-                ref referenceBrightnessIcon);
-            GraphUi.Anchor(icon.rectTransform, 0, .5f, 0, .5f, 4, -10, 24, 10);
-
-            var sliderArea = GraphUi.Rect("Reference brightness slider", brightness);
-            GraphUi.Anchor(sliderArea, 0, 0, 1, 1, 27, 1, -5, -1);
-            GraphUi.Paint(sliderArea, Color.clear, true);
-            var track = GraphUi.Rect("Track", sliderArea);
-            GraphUi.Anchor(track, 0, .5f, 1, .5f, 5, -2, -5, 2);
-            GraphUi.Paint(track, GraphUi.Muted);
-            var travel = GraphUi.Rect("Handle area", sliderArea);
-            GraphUi.Anchor(travel, 0, .5f, 1, .5f, 5, -7, -5, 7);
-            var handle = GraphUi.Rect("Handle", travel);
-            GraphUi.Anchor(handle, 0, 0, 0, 1, -5, 0, 5, 0);
-            var thumb = GraphUi.Paint(handle, GraphUi.Accent, true);
-            var slider = sliderArea.gameObject.AddComponent<Slider>();
-            slider.targetGraphic = thumb;
-            slider.handleRect = handle;
-            slider.minValue = ApplicationState.MinimumReferenceBrightness;
-            slider.maxValue = ApplicationState.MaximumReferenceBrightness;
-            slider.value = application.State.ReferenceBrightness;
-            slider.onValueChanged.AddListener(value =>
+            var settings = application.ReferenceTargetSettings;
+            bool showInserts = settings?.ShowInsertOutlineToggle == true;
+            if (referenceInsertOutline != null && referenceInsertOutline.gameObject.activeSelf != showInserts)
             {
-                application.State.SetReferenceBrightness(value);
-                characterPreview?.SetBrightness(application.State.ReferenceBrightness);
-                application.QueueGraphSave();
-            });
+                referenceInsertOutline.gameObject.SetActive(showInserts);
+                GraphUi.Anchor(referenceOutlinePanel, .54f, 0, 1, 0, 3, 6, -6, showInserts ? 58 : 33);
+            }
+            characterPreview?.SetProtectionOutlines(application.State.ShowPlateOutline, showInserts && application.State.ShowIntegratedOutline);
+            characterPreview?.SetBrightness(settings?.Brightness ?? ReferenceTargetSettings.DefaultBrightness);
+        }
 
+        void DrawReferenceCameraReset(RectTransform parent)
+        {
             var reset = GraphUi.Rect("Reference camera reset", parent);
             GraphUi.Anchor(reset, 1, 1, 1, 1, -39, -39, -7, -7);
             GraphUi.Button(reset, ResetReferenceCamera);
-            var resetIcon = ReferenceControlIcon(reset, "Reference camera reset icon", "AmmoGraph.Client.CameraResetIcon.png",
-                ref referenceResetIcon);
+            if (referenceResetIcon == null) referenceResetIcon = LoadReferenceResetIcon();
+            var resetIcon = GraphUi.Rect("Reference camera reset icon", reset).gameObject.AddComponent<RawImage>();
             GraphUi.Anchor(resetIcon.rectTransform, .5f, .5f, .5f, .5f, -10, -10, 10, 10);
+            resetIcon.texture = referenceResetIcon;
+            resetIcon.color = referenceResetIcon != null ? GraphUi.Ink : Color.clear;
+            resetIcon.raycastTarget = false;
+
+            var tooltip = GraphUi.Rect("Reference camera reset tooltip", reset);
+            GraphUi.Paint(tooltip, new Color32(16, 20, 22, 244));
+            var caption = ui.Label(tooltip, T("Editor.ResetReferenceCamera"), 14);
+            GraphUi.Anchor(caption.rectTransform, 0, 0, 1, 1, 8, 0, -8, 0);
+            float width = Mathf.Ceil(caption.GetPreferredValues(caption.text).x) + 16;
+            GraphUi.Anchor(tooltip, 1, 0, 1, 0, -width, -28, 0, -4);
+            tooltip.gameObject.SetActive(false);
+            reset.gameObject.AddComponent<GraphHover>().Changed = over => tooltip.gameObject.SetActive(over && modal == null);
         }
 
-        static RawImage ReferenceControlIcon(RectTransform parent, string name, string resource, ref Texture2D texture)
+        static Texture2D LoadReferenceResetIcon()
         {
-            if (texture == null) texture = LoadReferenceControlIcon(name, resource);
-            var icon = GraphUi.Rect(name, parent).gameObject.AddComponent<RawImage>();
-            icon.texture = texture;
-            icon.color = texture != null ? GraphUi.Ink : Color.clear;
-            icon.raycastTarget = false;
-            return icon;
-        }
-
-        static Texture2D LoadReferenceControlIcon(string name, string resource)
-        {
-            using (var source = typeof(SimulatorEditorView).Assembly.GetManifestResourceStream(resource))
+            using (var source = typeof(SimulatorEditorView).Assembly.GetManifestResourceStream("AmmoGraph.Client.CameraResetIcon.png"))
             using (var bytes = new MemoryStream())
             {
                 if (source == null) return null;
                 source.CopyTo(bytes);
-                var icon = new Texture2D(2, 2, TextureFormat.RGBA32, false) { name = name };
+                var icon = new Texture2D(2, 2, TextureFormat.RGBA32, false) { name = "Reference camera reset icon" };
                 if (ImageConversion.LoadImage(icon, bytes.ToArray(), true)) return icon;
                 UnityEngine.Object.Destroy(icon);
                 return null;
@@ -323,8 +311,6 @@ namespace AmmoGraph.Client
                 try
                 {
                     characterPreview = new ReferenceTargetPreview(native, Draft, referenceImage, log, application.State.ReferenceYaw);
-                    characterPreview.SetProtectionOutlines(application.State.ShowPlateOutline, application.State.ShowIntegratedOutline);
-                    characterPreview.SetBrightness(application.State.ReferenceBrightness);
                 }
                 catch (Exception issue)
                 {
@@ -332,6 +318,7 @@ namespace AmmoGraph.Client
                     return;
                 }
             }
+            ApplyReferenceSettings();
             characterPreview?.Tick(Draft);
             if (characterPreview?.Issue is string unavailable)
             {
@@ -384,11 +371,10 @@ namespace AmmoGraph.Client
             characterPreview = null;
             if (referenceImage != null) UnityEngine.Object.Destroy(referenceImage.gameObject);
             referenceImage = null;
-            if (referenceBrightnessIcon != null) UnityEngine.Object.Destroy(referenceBrightnessIcon);
             if (referenceResetIcon != null) UnityEngine.Object.Destroy(referenceResetIcon);
-            referenceBrightnessIcon = null;
             referenceResetIcon = null;
             referenceStatus = null;
+            referenceInsertOutline = referenceOutlinePanel = null;
             referenceUnavailable = referenceClickRejected = false;
         }
     }

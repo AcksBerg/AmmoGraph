@@ -18,7 +18,6 @@
       <Private>false</Private>
     </Reference>
     <Compile Include="src/*.cs" />
-    <EmbeddedResource Include="assets/brightness.png" LogicalName="AmmoGraph.Client.BrightnessIcon.png" />
     <EmbeddedResource Include="assets/camera-reset-objektiv.png" LogicalName="AmmoGraph.Client.CameraResetIcon.png" />
     <Compile Remove="src/DiagnosticPlugin.cs;src/DiagnosticFlightGeometry.cs;src/TrajectoryDiagnostic.cs;src/ProductionDiagnostic.cs;src/InfrastructureDiagnostic.cs;src/CharacterUiDiagnostic.cs;src/EditorUiDiagnostic.cs;src/UsabilityDiagnostic.cs"
       Condition="'$(BuildDiagnostics)' != 'true'" />

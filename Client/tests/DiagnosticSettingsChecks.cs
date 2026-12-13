@@ -19,6 +19,17 @@ internal static class DiagnosticSettingsChecks
         typeof(BepInEx.Paths).GetMethod("SetExecutablePath", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)
             .Invoke(null, new object[] { Path.ChangeExtension(args[0], "exe"), null, null, null });
         var config = new ConfigFile(args[0], false);
+        var target = new ReferenceTargetSettings(config);
+        Check(target.Brightness == .70f && !target.ShowInsertOutlineToggle, "Reference lighting defaults to 70% with the insert toggle hidden");
+        var brightness = config.Bind(ReferenceTargetSettings.Section, ReferenceTargetSettings.BrightnessKey, 70);
+        var inserts = config.Bind(ReferenceTargetSettings.Section, ReferenceTargetSettings.InsertOutlineKey, false);
+        brightness.Value = 20;
+        Check(target.Brightness == .35f, "Reference lighting uses the existing lower bound");
+        brightness.Value = 350;
+        Check(target.Brightness == 3f, "Reference lighting uses the existing upper bound");
+        brightness.Value = 125;
+        inserts.Value = true;
+        Check(target.Brightness == 1.25f && target.ShowInsertOutlineToggle, "Reference Target settings reflect live changes");
         var defaults = new DiagnosticSettings(config, false);
         Check(defaults.Mode == DiagnosticStartupMode.Full && defaults.Interval == 5, "Full and five seconds by default");
         Check(defaults.Lifecycle == DiagnosticSettings.DefaultLogging && defaults.Performance == DiagnosticSettings.DefaultLogging &&
@@ -50,7 +61,9 @@ internal static class DiagnosticSettingsChecks
         config.Save();
         Check(new DiagnosticSettings(new ConfigFile(args[0], false), false).Mode == DiagnosticStartupMode.ReferenceOnly,
             "Saved selection reloads on restart");
+        var restoredTarget = new ReferenceTargetSettings(new ConfigFile(args[0], false));
+        Check(restoredTarget.Brightness == 1.25f && restoredTarget.ShowInsertOutlineToggle, "Reference Target settings reload on restart");
         File.Delete(args[0]);
-        Console.WriteLine(checks + " diagnostic settings checks passed (" + DiagnosticSettings.Build + ")");
+        Console.WriteLine(checks + " configuration checks passed (" + DiagnosticSettings.Build + ")");
     }
 }

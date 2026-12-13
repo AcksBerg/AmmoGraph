@@ -102,7 +102,6 @@ namespace AmmoGraph.Client
         public float? ReferenceYaw { get; set; }
         public bool ShowPlateOutline { get; set; }
         public bool? ShowIntegratedOutline { get; set; }
-        public float ReferenceBrightness { get; set; } = 1;
         public bool SimulatorHeadDetail { get; set; }
         public bool SimulatorRightSide { get; set; }
         public SimulationRequest Draft { get; set; }
@@ -125,8 +124,6 @@ namespace AmmoGraph.Client
         internal float? ReferenceYaw { get; private set; }
         internal bool ShowPlateOutline { get; set; }
         internal bool ShowIntegratedOutline { get; set; }
-        internal const float MinimumReferenceBrightness = .35f, MaximumReferenceBrightness = 3f;
-        internal float ReferenceBrightness { get; private set; }
         internal bool SimulatorHeadDetail { get; set; }
         internal bool SimulatorRightSide { get; set; }
         public IReadOnlyList<SimulationPreset> Presets => presets.AsReadOnly();
@@ -144,8 +141,7 @@ namespace AmmoGraph.Client
             SimulatorCaliber = workspace.SimulatorCaliber;
             SetReferenceYaw(workspace.ReferenceYaw);
             ShowPlateOutline = workspace.ShowPlateOutline;
-            ShowIntegratedOutline = workspace.ShowIntegratedOutline ?? workspace.ShowPlateOutline;
-            SetReferenceBrightness(workspace.ReferenceBrightness);
+            ShowIntegratedOutline = workspace.ShowIntegratedOutline == true;
             SimulatorHeadDetail = workspace.SimulatorHeadDetail;
             SimulatorRightSide = workspace.SimulatorRightSide;
             Simulation = simulation;
@@ -217,12 +213,6 @@ namespace AmmoGraph.Client
             return true;
         }
 
-        internal void SetReferenceBrightness(float value)
-        {
-            ReferenceBrightness = float.IsNaN(value) || float.IsInfinity(value) ? 1 :
-                Math.Max(MinimumReferenceBrightness, Math.Min(MaximumReferenceBrightness, value));
-        }
-
         public LocalWorkspace Snapshot() => new LocalWorkspace
         {
             Graph = Graph.Copy(),
@@ -231,7 +221,6 @@ namespace AmmoGraph.Client
             ReferenceYaw = ReferenceYaw,
             ShowPlateOutline = ShowPlateOutline,
             ShowIntegratedOutline = ShowIntegratedOutline,
-            ReferenceBrightness = ReferenceBrightness,
             SimulatorHeadDetail = SimulatorHeadDetail,
             SimulatorRightSide = SimulatorRightSide,
             Draft = Simulation.Draft,

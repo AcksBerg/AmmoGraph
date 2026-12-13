@@ -32,6 +32,6 @@ for flavor in production runtime-diagnostic; do
     if [[ $flavor == runtime-diagnostic ]]; then flags+=(-define:AMMOGRAPH_RUNTIME_DIAGNOSTICS); fi
     mcs -sdk:4.7.2 -langversion:7.2 -warnaserror "${flags[@]}" -r:"$cecil/BepInEx.dll" \
         -out:"$output/DiagnosticSettingsChecks.exe" "$managed_test_refs/ProductVersion.g.cs" \
-        "$project/src/DiagnosticSettings.cs" "$project/tests/DiagnosticSettingsChecks.cs"
+        "$project/src/DiagnosticSettings.cs" "$project/src/ReferenceTargetSettings.cs" "$project/tests/DiagnosticSettingsChecks.cs"
     MONO_PATH="$cecil" mono "$output/DiagnosticSettingsChecks.exe" "$managed_test_refs/client.cfg"
 done

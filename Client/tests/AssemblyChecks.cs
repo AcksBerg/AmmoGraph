@@ -33,8 +33,6 @@ internal static class AssemblyChecks
     {
         Require(game.Mvid == new Guid("cc2d80b0-6d5b-4cb1-a581-6d2cc901d4c7"), "Verified SPT module identity");
         Require(game.GetType("EFT.IEftSession") != null, "Named SPT session type");
-        Require(addon.Resources.Any(resource => resource is EmbeddedResource && resource.Name == "AmmoGraph.Client.BrightnessIcon.png"),
-            "The reference brightness icon is embedded in the client");
         Require(addon.Resources.Any(resource => resource is EmbeddedResource && resource.Name == "AmmoGraph.Client.CameraResetIcon.png"),
             "The reference camera reset icon is embedded in the client");
         MenuIsolation(game, addon);
@@ -57,6 +55,8 @@ internal static class AssemblyChecks
 
         Calls(status, "GetPutOnArmorsNonAlloc", "ShotMatches", "Deflects", "SetPenetrationStatus");
         Calls(throughput, "GetPutOnArmorsNonAlloc", "ShotMatches", "ApplyDamage", "get_BluntThroughput");
+        Calls(One(armor, "ShotMatches", "EBodyPartColliderType", "EArmorPlateCollider"),
+            "get_ArmorColliders", "get_ArmorPlateCollidersMask", "HasFlag");
         Calls(nativeOrdering, "Sort");
         Calls(armorDamage, "ApplyDurabilityDamage", "RealResistance");
         Calls(durability, "RaiseRefreshEvent");

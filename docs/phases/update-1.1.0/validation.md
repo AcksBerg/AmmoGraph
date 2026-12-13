@@ -89,3 +89,17 @@ The private follow-up archive is `artifacts/release-1.0.0-dev.6/AmmoGraph-1.0.0-
 
 - The packaged client passed 399 assembly checks. The development build passed 398 assembly checks, 19 simulation contract checks, 122 infrastructure checks and 15 diagnostic settings checks per configuration.
 - The exact package ran in the stock SPT fixture. A raycast click on the camera icon in the upper-right corner restored the original framing and rotation while retaining the selected point and brightness. The probe verified that the button contained the embedded icon and had no caption. Ten native trials completed, visual resources retired and the client exited normally. The known scripted Hideout return exception recurred after overlay retirement. The profile audit preserved inventory, skills, health and builds. Evidence is in `.phase8/clean/dev11-stock-dev6/client.log`. [Runtime screenshot](screenshots/dev.6/camera-reset-icon.png)
+
+## dev.7 Reference Target settings and insert coverage
+
+The private follow-up archive is `artifacts/release-1.0.0-dev.7/AmmoGraph-1.0.0-dev.7.zip`. Both production components retain version `1.0.0`.
+
+| File | SHA-256 |
+| --- | --- |
+| Unified archive | `86fbc1375ace00195f766a6d4b371ce629f9aaddf74e82f2df1f9d99e2555bc4` |
+| Server DLL | `5f889c5d944dc09d81a60e5f48c3891e518d6dd0bef607bfdbdf4a95a5612eef` |
+| Client DLL | `26545d2c7efe5fc1b23e9906948ba6a07a35f4f6ef1301c13d8ad7ee806435cd` |
+
+- The packaged client passed 402 assembly checks. The development build passed 401 assembly checks, 19 simulation contract checks, 120 infrastructure checks and 20 configuration checks per configuration. The configuration checks cover the 70% default, the 35–300% range, the default-hidden insert checkbox and persisted overrides. The assembly checks exercise the installed native matching calls.
+- Stock and Plates Overhaul fixtures verified live changes to the F12 configuration entries, the bottom plate alignment, insert visibility and order, and the localized tooltip attached to the camera button. The same probe found only a protected body contact for the carrier with its plate slots empty. With plates fitted, plate and insert coverage were both present on the selected trajectory. Both clients completed ten native trials and exited normally. The known scripted Hideout return exception recurred after overlay retirement. The profile audits preserved inventory, skills, health and builds. Evidence is in `.phase8/clean/dev11-stock-dev7/client.log`, `.phase11/realism/dev11-realism-dev7/client.log` and `.phase11/dev7-profile-audit.log`. [Screenshots](screenshots.md#dev7-reference-target-settings)
+- The server core suite passed all 361 checks. The installed-assembly branch inspection is in `.phase11/dev7-armor-match-il.log`. [Native insert and plate behavior](implementation.md#native-inserts-and-plates)
