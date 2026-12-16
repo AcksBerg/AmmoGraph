@@ -362,6 +362,13 @@ internal static class AssemblyChecks
         Calls(One(plugin, "Update"), "get_IsCurrent", "RevokePluginAdmission", "Tick");
         Calls(One(receiver, "RevokePluginAdmission"), "Unlisten", "Close");
         Calls(One(receiver, "Unlisten"), "ReleaseItemMenus", "ClearItemRequest");
+        Calls(One(receiver, "ScreenChanged", "EFT.UI.Screens.EEftScreenType"), "CurrentCharacter", "CanReturnThroughTaskbar", "ReleaseItemMenus", "Unlisten");
+        var navigation = receiver.Methods.Single(method => method.Name == "CanReturnThroughTaskbar");
+        Calls(navigation, "WorldFreeOrRetainedHideout", "GetType", "ReferenceEquals");
+        Require(game.GetType("EFT.UI.Settings.SettingsScreen/RaidSettingsScreenController").BaseType.FullName ==
+            "EFT.UI.Settings.SettingsScreen/SettingsScreenController" &&
+            game.GetType("EFT.UI.Settings.SettingsScreen/SettingsInMatchingScreenController").BaseType.FullName ==
+            "EFT.UI.Settings.SettingsScreen/SettingsScreenController", "The installed raid and matchmaking settings use distinct controller subclasses");
         var sourceMenu = addon.GetType("AmmoGraph.Client.NativeItemMenus");
         var menuContext = game.GetType("EFT.UI.ItemUiContext");
         Calls(One(menuContext, "ShowContextMenu", "EFT.InventoryLogic.ItemContext", "UnityEngine.Vector2"), "GetItemContextInteractions", "Show");

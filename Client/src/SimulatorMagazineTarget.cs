@@ -190,8 +190,11 @@ namespace AmmoGraph.Client
             if (magazineArt == null) magazineArt = PassiveEftVisuals.Load(PassiveEftVisuals.WindowKind.Magazine);
             flow.Text(T("Editor.Magazine"), 30, 20, GraphUi.Accent);
             var heading = flow.Row(103, GraphUi.Background);
+            const float division = .72f;
+            var load = GraphUi.Rect("Magazine load summary", heading);
+            GraphUi.InsetRow(load, 0, division);
             var card = GraphUi.Rect("Magazine card", heading);
-            GraphUi.Anchor(card, .73f, 0, 1, 1, 2, 0, -4, 0);
+            GraphUi.InsetRow(card, division, 1);
             var tile = GraphUi.Rect("Magazine artwork", card);
             GraphUi.Anchor(tile, 0, 0, 1, 1, 0, 0, 0, -24);
             var artwork = CommonSlotArt();
@@ -217,13 +220,13 @@ namespace AmmoGraph.Client
             else PassiveEftVisuals.Place(magazineArt.EmptyMagazine, tile, "Native empty magazine");
 
             RectTransform caliberAnchor = null;
-            var caliber = ui.Button(heading, CaliberCaption(ActiveCaliber), () => OpenCalibers(caliberAnchor), 16);
+            var caliber = ui.Dropdown(load, CaliberCaption(ActiveCaliber), () => OpenCalibers(caliberAnchor), out var caliberArrow);
             caliber.gameObject.name = "Simulator caliber";
             caliber.interactable = reference != null;
-            caliberAnchor = SelectorControl(caliber);
-            GraphUi.Anchor(caliberAnchor, 0, .54f, .71f, 1, 4, 0, -2, -4);
-            var count = RowLabel(heading, 0, .71f, MagazineCount(), 15, GraphUi.Ink);
-            GraphUi.Anchor(count.rectTransform, 0, .05f, .71f, .52f, 5, 0, -2, 0);
+            caliberAnchor = SelectorControl(caliber, caliberArrow);
+            GraphUi.Anchor(caliberAnchor, 0, .54f, 1, 1);
+            var count = RowLabel(load, 0, 1, MagazineCount(), 15, GraphUi.Ink);
+            GraphUi.Anchor(count.rectTransform, 0, 0, 1, .54f, 6, 0, -6, 0);
 
             DrawMagazineControls(flow);
             bool legacy = LegacyLoad(Draft);
@@ -244,14 +247,15 @@ namespace AmmoGraph.Client
 
         void DrawMagazineControls(EditorFlow flow)
         {
-            var controls = flow.Row(34, GraphUi.Background);
+            var controls = flow.Row(GraphUi.ControlHeight + 4, GraphUi.Background);
+            const float division = .48f;
             RectTransform presetOwner = null;
             var presets = ui.Button(controls, T("Editor.GamePresets"), () => OpenGamePresets(presetOwner), 14);
             presets.gameObject.name = "Preset button";
             presetOwner = SelectorControl(presets);
             presets.interactable = CanEditMagazine();
-            GraphUi.Anchor(presetOwner, 0, 0, .48f, 1, 2, 1, -3, -1);
-            GraphUi.Anchor(presets.GetComponentInChildren<TMP_Text>().rectTransform, 0, 0, 1, 1);
+            GraphUi.InsetRow(presetOwner, 0, division);
+            GraphUi.Anchor(presets.GetComponentInChildren<TMP_Text>().rectTransform, 0, 0, 1, 1, 8, 0, -47, 0);
             var icon = GraphUi.Rect("Preset icon and arrow", presetOwner);
             GraphUi.Anchor(icon, 1, 0, 1, 1, -47, 2, -2, -2);
             var state = controls.gameObject.AddComponent<SimulatorPresetButton>();
@@ -263,10 +267,10 @@ namespace AmmoGraph.Client
             if (state.ClosedArt != null) state.ClosedArt.preserveAspect = true;
             state.Refresh();
             var orderOwner = GraphUi.Rect("Explicit firing order", controls);
-            GraphUi.Anchor(orderOwner, .48f, 0, 1, 1, 2, 1, -3, -1);
-            GraphUi.Paint(orderOwner, GraphUi.Field, true);
+            GraphUi.InsetRow(orderOwner, division, 1);
+            GraphUi.Frame(orderOwner, GraphUi.Field, true);
             var order = ui.Label(orderOwner, T("Editor.Order"), 14, TextAlignmentOptions.Center);
-            GraphUi.Anchor(order.rectTransform, 0, 0, 1, 1, 3, 0, -22, 0);
+            GraphUi.Anchor(order.rectTransform, 0, 0, 1, 1, 8, 0, -25, 0);
             var chevron = GraphUi.Rect("Firing order chevron", orderOwner);
             GraphUi.Anchor(chevron, 1, 0, 1, 1, -22, 0, -4, 0);
             EditorSymbol.Put(chevron, EditorSymbol.Kind.Chevron);
@@ -339,7 +343,7 @@ namespace AmmoGraph.Client
             var pick = ui.Button(row, "", () => ChooseCartridge(cell, id => SetPatternCell(index, id), group?.Template), 15, false);
             pick.gameObject.name = "Native selector cell";
             cell = SelectorControl(pick);
-            GraphUi.Anchor(cell, .09f, 0, .61f, 1, 1, 3, 0, -3);
+            GraphUi.InsetRow(cell, .09f, .61f);
             pick.image.color = Color.clear;
             pick.interactable = CanEditMagazine();
             var face = GraphUi.Rect("Native cartridge selector artwork", cell);
@@ -453,9 +457,10 @@ namespace AmmoGraph.Client
             ClearProtectionTip();
             var entries = FiringRows().ToArray();
             if (entries.Length == 0) return;
-            const int headingHeight = 62, rowHeight = 28;
+            const int titleHeight = 34, rowHeight = 28, headingHeight = titleHeight + rowHeight;
             float width = Mathf.Min(388, root.rect.width - 8);
-            float height = Mathf.Min(310, root.rect.height - 8, headingHeight + 4 + entries.Length * rowHeight);
+            float height = Mathf.Min(310, root.rect.height - 8, headingHeight + PopupInset + entries.Length * rowHeight);
+            if (height <= headingHeight + PopupInset) return;
             var bounds = PopupBounds(anchor);
             float x = bounds.xMax + 4 + width <= root.rect.width ? bounds.xMax + 4 : bounds.xMin - width - 4;
             if (x < 0 && (bounds.yMax + height + 4 < root.rect.height || bounds.yMin > height + 4))
@@ -466,18 +471,18 @@ namespace AmmoGraph.Client
             firingOwner = anchor;
             firingDismissAt = Time.unscaledTime + .24f;
             firingPopup = GraphUi.Rect("Exact firing order", root);
-            GraphUi.Paint(firingPopup, WindowBackground, true);
+            GraphUi.Tooltip(firingPopup, true);
             firingPopup.SetAsLastSibling();
             PlaceWindow(firingPopup, new Vector2(x, bounds.yMin), width, height);
             var top = GraphUi.Rect("Firing order header", firingPopup);
-            EditorFlow.Place(top, 0, 1, 0, 34);
+            EditorFlow.Place(top, 0, 1, 0, titleHeight);
             RowLabel(top, 0, 1, T("Editor.Order") + " · " + Draft.FiringOrder.Count, 16, GraphUi.Accent);
-            var columns = GraphUi.Rect("Firing order columns", firingPopup);
-            GraphUi.Anchor(columns, 0, 1, 1, 1, 3, -headingHeight, -18, -34);
-            DrawFiringRow(columns, T("Editor.OrderShots"), T("Editor.OrderCartridge"), null, GraphUi.Muted, GearBackground);
+            var columns = PopupRow(firingPopup, "Firing order columns", titleHeight, rowHeight);
             var scroll = GraphUi.Scroll(firingPopup, "Firing groups", false, true);
-            GraphUi.Anchor(EditorFlow.Rect(scroll), 0, 0, 1, 1, 3, 3, -3, -headingHeight);
-            ContinuousRows.Attach(scroll, rowHeight).Set(entries, false);
+            GraphUi.Anchor(EditorFlow.Rect(scroll), 0, 0, 1, 1, PopupInset, PopupInset, -PopupInset, -headingHeight);
+            ContinuousRows.Attach(scroll, rowHeight, rowGap: 0).Set(entries, false);
+            columns.offsetMax += new Vector2(scroll.viewport.offsetMax.x, 0);
+            DrawFiringRow(columns, T("Editor.OrderShots"), T("Editor.OrderCartridge"), null, GraphUi.Muted, GearBackground);
         }
 
         void TickFiringOrder()

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.1
+
+- Fixed an issue where the AmmoGraph tab could be missing when opening the Character screen directly from Builds, Settings, or Handbook.
+- Refined the in-game interface to better match Tarkov’s native menus, with cleaner spacing and more consistent buttons, search fields, dropdowns, and tooltips.
+
 ## 1.1.0
 
 - The four native item shortcuts can be toggled independently in the F12 Context Menu section. Changes apply at the next menu opening.

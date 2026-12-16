@@ -88,7 +88,6 @@ namespace AmmoGraph.Client
             ["Editor.Inspect"] = new[] { "Inspect", "Untersuchen" },
             ["Editor.Back"] = new[] { "Parent item", "Übergeordnetes Teil" },
             ["Editor.Roots"] = new[] { "Equipment slots", "Ausrüstungsplätze" },
-            ["Editor.Attachments"] = new[] { "Native attachment slots", "Native Anbauplätze" },
             ["Editor.NoAttachments"] = new[] { "This item has no attachment slots.", "Dieses Teil hat keine Anbauplätze." },
             ["Editor.Locked"] = new[] { "Locked / integrated", "Gesperrt / integriert" },
             ["Editor.Optional"] = new[] { "Optional", "Optional" },

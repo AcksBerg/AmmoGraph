@@ -12,16 +12,23 @@ namespace AmmoGraph.Client
         internal const float RowSpacing = 5;
         readonly GraphUi ui;
         readonly RectTransform content;
+        readonly float rowSpacing;
         internal float Height { get; private set; }
+        internal float ContentHeight => Mathf.Max(0, Height - rowSpacing);
 
-        internal EditorFlow(GraphUi ui, RectTransform content) { this.ui = ui; this.content = content; }
+        internal EditorFlow(GraphUi ui, RectTransform content, float rowSpacing = RowSpacing)
+        {
+            this.ui = ui;
+            this.content = content;
+            this.rowSpacing = rowSpacing;
+        }
 
         internal RectTransform Row(float height, Color? color = null)
         {
             var row = GraphUi.Rect("Editor row", content);
             Place(row, 0, 1, Height, height);
             if (color.HasValue) GraphUi.Paint(row, color.Value);
-            Height += height + RowSpacing;
+            Height += height + rowSpacing;
             return row;
         }
 
@@ -189,7 +196,7 @@ namespace AmmoGraph.Client
 
     internal sealed class EditorSymbol : MaskableGraphic
     {
-        internal enum Kind { Item, Chevron, Lock, Eye }
+        internal enum Kind { Item, Chevron, Lock, Eye, Inspect, Close, ChamferedPanel }
         Kind kind;
 
         internal static EditorSymbol Put(RectTransform parent, Kind kind)
@@ -207,10 +214,32 @@ namespace AmmoGraph.Client
         {
             mesh.Clear();
             var rect = GetPixelAdjustedRect();
+            if (kind == Kind.ChamferedPanel)
+            {
+                ChamferedPanel(mesh, rect);
+                return;
+            }
             var center = rect.center;
             float size = Mathf.Clamp(Mathf.Min(rect.width, rect.height) * .31f, 0, kind == Kind.Item ? 11 : 6);
             if (size < 1) return;
-            if (kind == Kind.Chevron)
+            if (kind == Kind.Inspect)
+            {
+                var lens = center + size * new Vector2(-.22f, .22f);
+                const int sides = 20;
+                for (int i = 0; i < sides; i++)
+                {
+                    float start = i * (2 * Mathf.PI / sides), end = (i + 1) * (2 * Mathf.PI / sides);
+                    Segment(mesh, lens + .66f * size * new Vector2(Mathf.Cos(start), Mathf.Sin(start)),
+                        lens + .66f * size * new Vector2(Mathf.Cos(end), Mathf.Sin(end)));
+                }
+                Segment(mesh, center + size * new Vector2(.24f, -.24f), center + size * new Vector2(.99f, -.99f), 1.9f);
+            }
+            else if (kind == Kind.Close)
+            {
+                Segment(mesh, center + size * new Vector2(-.66f, -.66f), center + size * new Vector2(.66f, .66f), 1.8f);
+                Segment(mesh, center + size * new Vector2(-.66f, .66f), center + size * new Vector2(.66f, -.66f), 1.8f);
+            }
+            else if (kind == Kind.Chevron)
             {
                 Segment(mesh, center + size * new Vector2(-1, .45f), center + size * new Vector2(0, -.55f));
                 Segment(mesh, center + size * new Vector2(0, -.55f), center + size * new Vector2(1, .45f));
@@ -236,6 +265,21 @@ namespace AmmoGraph.Client
                 for (int i = 0; i < points.Length; i++)
                     Segment(mesh, center + size * points[i], center + size * points[(i + 1) % points.Length]);
             }
+        }
+
+        void ChamferedPanel(VertexHelper mesh, Rect rect)
+        {
+            float corner = Mathf.Min(rect.width, rect.height) * .28f;
+            mesh.AddVert(rect.min, color, Vector2.zero);
+            mesh.AddVert(new Vector2(rect.xMin, rect.yMax - corner), color, Vector2.zero);
+            mesh.AddVert(new Vector2(rect.xMin + corner, rect.yMax), color, Vector2.zero);
+            mesh.AddVert(rect.max, color, Vector2.zero);
+            mesh.AddVert(new Vector2(rect.xMax, rect.yMin + corner), color, Vector2.zero);
+            mesh.AddVert(new Vector2(rect.xMax - corner, rect.yMin), color, Vector2.zero);
+            mesh.AddTriangle(0, 1, 2);
+            mesh.AddTriangle(0, 2, 3);
+            mesh.AddTriangle(0, 3, 4);
+            mesh.AddTriangle(0, 4, 5);
         }
 
         void Segment(VertexHelper mesh, Vector2 start, Vector2 end, float width = 1.6f)

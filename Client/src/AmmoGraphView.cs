@@ -19,10 +19,11 @@ namespace AmmoGraph.Client
         readonly RectTransform simulatorPanel, statePanel, legendHeader;
         SimulatorEditorView editor;
         readonly TextMeshProUGUI status, saveStatus, graphEmpty, detailName, detailCaliber, stateText, tableTitle;
-        readonly TextMeshProUGUI detailProvenance, caliberTitle;
+        readonly TextMeshProUGUI caliberTitle;
         readonly RectTransform tooltipFrame, tooltipRows;
         readonly Button graphTab, simulatorTab, settingsButton, referenceRetry, pinButton, filtersAll, filtersNone, pelletButton, labelButton;
         readonly Button xButton, yButton, resetButton, columnsButton;
+        readonly RectTransform xArrow, yArrow;
         readonly TMP_InputField search, caliberSearch;
         readonly ScrollRect caliberScroll, detailsScroll;
         readonly NativeScatterPlot plot;
@@ -51,6 +52,7 @@ namespace AmmoGraph.Client
         float layoutHeight, layoutWidth;
         float rebuildAt = float.PositiveInfinity;
         RectTransform modal;
+        Button axisOwner;
         string requestedScroll;
         int localChecks;
         internal GraphUi Ui { get; }
@@ -109,7 +111,7 @@ namespace AmmoGraph.Client
             GraphUi.Paint(sidebar, GraphUi.Panel);
             caliberTitle = Ui.Label(sidebar, size: 23);
             GraphUi.Top(caliberTitle.rectTransform, 12, 7, Sidebar - 24, 35);
-            caliberSearch = Ui.Input(sidebar, "Caliber search", QueryCalibers);
+            caliberSearch = Ui.Input(sidebar, "Caliber search", QueryCalibers, search: true);
             GraphUi.Top(Rect(caliberSearch), 12, 48, Sidebar - 24, 35);
             filtersAll = Ui.Button(sidebar, "All", () => BulkCalibers(true), 17);
             filtersNone = Ui.Button(sidebar, "Clear", () => BulkCalibers(false), 17);
@@ -149,21 +151,17 @@ namespace AmmoGraph.Client
             pinButton = Ui.Button(details, "Pin comparison", TogglePin, 17);
             GraphUi.Anchor(Rect(pinButton), 0, 1, 1, 1, 12, -173, -12, -137);
             detailsScroll = GraphUi.Scroll(details, "Details and comparison", false, true);
-            GraphUi.Anchor(Rect(detailsScroll), 0, 0, 1, 1, 12, 121, -12, -185);
-            detailProvenance = Ui.Label(details, size: 15);
-            detailProvenance.enableWordWrapping = true;
-            detailProvenance.color = GraphUi.Muted;
-            GraphUi.Anchor(detailProvenance.rectTransform, 0, 0, 1, 0, 12, 10, -12, 108);
+            GraphUi.Anchor(Rect(detailsScroll), 0, 0, 1, 1, 12, 12, -12, -185);
 
             center = GraphUi.Rect("Graph and table", graphBody);
             GraphUi.Anchor(center, 0, 0, 1, 1, Sidebar + 10, 0, -DetailsWidth - 10, 0);
             var searchbar = GraphUi.Rect("Graph toolbar", center);
             GraphUi.Anchor(searchbar, 0, 1, 1, 1, 0, -43, 0, 0);
-            search = Ui.Input(searchbar, "Ammunition search", QueryAmmo);
+            search = Ui.Input(searchbar, "Ammunition search", QueryAmmo, search: true);
             GraphUi.Anchor(Rect(search), 0, 0, 0.36f, 1, 0, 3, -7, -3);
-            xButton = Ui.Button(searchbar, "X axis", () => OpenAxis(true), 17);
+            xButton = Ui.Dropdown(searchbar, "X axis", () => OpenAxis(true), out xArrow, 17);
             GraphUi.Anchor(Rect(xButton), 0.36f, 0, 0.68f, 1, 0, 3, -7, -3);
-            yButton = Ui.Button(searchbar, "Y axis", () => OpenAxis(false), 17);
+            yButton = Ui.Dropdown(searchbar, "Y axis", () => OpenAxis(false), out yArrow, 17);
             GraphUi.Anchor(Rect(yButton), 0.68f, 0, 1, 1, 0, 3, 0, -3);
 
             plotPanel = GraphUi.Rect("Native scatter plot", center);
@@ -188,11 +186,11 @@ namespace AmmoGraph.Client
             }, 16, false);
             GraphUi.Anchor(Rect(labelButton), 0, 0, 0, 0, 8, 5, 192, 36);
             tooltipFrame = GraphUi.Rect("Point tooltip", plotPanel);
-            GraphUi.Paint(tooltipFrame, new Color32(23, 26, 25, 253));
+            GraphUi.Tooltip(tooltipFrame);
             tooltipFrame.gameObject.AddComponent<RectMask2D>();
             GraphUi.Anchor(tooltipFrame, .45f, 1, 1, 1, 0, -117, -11, -9);
             tooltipRows = GraphUi.Rect("Point tooltip rows", tooltipFrame);
-            GraphUi.Anchor(tooltipRows, 0, 0, 1, 1, 6, 5, -6, -5);
+            GraphUi.InsetRow(tooltipRows, 0, 1, 6);
             tooltipFrame.gameObject.SetActive(false);
 
             resize = GraphUi.Rect("Resize comparison table", center);
@@ -220,6 +218,7 @@ namespace AmmoGraph.Client
 
         internal void Show(TabGraphMode mode)
         {
+            if (owner.Mode != mode) CloseModal();
             owner.Mode = mode;
             root.gameObject.SetActive(true);
             root.SetAsLastSibling();
@@ -345,8 +344,8 @@ namespace AmmoGraph.Client
             graphBody.gameObject.SetActive(!simulator && available);
             statePanel.gameObject.SetActive(!simulator && !available);
             settingsButton.interactable = preferences != null;
-            graphTab.GetComponent<Image>().color = simulator ? GraphUi.Field : GraphUi.Selected;
-            simulatorTab.GetComponent<Image>().color = simulator ? GraphUi.Selected : GraphUi.Field;
+            GraphUi.SetToggle(graphTab, !simulator);
+            GraphUi.SetToggle(simulatorTab, simulator);
             Caption(graphTab, T("Graph.Title"));
             Caption(simulatorTab, T("Graph.Simulator"));
             float graphWidth = TabWidth(graphTab, 187);
@@ -379,6 +378,8 @@ namespace AmmoGraph.Client
 
         void Layout()
         {
+            if (axisOwner != null && (Mathf.Abs(center.rect.height - layoutHeight) > .1f ||
+                Mathf.Abs(center.rect.width - layoutWidth) > .1f)) CloseModal();
             layoutHeight = center.rect.height;
             layoutWidth = center.rect.width;
             float tableHeight = Mathf.Clamp(preferences.TableHeight, 154, Mathf.Max(155, layoutHeight - 250));
@@ -411,8 +412,56 @@ namespace AmmoGraph.Client
 
         void OpenAxis(bool horizontal)
         {
-            OpenList(T(horizontal ? "Graph.XAxis" : "Graph.YAxis"),
-                catalog.AxisChoices(preferences).Select(key => new GraphChoice(catalog.MetricLabel(key, text), () => SetAxis(horizontal, key))));
+            var trigger = horizontal ? xButton : yButton;
+            bool wasOpen = axisOwner == trigger;
+            CloseModal();
+            if (wasOpen || catalog == null) return;
+            var keys = catalog.AxisChoices(preferences).ToArray();
+            if (keys.Length == 0) return;
+
+            var corners = new Vector3[4];
+            Rect(trigger).GetWorldCorners(corners);
+            Vector3 upper = root.InverseTransformPoint(corners[1]);
+            Vector3 lower = root.InverseTransformPoint(corners[3]);
+            const float rowHeight = 34, margin = 4;
+            float width = Mathf.Min(Mathf.Max(215, lower.x - upper.x), root.rect.width - margin * 2);
+            float left = Mathf.Clamp(upper.x - root.rect.xMin, margin, root.rect.width - width - margin);
+            float below = lower.y - root.rect.yMin - margin;
+            float above = root.rect.yMax - upper.y - margin;
+            float idealHeight = keys.Length * rowHeight + 4;
+            bool opensBelow = below >= idealHeight || below >= above;
+            float height = Mathf.Min(idealHeight, opensBelow ? below : above);
+            if (width <= 0 || height < rowHeight) return;
+
+            tooltipFrame.gameObject.SetActive(false);
+            axisOwner = trigger;
+            GraphUi.DropdownOpen(horizontal ? xArrow : yArrow, true);
+            modal = GraphUi.Rect("Axis dropdown", root);
+            GraphUi.Anchor(modal, 0, 0, 1, 1);
+            GraphUi.Paint(modal, Color.clear, true);
+            modal.gameObject.AddComponent<ProtectionBackdrop>().Pressed = pointer =>
+            {
+                var other = horizontal ? yButton : xButton;
+                if (RectTransformUtility.RectangleContainsScreenPoint(Rect(other), pointer.position, pointer.pressEventCamera))
+                    OpenAxis(!horizontal);
+                else CloseModal();
+            };
+            var panel = GraphUi.Rect("Axis choices", modal);
+            GraphUi.Top(panel, left, root.rect.yMax - (opensBelow ? lower.y : upper.y + height), width, height);
+            GraphUi.Frame(panel, GraphUi.Background, true);
+            panel.gameObject.AddComponent<ProtectionCardInput>(); // Blank space within the list stays inside the popup.
+            var scroll = GraphUi.Scroll(panel, "Available metrics", false, true);
+            GraphUi.Anchor(Rect(scroll), 0, 0, 1, 1, 2, 2, -2, -2);
+            if (height < idealHeight) GraphUi.AddVerticalScrollbar(scroll);
+            string selected = catalog.FirstAxis(horizontal ? preferences.XAxis : preferences.YAxis, keys);
+            for (int i = 0; i < keys.Length; i++)
+            {
+                string key = keys[i];
+                var option = Ui.Button(scroll.content, catalog.MetricLabel(key, text), () => SetAxis(horizontal, key), 17, false, styled: false);
+                EditorFlow.Place(Rect(option), 0, 1, i * rowHeight, rowHeight - 2);
+                if (key == selected) option.image.color = GraphUi.Selected;
+            }
+            scroll.content.sizeDelta = new Vector2(0, keys.Length * rowHeight);
         }
 
         internal void QueryAmmo(string query)
@@ -498,10 +547,12 @@ namespace AmmoGraph.Client
                 : preferences.Calibers.Length == 0 ? T("Graph.NoCalibers")
                 : !catalog.Reference.Data.Ammunition.Any(ammo => filter.Selected(ammo.CaliberId) && filter.Allowed(ammo) && filter.VariantVisible(ammo))
                     ? T("Graph.Hidden") : T("Graph.NoMatches");
-            Caption(xButton, "X   " + catalog.MetricLabel(axisX, text) + "  ▾");
-            Caption(yButton, "Y   " + catalog.MetricLabel(axisY, text) + "  ▾");
+            Caption(xButton, "X   " + catalog.MetricLabel(axisX, text));
+            Caption(yButton, "Y   " + catalog.MetricLabel(axisY, text));
             Caption(pelletButton, Check(preferences.ShowPellets) + T("Graph.Pellets"));
             Caption(labelButton, Check(preferences.LabelsVisible) + T("Graph.Labels"));
+            GraphUi.SetToggle(pelletButton, preferences.ShowPellets);
+            GraphUi.SetToggle(labelButton, preferences.LabelsVisible);
             tableTitle.text = T("Graph.Table") + "   " + entries.Length;
             search.SetTextWithoutNotify(preferences.Search);
             caliberSearch.SetTextWithoutNotify(preferences.CaliberSearch);
@@ -604,13 +655,13 @@ namespace AmmoGraph.Client
                 tooltipGroupSize = options.Count;
                 tooltipAvailableWidth = availableWidth;
                 EditorFlow.Clear(tooltipRows);
-                var flow = new EditorFlow(Ui, tooltipRows);
-                tooltipWidth = flow.TooltipHeading(tooltipAmmo.Name, availableWidth);
-                float contentWidth = tooltipWidth - 12;
+                var flow = new EditorFlow(Ui, tooltipRows, rowSpacing: 2);
+                float contentWidth = flow.TooltipHeading(tooltipAmmo.Name, availableWidth - 12);
+                tooltipWidth = contentWidth + 12;
                 if (options.Count > 1)
                     flow.Wrapped(string.Format(catalog.Culture, T("Graph.GroupHint"), options.Count), contentWidth, GraphUi.Muted);
                 flow.ReferenceMetrics(catalog, tooltipAmmo, preferences, text, contentWidth);
-                tooltipHeight = flow.Height + 9;
+                tooltipHeight = flow.ContentHeight + 12;
             }
             float width = tooltipWidth;
             float height = Mathf.Min(visible.height - 4, tooltipHeight);
@@ -634,6 +685,7 @@ namespace AmmoGraph.Client
                 (ammo.ProjectileCount > 1 ? "  ·  " + string.Format(catalog.Culture, T("Graph.ProjectileCount"), ammo.ProjectileCount) : "");
             pinButton.interactable = ammo != null;
             Caption(pinButton, ammo != null && ammo == baseline ? T("Graph.Unpin") : T("Graph.Pin"));
+            GraphUi.SetToggle(pinButton, ammo != null && ammo == baseline);
             if (ammo?.TemplateId != currentIconId)
             {
                 currentIconId = ammo?.TemplateId;
@@ -646,7 +698,6 @@ namespace AmmoGraph.Client
             if (ammo == null)
             {
                 detailsScroll.content.sizeDelta = Vector2.zero;
-                detailProvenance.text = T("Graph.ReferenceShort");
                 return;
             }
 
@@ -675,12 +726,10 @@ namespace AmmoGraph.Client
                     flow.Metric(catalog.MetricLabel(key, text), effective, width);
                 }
             }
+            else if (localObservation?.Status == LocalTemplateStatus.Missing || localObservation?.Status == LocalTemplateStatus.Unavailable)
+                flow.Wrapped(T("Graph.Local." + localObservation.Status), width, GraphUi.Muted);
             flow.End();
             detailsScroll.verticalNormalizedPosition = 1;
-            var observation = localObservation;
-            detailProvenance.text = T("Graph.ReferenceShort") + "\n" +
-                (observation == null ? "" : T("Graph.Local." + observation.Status) +
-                 (observation.DifferingFields.Count > 0 ? " " + string.Join(", ", observation.DifferingFields.Select(key => catalog.MetricLabel(key, text))) : ""));
         }
 
         LocalAmmoObservation localObservation;
@@ -711,7 +760,7 @@ namespace AmmoGraph.Client
             for (int i = 0; i < options.Length; i++)
             {
                 var option = options[i];
-                var button = Ui.Button(scroll.content, option.Label, option.Activate, 18, false);
+                var button = Ui.Button(scroll.content, option.Label, option.Activate, 18, false, styled: false);
                 GraphUi.Anchor(Rect(button), 0, 1, 1, 1, 0, -i * 43 - 39, 0, -i * 43);
             }
             scroll.content.sizeDelta = new Vector2(0, options.Length * 43 + 4);
@@ -735,6 +784,11 @@ namespace AmmoGraph.Client
 
         internal void CloseModal()
         {
+            if (axisOwner != null)
+            {
+                GraphUi.DropdownOpen(axisOwner == xButton ? xArrow : yArrow, false);
+                axisOwner = null;
+            }
             if (modal != null)
             {
                 modal.gameObject.SetActive(false);

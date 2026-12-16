@@ -19,6 +19,7 @@ namespace AmmoGraph.Client
         static readonly Color32 GearBackground = new Color32(22, 27, 29, 255);
         static readonly Color32 WindowBackground = new Color32(12, 14, 14, 255);
         static readonly Color32 IntegratedBackground = new Color32(42, 42, 42, 255);
+        const float InspectHeaderHeight = 21;
         readonly List<ProtectionInspection> inspections = new List<ProtectionInspection>();
         ProtectionSlotArt protectionArtwork;
         ProtectionSlotArt CommonSlotArt()
@@ -243,8 +244,15 @@ namespace AmmoGraph.Client
         {
             selectorCard = origin;
             selectorModal = modal;
+            SetSelectorOpen(true);
             var overlay = modal.GetComponent<ProtectionBackdrop>();
             if (overlay != null) overlay.Pressed = SwitchSelector;
+        }
+
+        void SetSelectorOpen(bool open)
+        {
+            if (selectorCard != null && selectorCard.TryGetComponent<SimulatorSelectorControl>(out var control))
+                control.ShowOpen(open);
         }
 
         void SwitchSelector(PointerEventData pointer)
@@ -332,10 +340,12 @@ namespace AmmoGraph.Client
         void ShowProtectionTip(RectTransform owner, EditorSlot slot, EditorItem item, ProtectionSummary summary, string condition, bool attachment)
         {
             string title = attachment || summary?.Components.Length != 1
-                ? SlotCaption(slot) + " · " + (item?.LocalizedName ?? T("Editor.UnknownEquipment")) : item?.LocalizedName;
+                ? (attachment ? SlotCaption(slot).ToUpper(textCulture()) : SlotCaption(slot)) + " · " +
+                    (item?.LocalizedName ?? T("Editor.UnknownEquipment")) : item?.LocalizedName;
             if (!attachment && summary?.Components.Length > 0)
                 title = EItemAttributeId.ArmorPoints.GetName().Localized(null).ToUpper(textCulture());
             if (title == null) return;
+            float width = Mathf.Min(325, root.rect.width - 8);
             var flow = BeginProtectionTip(owner);
             if (!attachment && summary?.Components.Length > 0)
             {
@@ -345,15 +355,18 @@ namespace AmmoGraph.Client
             else
             {
                 var heading = flow.Row(0);
-                if (summary?.ArmorClass > 0) Badge(heading, summary.ArmorClass);
+                bool hasBadge = summary?.ArmorClass > 0;
+                if (hasBadge) Badge(heading, summary.ArmorClass);
                 var label = RowLabel(heading, 0, 1, title + (condition.Length > 0 ? "  " + condition : ""), 15, GraphUi.Ink);
                 label.enableWordWrapping = true;
-                GraphUi.Anchor(label.rectTransform, 0, 0, 1, 1, 27, 0, -8, 0);
-                flow.ResizeLast(heading, Mathf.Max(25, label.GetPreferredValues(label.text, 285, 0).y + 6));
+                float textInset = hasBadge ? 27 : 8;
+                GraphUi.Anchor(label.rectTransform, 0, 0, 1, 1, textInset, 0, -8, 0);
+                flow.ResizeLast(heading, Mathf.Max(25, label.GetPreferredValues(label.text,
+                    Mathf.Max(20, width - 2 * PopupInset - textInset - 8), 0).y + 6));
                 if (slot.Locked) flow.Text(T("Editor.IntegratedTooltip"), 39, 14, GraphUi.Muted);
             }
             var origin = FromRoot(owner.TransformPoint(owner.rect.max));
-            PlaceWindow(protectionTip, origin + new Vector2(5, 6), 325, flow.Height + 4);
+            PlaceWindow(protectionTip, origin + new Vector2(5, 6), width, flow.ContentHeight + 2 * PopupInset);
         }
 
         EditorFlow BeginProtectionTip(RectTransform owner)
@@ -361,8 +374,10 @@ namespace AmmoGraph.Client
             ClearProtectionTip();
             protectionTipOwner = owner;
             protectionTip = GraphUi.Rect("Protection tooltip", root);
-            GraphUi.Paint(protectionTip, WindowBackground);
-            return new EditorFlow(ui, protectionTip);
+            GraphUi.Tooltip(protectionTip);
+            var content = GraphUi.Rect("Tooltip content", protectionTip);
+            GraphUi.InsetRow(content, 0, 1, PopupInset);
+            return new EditorFlow(ui, content, rowSpacing: 2);
         }
 
         void ShowCharacteristicTip(RectTransform owner, ProtectionInspection inspection, ProtectionCharacteristics.Line data,
@@ -372,12 +387,12 @@ namespace AmmoGraph.Client
                 !owner.IsChildOf(inspection.Content) ||
                 !ProtectionDetailHover.OwnsPointer(owner, pointer)) return;
             var flow = BeginProtectionTip(owner);
-            const float width = 300;
+            float width = Mathf.Min(300, root.rect.width - 8);
             if (data.ArmorClass)
             {
                 flow.Text(EItemAttributeId.ArmorPoints.GetName().Localized(null).ToUpper(textCulture()), 23, 15, GraphUi.Accent);
                 DrawProtectionGroups(flow, inspection.Characteristics.Summary,
-                    SlotAt(Draft.Equipment, inspection.Path)?.Name ?? InspectionCaption(inspection.Path));
+                    InspectionCaption(inspection.Path));
             }
             else foreach (string area in data.Details)
             {
@@ -386,13 +401,13 @@ namespace AmmoGraph.Client
                 label.enableWordWrapping = true;
                 label.overflowMode = TextOverflowModes.Overflow;
                 GraphUi.Anchor(label.rectTransform, 0, 0, 1, 1, 8, 0, -8, 0);
-                flow.ResizeLast(row, Mathf.Max(17, label.GetPreferredValues(area, width - 16, 0).y));
+                flow.ResizeLast(row, Mathf.Max(17, label.GetPreferredValues(area, Mathf.Max(20, width - 2 * PopupInset - 16), 0).y));
             }
             var position = FromRoot(owner.TransformPoint(owner.rect.max));
             position.x += 8;
             if (position.x + width > root.rect.width - 4)
                 position.x = FromRoot(owner.TransformPoint(owner.rect.min)).x - width - 8;
-            PlaceWindow(protectionTip, position, width, flow.Height + 6);
+            PlaceWindow(protectionTip, position, width, flow.ContentHeight + 2 * PopupInset);
         }
 
         void ClearProtectionTip(RectTransform owner = null)
@@ -404,13 +419,15 @@ namespace AmmoGraph.Client
 
         void DrawProtectionGroups(EditorFlow flow, ProtectionSummary summary, string ownSlot)
         {
+            bool separate = false;
             foreach (var group in summary.Components.GroupBy(component => component.ArmorClass).OrderBy(group => group.Key))
             {
-                GraphUi.Paint(flow.Row(1), new Color32(79, 83, 80, 255));
+                if (separate) GraphUi.Paint(flow.Row(1), new Color32(79, 83, 80, 255));
+                separate = true;
                 bool first = true;
                 foreach (var component in group)
                 {
-                    var row = flow.Row(24, GearBackground);
+                    var row = flow.Row(23, GearBackground);
                     if (first) Badge(row, component.ArmorClass);
                     var label = RowLabel(row, 0, 1, (component.Slot ?? ownSlot ?? component.Name ?? T("Editor.UnknownEquipment")) + "  ·  " +
                         ProtectionSummary.Condition(component.Current, component.Maximum, textCulture()), 14, GraphUi.Ink);
@@ -436,12 +453,11 @@ namespace AmmoGraph.Client
             var panel = ProtectionPopup("Simulator selector", origin, 430, 362);
             if (panel == null) return;
             TrackSelector(origin);
-            var header = GraphUi.Rect("Available equipment heading", panel);
-            EditorFlow.Place(header, 0, 1, 0, 37);
+            var header = PopupRow(panel, "Available equipment heading", PopupInset, 37);
             GraphUi.Paint(header, GearBackground);
             RowLabel(header, 0, .37f, SlotCaption(slot), 15, GraphUi.Ink);
             var scroll = GraphUi.Scroll(panel, "Available equipment", false, true);
-            GraphUi.Anchor(EditorFlow.Rect(scroll), 0, 0, 1, 1, 4, 4, -4, -41);
+            GraphUi.Anchor(EditorFlow.Rect(scroll), 0, 0, 1, 1, PopupInset, PopupInset, -PopupInset, -49);
             var list = ContinuousRows.Attach(scroll, 39);
             var empty = ui.Label(panel, T("Editor.NoResults"), 15);
             EditorFlow.Place(empty.rectTransform, .03f, .95f, 44, 34);
@@ -465,10 +481,10 @@ namespace AmmoGraph.Client
                             string name = item.LocalizedName ?? T("Editor.UnknownEquipment");
                             var candidate = Candidate(slot, item);
                             var summary = candidate.Summary;
-                            var option = ui.Button(row, name, () => { CloseModal(); SelectEquipment(path, item.Id); }, 13, false);
+                            var option = ui.Button(row, name, () => { CloseModal(); SelectEquipment(path, item.Id); }, 13, false, styled: false);
                             option.interactable = item.Supported;
                             var rect = EditorFlow.Rect(option);
-                            GraphUi.Anchor(rect, (float)j / columns, 0, (float)(j + 1) / columns, 1, 1, 1, -2, -1);
+                            GraphUi.ListCell(rect, j, columns);
                             var image = GraphUi.Rect("Choice image", rect);
                             var label = option.GetComponentInChildren<TMP_Text>();
                             if (tiles)
@@ -497,8 +513,8 @@ namespace AmmoGraph.Client
             };
             bind();
 
-            var search = ui.Input(header, T("Editor.Search"), value => { query = value; bind(); });
-            GraphUi.Anchor(EditorFlow.Rect(search), .36f, 0, .75f, 1, 0, 4, -2, -4);
+            var search = ui.Input(header, T("Editor.Search"), value => { query = value; bind(); }, search: true);
+            GraphUi.Anchor(EditorFlow.Rect(search), .36f, 0, 1, 1, 0, 4, -111, -4);
             var mode = ui.Button(header, T(application.State.ProtectionTilePicker ? "Editor.Tiles" : "Editor.List"), () =>
             {
                 application.State.ProtectionTilePicker = !application.State.ProtectionTilePicker;
@@ -506,10 +522,8 @@ namespace AmmoGraph.Client
                 bind();
             }, 12);
             mode.gameObject.name = "Protection picker layout";
-            GraphUi.Anchor(EditorFlow.Rect(mode), .75f, 0, .93f, 1, 0, 4, -2, -4);
-            var close = ui.Button(header, "×", CloseModal, 16);
-            close.gameObject.name = "Close";
-            GraphUi.Anchor(EditorFlow.Rect(close), .93f, 0, 1, 1, 0, 4, -2, -4);
+            GraphUi.Anchor(EditorFlow.Rect(mode), 1, 0, 1, 1, -107, 4, -37, -4);
+            GraphUi.Anchor(GraphUi.CloseButton(header, CloseModal), 1, 0, 1, 1, -33, 4, -4, -4);
             mode.onClick.AddListener(() => mode.GetComponentInChildren<TMP_Text>().text = T(application.State.ProtectionTilePicker ? "Editor.Tiles" : "Editor.List"));
         }
 
@@ -569,9 +583,11 @@ namespace AmmoGraph.Client
             return Rect.MinMaxRect(min.x, min.y, max.x, max.y);
         }
 
-        RectTransform SelectorControl(Button button)
+        RectTransform SelectorControl(Button button, RectTransform arrow = null)
         {
-            button.gameObject.AddComponent<SimulatorSelectorControl>().Button = button;
+            var control = button.gameObject.AddComponent<SimulatorSelectorControl>();
+            control.Button = button;
+            control.Arrow = arrow;
             return EditorFlow.Rect(button);
         }
 
@@ -812,10 +828,14 @@ namespace AmmoGraph.Client
                 }
             }
             var title = GraphUi.Rect("Inspect title bar", panel);
-            EditorFlow.Place(title, 0, 1, 0, 30);
-            GraphUi.Paint(title, GearBackground, true);
-            PassiveEftVisuals.Place(protectionSkin.Caption, title, "Native title artwork");
-            RowLabel(title, .01f, .90f, item?.LocalizedName ?? InspectionCaption(inspection.Path), 16, GraphUi.Ink);
+            EditorFlow.Place(title, 0, 1, 0, InspectHeaderHeight);
+            GraphUi.Paint(title, GraphUi.Panel, true);
+            var inspectIcon = GraphUi.Rect("Inspect title icon", title);
+            GraphUi.Anchor(inspectIcon, 0, 0, 0, 1, 3, 1, 21, -1);
+            EditorSymbol.Put(inspectIcon, EditorSymbol.Kind.Inspect);
+            string slotCaption = InspectionCaption(inspection.Path);
+            var caption = ui.Label(title, item?.LocalizedName ?? slotCaption, 14);
+            GraphUi.Anchor(caption.rectTransform, 0, 0, 1, 1, 24, 0, -38, 0);
             var drag = title.gameObject.AddComponent<ProtectionWindowInput>();
             drag.Focus = () => FocusInspection(inspection);
             drag.Move = data =>
@@ -825,11 +845,16 @@ namespace AmmoGraph.Client
                 var delta = current - old;
                 inspection.Position = PlaceWindow(inspection.Window, inspection.Position + new Vector2(delta.x, -delta.y), 540, 527);
             };
-            var close = ui.Button(title, "×", () => CloseInspection(inspection), 17);
-            close.gameObject.name = "Close";
-            GraphUi.Anchor(EditorFlow.Rect(close), .92f, 0, 1, 1, 0, 2, -2, -2);
+            var close = GraphUi.Rect("Close", title);
+            GraphUi.Anchor(close, 1, 0, 1, 1, -33, 1, -2, -1);
+            var closeButton = GraphUi.Button(close, () => CloseInspection(inspection));
+            closeButton.image.color = Color.clear;
+            var closeSurface = EditorSymbol.Put(close, EditorSymbol.Kind.ChamferedPanel);
+            closeSurface.color = new Color32(102, 47, 49, 255);
+            closeButton.targetGraphic = closeSurface;
+            EditorSymbol.Put(close, EditorSymbol.Kind.Close);
             var scroll = GraphUi.Scroll(panel, "Inspect characteristics and attachments", false, true);
-            GraphUi.Anchor(EditorFlow.Rect(scroll), 0, 0, 1, 1, 6, 5, -4, -32);
+            GraphUi.Anchor(EditorFlow.Rect(scroll), 0, 0, 1, 1, 6, 5, -4, -InspectHeaderHeight - 3);
             GraphUi.AddVerticalScrollbar(scroll);
             scroll.onValueChanged.AddListener(_ =>
             {
@@ -837,10 +862,21 @@ namespace AmmoGraph.Client
             });
             inspection.Scroll = scroll;
             var flow = new EditorFlow(ui, scroll.content);
-            var preview = flow.Row(130, GearBackground);
+            var preview = flow.Row(140, WindowBackground);
+            var stripe = CommonSlotArt().Background;
+            if (stripe != null)
+            {
+                var background = GraphUi.Rect("Inspect preview backdrop", preview);
+                GraphUi.Anchor(background, 0, 0, 1, 1);
+                CopySprite(background, stripe, new Color32(71, 76, 77, 255));
+            }
+            var slotLabel = ui.Label(preview, slotCaption, 12);
+            slotLabel.gameObject.name = "Inspect slot label";
+            slotLabel.color = GraphUi.Muted;
+            GraphUi.Anchor(slotLabel.rectTransform, 0, 1, .63f, 1, 7, -23, -8, -1);
             var characteristics = inspection.Characteristics;
             var picture = GraphUi.Rect("Detached native item preview", preview);
-            GraphUi.Anchor(picture, .19f, .04f, .81f, .99f);
+            GraphUi.Anchor(picture, .19f, .04f, .81f, 1, 0, 0, 0, -21);
             if (item?.Supported == true) ProtectionImage(picture, piece.Template, piece);
             if (characteristics != null) DrawCharacteristics(flow, preview, inspection);
             if (inspection.CharacteristicsIssue != null) flow.Text(inspection.CharacteristicsIssue.Text(text), 37, 13, GraphUi.Muted);
@@ -862,16 +898,8 @@ namespace AmmoGraph.Client
             scroll.content.anchoredPosition = new Vector2(0, Mathf.Clamp(scrollOffset, 0, overflow));
         }
 
-        string InspectionCaption(string[] path)
-        {
-            if (path.Length > 1)
-            {
-                var parent = EditorDraft.At(Draft.Equipment, path.Take(path.Length - 1).ToArray());
-                var slot = parent == null ? null : native.Attachments(parent.Template).FirstOrDefault(candidate => candidate.Id == path.Last());
-                return slot?.Name ?? T("Editor.AttachmentSlot");
-            }
-            return T("Editor.UnknownEquipment");
-        }
+        string InspectionCaption(string[] path) => SlotAt(Draft.Equipment, path)?.Name ??
+            T(path.Length > 1 ? "Editor.AttachmentSlot" : "Editor.Root." + path[0]);
 
         void DrawCharacteristics(EditorFlow flow, RectTransform preview, ProtectionInspection inspection)
         {
@@ -965,7 +993,6 @@ namespace AmmoGraph.Client
         {
             var slots = native.Attachments(item.Id);
             if (slots.Length == 0) return;
-            flow.Text(T("Editor.Attachments"), 22, 14, GraphUi.Muted);
             const int columns = 5;
             for (int first = 0; first < slots.Length; first += columns)
             {
@@ -1027,6 +1054,11 @@ namespace AmmoGraph.Client
     internal sealed class SimulatorSelectorControl : MonoBehaviour
     {
         internal Button Button;
+        internal RectTransform Arrow;
+        internal void ShowOpen(bool open)
+        {
+            if (Arrow != null) GraphUi.DropdownOpen(Arrow, open);
+        }
     }
 
     internal sealed class ProtectionCardInput : MonoBehaviour, IPointerDownHandler, IPointerClickHandler, IPointerEnterHandler, IPointerExitHandler

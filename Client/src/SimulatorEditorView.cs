@@ -419,12 +419,12 @@ namespace AmmoGraph.Client
         Button Button(Transform row, float left, float right, string label, Action click, string explanation = null, bool showTooltip = true)
         {
             var button = ui.Button(row, label, click, 16);
-            GraphUi.Anchor(EditorFlow.Rect(button), left, 0, right, 1, 2, 2, -2, -2);
+            GraphUi.InsetRow(EditorFlow.Rect(button), left, right);
             if (!showTooltip) return button;
             var hover = button.gameObject.AddComponent<GraphHover>();
             hover.Changed = over =>
             {
-                if (over) ShowTip(explanation ?? label);
+                if (over) ShowTip(explanation ?? label, EditorFlow.Rect(button));
                 else ClearTip();
             };
             return button;
@@ -433,7 +433,7 @@ namespace AmmoGraph.Client
         TMP_InputField Number(Transform row, float left, float right, double current, Action<double> edit, string issueKey)
         {
             var input = ui.Input(row, "", _ => { }, 10);
-            GraphUi.Anchor(EditorFlow.Rect(input), left, 0, right, 1, 1, 3, -1, -3);
+            GraphUi.InsetRow(EditorFlow.Rect(input), left, right);
             input.SetTextWithoutNotify(current.ToString("0.##", CultureInfo.CurrentCulture));
             input.onEndEdit.AddListener(value =>
             {
@@ -462,18 +462,30 @@ namespace AmmoGraph.Client
             frame.gameObject.AddComponent<EditorThumbnail>().Bind(art, image, template, true);
         }
 
-        void ShowTip(string value)
+        void ShowTip(string value, RectTransform owner = null)
         {
+            if (string.IsNullOrEmpty(value)) return;
             if (tip == null)
             {
                 tip = GraphUi.Rect("Owned editor tooltip", root);
-                GraphUi.Anchor(tip, .46f, 0, .79f, 0, 0, 11, 0, 65);
-                GraphUi.Paint(tip, new Color32(38, 42, 39, 253));
+                GraphUi.Tooltip(tip);
                 tipText = ui.Label(tip, size: 16);
                 GraphUi.Anchor(tipText.rectTransform, 0, 0, 1, 1, 10, 5, -10, -5);
                 tipText.enableWordWrapping = true;
             }
             tipText.text = value;
+            if (owner == null || root.rect.width <= 40)
+                GraphUi.Anchor(tip, .46f, 0, .79f, 0, 0, 11, 0, 65);
+            else
+            {
+                var bounds = PopupBounds(owner);
+                float width = Mathf.Min(Mathf.Ceil(tipText.GetPreferredValues(value, float.PositiveInfinity, 10000).x) +
+                    20, Mathf.Min(420, root.rect.width - 8));
+                float height = Mathf.Ceil(tipText.GetPreferredValues(value, width - 20, 10000).y) + 10;
+                float top = bounds.yMin - height - 4;
+                if (top < 4) top = bounds.yMax + 4;
+                PlaceWindow(tip, new Vector2(bounds.center.x - width * .5f, top), width, height);
+            }
             tip.gameObject.SetActive(true);
             tip.SetAsLastSibling();
         }
@@ -505,15 +517,23 @@ namespace AmmoGraph.Client
                 () => choose(item), item.Supported, item.Id)).ToArray());
         }
 
+        const float PopupInset = 6;
+
+        static RectTransform PopupRow(RectTransform panel, string name, float top, float height)
+        {
+            var row = GraphUi.Rect(name, panel);
+            GraphUi.Anchor(row, 0, 1, 1, 1, PopupInset, -top - height, -PopupInset, -top);
+            return row;
+        }
+
         void OpenChoices(string heading, IReadOnlyList<EditorChoice> options)
         {
             var panel = PushPopup("Simulator selector", .20f, .108f, .80f, .89f);
-            var titleRow = GraphUi.Rect("Selector heading", panel);
-            EditorFlow.Place(titleRow, 0, 1, 8, 42);
-            RowLabel(titleRow, .015f, .83f, heading, 24, GraphUi.Accent);
-            Button(titleRow, .84f, .985f, T("Graph.Close"), CloseModal);
+            var titleRow = PopupRow(panel, "Selector heading", PopupInset, 42);
+            RowLabel(titleRow, 0, .83f, heading, 24, GraphUi.Accent);
+            Button(titleRow, .84f, 1, T("Graph.Close"), CloseModal);
             var scroll = GraphUi.Scroll(panel, "Choices", false, true);
-            GraphUi.Anchor(EditorFlow.Rect(scroll), 0, 0, 1, 1, 13, 14, -13, -106);
+            GraphUi.Anchor(EditorFlow.Rect(scroll), 0, 0, 1, 1, PopupInset, PopupInset, -PopupInset, -106);
             var list = ContinuousRows.Attach(scroll, 44);
             var empty = ui.Label(panel, T("Editor.NoResults"));
             EditorFlow.Place(empty.rectTransform, .03f, .95f, 113, 42);
@@ -529,15 +549,17 @@ namespace AmmoGraph.Client
                     if (choice.Template != null && choice.Supported) Icon(row, choice.Template, 33);
                     var button = Button(row, choice.Template == null ? 0 : .10f, 1, choice.Label, choice.Select,
                         choice.Supported ? choice.Label : T("Editor.Missing") + " · " + choice.Label);
+                    GraphUi.Anchor(EditorFlow.Rect(button), choice.Template == null ? 0 : .10f, 0, 1, 1, 0, 1, 0, -1);
                     button.interactable = choice.Supported;
                 })), false);
             };
-            var search = ui.Input(panel, T("Editor.Search"), bind);
-            EditorFlow.Place(EditorFlow.Rect(search), .014f, .987f, 57, 39);
+            var searchRow = PopupRow(panel, "Selector search", 57, 39);
+            var search = ui.Input(searchRow, T("Editor.Search"), bind, search: true);
+            GraphUi.Anchor(EditorFlow.Rect(search), 0, 0, 1, 1);
             bind("");
         }
 
-        RectTransform PushPopup(string name, float left, float bottom, float right, float top)
+        RectTransform PushPopup(string name, float left, float bottom, float right, float top, bool framed = true)
         {
             InterruptReferenceGesture();
             CloseFiringOrder();
@@ -554,7 +576,8 @@ namespace AmmoGraph.Client
             GraphUi.Glass(modal);
             var panel = GraphUi.Rect("Popup panel", modal);
             GraphUi.Anchor(panel, left, bottom, right, top);
-            GraphUi.Paint(panel, GraphUi.Background, true);
+            if (framed) GraphUi.Frame(panel, GraphUi.Background, true);
+            else GraphUi.Paint(panel, GraphUi.Background, true);
             return panel;
         }
 
@@ -566,7 +589,11 @@ namespace AmmoGraph.Client
                 return;
             }
             var closing = modal;
-            if (selectorModal == closing) selectorModal = selectorCard = null;
+            if (selectorModal == closing)
+            {
+                SetSelectorOpen(false);
+                selectorModal = selectorCard = null;
+            }
             if (presetModal == closing) presetModal = null;
             closing.gameObject.SetActive(false);
             UnityEngine.Object.Destroy(closing.gameObject);
@@ -584,6 +611,7 @@ namespace AmmoGraph.Client
         {
             DestroyPopup(modal);
             modal = null;
+            SetSelectorOpen(false);
             selectorModal = selectorCard = presetModal = null;
             while (parents.Count != 0) DestroyPopup(parents.Pop());
             foreach (var inspection in inspections.ToArray()) CloseInspection(inspection);

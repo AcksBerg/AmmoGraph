@@ -51,7 +51,7 @@ namespace AmmoGraph.Client
                 GraphUi.Top(Rect(button), 12, 64 + index * 45, 237, 40);
                 return button;
             }).ToArray();
-            search = ui.Input(frame, text["Graph.FilterOptions"], value => { queries[this.category] = value; Render(false); });
+            search = ui.Input(frame, text["Graph.FilterOptions"], value => { queries[this.category] = value; Render(false); }, search: true);
             GraphUi.Anchor(Rect(search), 0, 1, 1, 1, 263, -99, -13, -62);
             var content = GraphUi.Scroll(frame, "Settings options", false, true);
             GraphUi.Anchor(Rect(content), 0, 0, 1, 1, 263, 45, -13, -105);
@@ -200,7 +200,7 @@ namespace AmmoGraph.Client
         void Render(bool preserve = true, float? offset = null)
         {
             for (int i = 0; i < choices.Length; i++)
-                choices[i].GetComponent<Image>().color = i == category ? GraphUi.Selected : GraphUi.Field;
+                GraphUi.SetToggle(choices[i], i == category);
             bool available = Available;
             optionsRegion.alpha = available ? 1 : 0;
             optionsRegion.blocksRaycasts = available;
@@ -376,7 +376,7 @@ namespace AmmoGraph.Client
             {
                 var button = ui.Button(row, AmmoGraphView.Check(enabled) + title, () => Apply(action), 17, false);
                 GraphUi.Anchor(Rect(button), 0, 0, 1, 1);
-                button.GetComponent<Image>().color = enabled ? GraphUi.Selected : GraphUi.Field;
+                GraphUi.SetToggle(button, enabled);
                 button.interactable = canChange;
             });
 

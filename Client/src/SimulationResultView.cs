@@ -24,6 +24,7 @@ namespace AmmoGraph.Client
         readonly RectTransform root, chartRow, legend;
         readonly ScrollRect legendScroll;
         readonly Button trialButton;
+        readonly RectTransform trialArrow;
         readonly float chartTop;
         readonly ScrollRect timeline;
         readonly NativeSimulationPlot plot;
@@ -61,7 +62,7 @@ namespace AmmoGraph.Client
             deathStatistics.fontSizeMin = 12;
             deathStatistics.fontSizeMax = 16;
             deathStatistics.enableWordWrapping = true;
-            trialButton = ui.Button(deathRow, "", TrialMenu, 16);
+            trialButton = ui.Dropdown(deathRow, "", TrialMenu, out trialArrow);
             trialCaption = trialButton.GetComponentInChildren<TMP_Text>();
             trialCaption.enableAutoSizing = true;
             trialCaption.fontSizeMin = 12;
@@ -114,10 +115,10 @@ namespace AmmoGraph.Client
             return (abbreviated ? item?.ShortName : item?.Name) ?? id;
         }
 
-        Button Control(RectTransform row, float left, float right, string caption, Action action)
+        Button Control(RectTransform row, float left, float right, string caption, Action action, bool styled = true)
         {
-            var button = ui.Button(row, caption, action);
-            GraphUi.Anchor((RectTransform)button.transform, left, 0, right, 1, 3, 0, -3, 0);
+            var button = ui.Button(row, caption, action, styled: styled);
+            GraphUi.Anchor((RectTransform)button.transform, left, 0, right, 1, left == 0 ? 0 : 2, 0, right == 1 ? 0 : -2, 0);
             return button;
         }
 
@@ -279,6 +280,7 @@ namespace AmmoGraph.Client
             float legendHeight = Mathf.Min(space, legendScroll.content.sizeDelta.y + 47);
             GraphUi.Anchor(chartRow, 0, 0, 1, 1, 0, legendHeight + 8, 0, -chartTop);
             GraphUi.Anchor(legend, 0, 0, 1, 0, 0, 0, 0, legendHeight);
+            GraphUi.FitVerticalScrollbar(legendScroll);
         }
 
         internal void SetVisible(bool visible)
@@ -301,6 +303,7 @@ namespace AmmoGraph.Client
                 Object.Destroy(menu.gameObject);
             }
             menu = null;
+            GraphUi.DropdownOpen(trialArrow, false);
         }
 
         internal void ClearTooltip()
@@ -331,27 +334,39 @@ namespace AmmoGraph.Client
             float width = Mathf.Min(620, root.rect.width - 18);
             float maxHeight = Mathf.Max(80, root.rect.height - 18);
             tooltip = GraphUi.Rect("Cartridge tooltip", root);
-            GraphUi.Paint(tooltip, GraphUi.Background, true);
+            GraphUi.Tooltip(tooltip, true);
             var content = GraphUi.Scroll(tooltip, "Cartridge tooltip details", false, true);
-            GraphUi.Anchor((RectTransform)content.transform, 0, 0, 1, 1, 6, 5, -6, -5);
-            var flow = new EditorFlow(ui, content.content);
-            var shot = data.Shots[index];
+            const float inset = 6;
+            GraphUi.InsetRow((RectTransform)content.transform, 0, 1, inset);
+            float contentWidth = width - 2 * inset;
+            float height = DrawCartridgeTooltip(content.content, data.Shots[index], catalog, contentWidth) + 2 * inset;
+            if (height > maxHeight)
+            {
+                GraphUi.AddVerticalScrollbar(content);
+                EditorFlow.Clear(content.content);
+                DrawCartridgeTooltip(content.content, data.Shots[index], catalog, contentWidth + content.viewport.offsetMax.x);
+                height = maxHeight;
+            }
+            float x = point.x - root.rect.xMin + 12;
+            if (x + width > root.rect.width - 5) x -= width + 24;
+            float y = Mathf.Clamp(root.rect.yMax - point.y - 7, 5, root.rect.height - height - 5);
+            GraphUi.Top(tooltip, Mathf.Clamp(x, 5, root.rect.width - width - 5), y, width, height);
+            var exit = tooltip.gameObject.AddComponent<GraphHover>();
+            exit.Changed = over => { if (!over) ClearTooltip(); };
+        }
+
+        float DrawCartridgeTooltip(RectTransform content, SimulationChartShot shot, GraphCatalog catalog, float width)
+        {
+            var flow = new EditorFlow(ui, content, rowSpacing: 2);
             var ammo = catalog?.Reference.FindCartridge(shot.Template);
             var settings = application.State.Graph;
             string penetration = GraphCatalog.AmmoPickerStat(catalog, ammo, "PenetrationPower", "Editor.PenetrationAbbreviation", settings, text);
             string damage = GraphCatalog.AmmoPickerStat(catalog, ammo, "Damage", "Editor.DamageAbbreviation", settings, text);
             flow.Wrapped(T("Results.Shot", shot.Index, Name(shot.Template)) + " · " + penetration + " · " + damage +
-                " (" + T("Results.ReferenceAmmoStats") + ")", width - 26, GraphUi.Accent);
-            AddMetrics(flow, shot, width - 26);
-            flow.End();
-            float height = Mathf.Min(maxHeight, flow.Height + 19);
-            float x = point.x - root.rect.xMin + 12;
-            if (x + width > root.rect.width - 5) x -= width + 24;
-            float y = Mathf.Clamp(root.rect.yMax - point.y - 7, 5, root.rect.height - height - 5);
-            GraphUi.Top(tooltip, Mathf.Clamp(x, 5, root.rect.width - width - 5), y, width, height);
-            if (flow.Height + 14 > height) GraphUi.AddVerticalScrollbar(content);
-            var exit = tooltip.gameObject.AddComponent<GraphHover>();
-            exit.Changed = over => { if (!over) ClearTooltip(); };
+                " (" + T("Results.ReferenceAmmoStats") + ")", width, GraphUi.Accent);
+            AddMetrics(flow, shot, width);
+            content.sizeDelta = new Vector2(0, flow.ContentHeight);
+            return flow.ContentHeight;
         }
 
         void AddMetrics(EditorFlow flow, SimulationChartShot shot, float width)
@@ -391,7 +406,8 @@ namespace AmmoGraph.Client
             GraphUi.Paint(menu, Color.clear, true);
             menu.gameObject.AddComponent<Button>().onClick.AddListener(CloseMenu);
             var frame = GraphUi.Rect("Trial selector", menu);
-            GraphUi.Paint(frame, GraphUi.Panel, true);
+            GraphUi.Frame(frame, GraphUi.Panel, true);
+            GraphUi.DropdownOpen(trialArrow, true);
             float width = Mathf.Min(425, root.rect.width - 20);
             float height = Mathf.Min(440, root.rect.height - 20);
             var corners = new Vector3[4];
@@ -419,10 +435,11 @@ namespace AmmoGraph.Client
             foreach (var run in rows)
             {
                 string caption = run == null ? T("Results.AllTrials") : T("Results.Trial", run.Index) + " · " + TrialOutcome(run);
-                var item = Control(flow.Row(32), 0, 1, caption, () => SetTrial(run));
+                var item = Control(flow.Row(32), 0, 1, caption, () => SetTrial(run), styled: false);
                 item.image.color = ReferenceEquals(run, data.Trial) ? GraphUi.Selected : GraphUi.Field;
             }
-            flow.End();
+            scroll.content.sizeDelta = new Vector2(0, flow.ContentHeight);
+            GraphUi.FitVerticalScrollbar(scroll);
         }
 
         void RebuildLegend()
@@ -455,8 +472,11 @@ namespace AmmoGraph.Client
                     item.Label.alignment = TextAlignmentOptions.MidlineLeft;
                     item.Label.enableWordWrapping = true;
                     GraphUi.Anchor(item.Label.rectTransform, 0, 0, 1, 1, 45, 0, -5, 0);
-                    var sample = GraphUi.Rect("Series sample", tile.transform);
-                    GraphUi.Anchor(sample, 0, .5f, 0, .5f, 7, -11, 38, 11);
+                    var swatchBackground = GraphUi.Rect("Series sample background", tile.transform);
+                    GraphUi.Anchor(swatchBackground, 0, .5f, 0, .5f, 6, -10, 39, 10);
+                    GraphUi.Paint(swatchBackground, GraphUi.Panel);
+                    var sample = GraphUi.Rect("Series sample", swatchBackground);
+                    GraphUi.Anchor(sample, 0, 0, 1, 1, 2, 0, -2, 0);
                     if (item.Id == SimulationChartData.Names)
                         item.Sample = ui.Label(sample, "Aa", 15, TextAlignmentOptions.Center);
                     else
@@ -484,8 +504,8 @@ namespace AmmoGraph.Client
                 bool visible = preferences.Visible(item.Id);
                 Color ink = plot.SeriesColor(item.Id);
                 item.Sample.color = visible ? ink : new Color(ink.r, ink.g, ink.b, .64f);
-                item.Button.image.color = visible ? GraphUi.Selected : GraphUi.Field;
-                item.Label.color = visible ? GraphUi.Ink : GraphUi.Muted;
+                GraphUi.SetToggle(item.Button, visible);
+                if (!visible) item.Label.color = GraphUi.Muted;
             }
         }
 
@@ -512,7 +532,7 @@ namespace AmmoGraph.Client
         ScrollRect MenuScroll(RectTransform frame, int top)
         {
             var scroll = GraphUi.Scroll(frame, "Result options", false, true);
-            GraphUi.Anchor((RectTransform)scroll.transform, 0, 0, 1, 1, 8, 7, -8, -top);
+            GraphUi.Anchor((RectTransform)scroll.transform, 0, 0, 1, 1, 6, 6, -6, -top);
             GraphUi.AddVerticalScrollbar(scroll);
             return scroll;
         }

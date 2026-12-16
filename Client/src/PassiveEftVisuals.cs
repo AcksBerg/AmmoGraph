@@ -15,7 +15,7 @@ namespace AmmoGraph.Client
 
         internal sealed class Artwork
         {
-            internal Image Frame, Caption, Row, Selector, ConditionTrack, ConditionFill, EmptyMagazine, PresetFrame,
+            internal Image Frame, Caption, Row, Selector, ConditionTrack, ConditionFill, EmptyMagazine,
                 PresetOpen, PresetClosed, Increment, Decrement, InvalidLoop;
             internal Sprite[] Pattern;
             internal Sprite Weight;
@@ -59,7 +59,6 @@ namespace AmmoGraph.Client
                 Frame = frame, Caption = caption, Row = FindFrame(selected.transform), Selector = FindFrame(selector.transform),
                 Pattern = new[] { (Sprite)Get(cell, "_topIcon"), (Sprite)Get(cell, "_loopIcon"), (Sprite)Get(cell, "_bottomIcon") },
                 EmptyMagazine = FirstArtwork(((GameObject)Get(window, "_emptyIcon")).transform),
-                PresetFrame = FirstArtwork(((GameObject)Get(window, "_presetsContainer")).transform),
                 // Use directional artwork. The borrowed icons indicate the native list transition,
                 // whose direction is opposite to the addon selector’s right-hand placement.
                 PresetOpen = PresetIcon((Component)Get(window, "_showListButton")),

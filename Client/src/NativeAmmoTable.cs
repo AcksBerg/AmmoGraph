@@ -131,7 +131,8 @@ namespace AmmoGraph.Client
             {
                 string key = columns[i];
                 string arrow = key == preferences.SortKey ? preferences.Descending ? " ↓" : " ↑" : "";
-                var button = ui.Button(headerCells, catalog.MetricLabel(key, text) + arrow, () => sort(key), 15, key != "Name" && key != "Caliber");
+                var button = ui.Button(headerCells, catalog.MetricLabel(key, text) + arrow, () => sort(key), 15,
+                    key != "Name" && key != "Caliber", styled: false);
                 GraphUi.Top((RectTransform)button.transform, x, 0, widths[i] - 1, HeaderHeight - 1);
                 x += widths[i];
             }

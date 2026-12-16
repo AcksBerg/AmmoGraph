@@ -26,16 +26,18 @@ namespace AmmoGraph.Client
         Entry[] entries = Array.Empty<Entry>();
         ScrollRect scroll;
         float height, lastOffset = -1, lastHeight = -1;
+        float rowGap;
         bool updating;
         GameObject selectedField;
         Action afterInput;
 
-        internal static ContinuousRows Attach(ScrollRect scroll, float rowHeight)
+        internal static ContinuousRows Attach(ScrollRect scroll, float rowHeight, float rowGap = 3)
         {
             GraphUi.AddVerticalScrollbar(scroll);
             var result = scroll.gameObject.AddComponent<ContinuousRows>();
             result.scroll = scroll;
             result.height = rowHeight;
+            result.rowGap = rowGap;
             return result;
         }
 
@@ -53,7 +55,7 @@ namespace AmmoGraph.Client
             int first = Mathf.FloorToInt(previous / height);
             var key = preserve && first < entries.Length ? entries[first].Key : null;
             entries = values.ToArray();
-            scroll.content.sizeDelta = new Vector2(0, entries.Length * height);
+            scroll.content.sizeDelta = new Vector2(0, Mathf.Max(0, entries.Length * height - rowGap));
             int next = key == null ? -1 : Array.FindIndex(entries, item => item.Key == key);
             ScrollTo(offset ?? (preserve ? next < 0 ? previous : next * height + previous % height : 0));
         }
@@ -61,7 +63,7 @@ namespace AmmoGraph.Client
         internal void ScrollTo(float offset)
         {
             scroll.StopMovement();
-            scroll.content.anchoredPosition = new Vector2(0, Mathf.Clamp(offset, 0, Mathf.Max(0, entries.Length * height - VisibleHeight)));
+            scroll.content.anchoredPosition = new Vector2(0, Mathf.Clamp(offset, 0, Mathf.Max(0, scroll.content.rect.height - VisibleHeight)));
             Render();
         }
 
@@ -88,6 +90,7 @@ namespace AmmoGraph.Client
             updating = true;
             try
             {
+                GraphUi.FitVerticalScrollbar(scroll);
                 lastOffset = Offset;
                 lastHeight = VisibleHeight;
                 int start = Mathf.Max(0, Mathf.FloorToInt(lastOffset / height));
@@ -112,7 +115,7 @@ namespace AmmoGraph.Client
                         row = new Row { Root = GraphUi.Rect("List row", scroll.content) };
                         pool.Add(row);
                     }
-                    GraphUi.Anchor(row.Root, 0, 1, 1, 1, 0, -(i + 1) * height + 3, 0, -i * height);
+                    GraphUi.Anchor(row.Root, 0, 1, 1, 1, 0, -(i + 1) * height + rowGap, 0, -i * height);
                     if (row.Entry != item && !Focused(row, selected))
                     {
                         row.Root.gameObject.SetActive(false);

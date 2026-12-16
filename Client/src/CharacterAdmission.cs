@@ -4,10 +4,12 @@ using System.Collections.Generic;
 using System.Reflection;
 using Comfort.Common;
 using EFT;
+using EFT.HandBook;
 using EFT.Hideout;
 using EFT.InventoryLogic;
 using EFT.UI;
 using EFT.UI.Screens;
+using EFT.UI.Settings;
 using UnityEngine;
 
 namespace AmmoGraph.Client
@@ -184,15 +186,35 @@ namespace AmmoGraph.Client
             }
             else ReleaseItemMenus();
 
-            // Native menus reachable from the lobby Character tab. This listener does not
-            // remain connected to generic screen transitions during a raid.
-            bool hideout = IsLocalHideoutView(controller);
-            // Hideout can retain its world on MainMenu. CurrentCharacter checks the
-            // exact new controller separately when the user enters lobby Character.
-            bool lobby = controller is MenuScreen.MainMenuScreenController && (WorldFree || LocalHideoutPlayer() != null) ||
-                WorldFreeOrRetainedHideout(manager) && (kind == EEftScreenType.Trader || kind == EEftScreenType.Traders || kind == EEftScreenType.FleaMarket);
-            if (!available || !eligible && !hideout && !lobby)
+            if (!available || !eligible && !IsLocalHideoutView(controller) &&
+                !CanReturnThroughTaskbar(kind, controller, ItemUiContext.Instance.Session))
                 Unlisten();
+        }
+
+        bool CanReturnThroughTaskbar(EEftScreenType kind, IScreenController<EEftScreenType> controller, IEftSession active)
+        {
+            // These lobby screens can switch directly to Character through the shared taskbar.
+            if (controller is MenuScreen.MainMenuScreenController)
+                return WorldFree || LocalHideoutPlayer() != null;
+            if (!WorldFreeOrRetainedHideout(manager)) return false;
+            switch (kind)
+            {
+                case EEftScreenType.Trader:
+                case EEftScreenType.Traders:
+                case EEftScreenType.FleaMarket:
+                    return true;
+                case EEftScreenType.EditBuild:
+                    return controller is EditBuildScreen.EditBuildScreenController builds && ReferenceEquals(builds.Session, active);
+                case EEftScreenType.Handbook:
+                    return controller is HandbookScreen.HandbookScreenController handbook && ReferenceEquals(handbook.Session, active);
+                case EEftScreenType.NewsHub:
+                    return controller is NewsHubScreen.NewsHubScreenController news && ReferenceEquals(news.session, active);
+                case EEftScreenType.Settings:
+                    return controller is SettingsScreen.SettingsScreenController settings &&
+                        settings.GetType() == typeof(SettingsScreen.SettingsScreenController) && ReferenceEquals(settings.BackEndSession, active);
+                default:
+                    return false;
+            }
         }
 
         bool HasShopSession(IEftSession active)

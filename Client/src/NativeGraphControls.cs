@@ -15,9 +15,16 @@ namespace AmmoGraph.Client
         internal static readonly Color Panel = new Color32(27, 30, 30, 255);
         internal static readonly Color Field = new Color32(42, 46, 45, 255);
         internal static readonly Color Selected = new Color32(69, 65, 50, 255);
+        static readonly Color Control = new Color32(42, 53, 56, 255);
+        static readonly Color ActiveControl = new Color32(183, 197, 184, 255);
+        static readonly Color ActiveInk = new Color32(20, 29, 27, 255);
+        static readonly Color Recess = new Color32(15, 20, 21, 255);
+        static readonly Color FrameEdge = new Color32(82, 98, 97, 255);
+        static readonly Color FocusEdge = new Color32(136, 159, 148, 255);
         internal static readonly Color Positive = new Color32(151, 204, 153, 255);
         internal static readonly Color Negative = new Color32(235, 150, 146, 255);
         internal const float ControlHeight = 32;
+        const float ScrollbarGutter = 15;
         readonly TMP_FontAsset font;
 
         internal GraphUi(TMP_FontAsset font) { this.font = font; }
@@ -43,12 +50,34 @@ namespace AmmoGraph.Client
         internal static void Top(RectTransform rect, float left, float top, float width, float height) =>
             Anchor(rect, 0, 1, 0, 1, left, -top - height, left + width, -top);
 
+        internal static void InsetRow(RectTransform rect, float left, float right, float inset = 2) =>
+            Anchor(rect, left, 0, right, 1, inset, inset, -inset, -inset);
+
+        internal static void ListCell(RectTransform rect, int column, int columns) =>
+            Anchor(rect, (float)column / columns, 0, (float)(column + 1) / columns, 1,
+                column == 0 ? 0 : 2, 0, column == columns - 1 ? 0 : -2, 0);
+
         internal static Image Paint(RectTransform rect, Color color, bool input = false)
         {
             var graphic = rect.gameObject.AddComponent<Image>();
             graphic.color = color;
             graphic.raycastTarget = input;
             return graphic;
+        }
+
+        internal static Image Frame(RectTransform rect, Color fill, bool input = false) =>
+            Surface(rect, fill, input);
+
+        internal static void Tooltip(RectTransform rect, bool input = false) =>
+            Frame(rect, new Color32(13, 17, 18, 253), input);
+
+        static GraphControlSurface Surface(RectTransform rect, Color fill, bool input)
+        {
+            var surface = rect.gameObject.AddComponent<GraphControlSurface>();
+            surface.color = fill;
+            surface.raycastTarget = input;
+            surface.Edge = FrameEdge;
+            return surface;
         }
 
         internal TextMeshProUGUI Label(Transform parent, string value = "", float size = 17,
@@ -69,19 +98,29 @@ namespace AmmoGraph.Client
             return label;
         }
 
-        internal Button Button(Transform parent, string title, Action activate, float size = 16, bool center = true)
+        internal Button Button(Transform parent, string title, Action activate, float size = 16, bool center = true, bool styled = true)
         {
             var rect = Rect(title, parent);
-            var button = Button(rect, activate);
+            var button = Button(rect, activate, styled && !string.IsNullOrEmpty(title));
             var label = Label(rect, title, size, center ? TextAlignmentOptions.Center : TextAlignmentOptions.MidlineLeft);
             Anchor(label.rectTransform, 0, 0, 1, 1, 8, 0, -8, 0);
             return button;
         }
 
-        internal static Button Button(RectTransform rect, Action activate)
+        internal static Button Button(RectTransform rect, Action activate, bool styled = false) =>
+            CreateButton(styled ? Surface(rect, Control, true) : Paint(rect, Field, true), activate);
+
+        internal static RectTransform CloseButton(Transform parent, Action close)
         {
-            var image = Paint(rect, Field, true);
-            var button = rect.gameObject.AddComponent<Button>();
+            var rect = Rect("Close", parent);
+            Button(rect, close, styled: true);
+            EditorSymbol.Put(rect, EditorSymbol.Kind.Close);
+            return rect;
+        }
+
+        static Button CreateButton(Image image, Action activate)
+        {
+            var button = image.gameObject.AddComponent<Button>();
             button.targetGraphic = image;
             var colors = button.colors;
             colors.highlightedColor = new Color(1.37f, 1.37f, 1.30f);
@@ -92,20 +131,50 @@ namespace AmmoGraph.Client
             return button;
         }
 
-        internal TMP_InputField Input(Transform parent, string hint, Action<string> change, int limit = 128)
+        internal static void SetToggle(Button button, bool active)
+        {
+            button.image.color = active ? ActiveControl : Control;
+            button.GetComponentInChildren<TMP_Text>().color = active ? ActiveInk : Ink;
+        }
+
+        internal Button Dropdown(Transform parent, string title, Action activate, out RectTransform arrow, float size = 16)
+        {
+            var rect = Rect(title, parent);
+            var button = CreateButton(Surface(rect, Recess, true), activate);
+            var label = Label(rect, title, size, TextAlignmentOptions.Center);
+            Anchor(label.rectTransform, 0, 0, 1, 1, 8, 0, -31, 0);
+            var marker = Rect("Dropdown indicator", rect);
+            Anchor(marker, 1, .5f, 1, .5f, -25, -9, -6, 9);
+            Paint(marker, Control);
+            arrow = EditorSymbol.Put(marker, EditorSymbol.Kind.Chevron).rectTransform;
+            Anchor(arrow, 0, 0, 1, 1, 3, 3, -3, -3);
+            return button;
+        }
+
+        internal static void DropdownOpen(RectTransform arrow, bool expanded) =>
+            arrow.localRotation = expanded ? Quaternion.Euler(0, 0, 180) : Quaternion.identity;
+
+        internal TMP_InputField Input(Transform parent, string hint, Action<string> change, int limit = 128, bool search = false)
         {
             var rect = Rect(hint, parent);
             rect.gameObject.SetActive(false);
-            var image = Paint(rect, Field, true);
+            Image image = search ? Surface(rect, Recess, true) : Paint(rect, Field, true);
             var viewport = Rect("Text area", rect);
-            Anchor(viewport, 0, 0, 1, 1, 8, 1, -8, -1);
+            Anchor(viewport, 0, 0, 1, 1, 8, 1, search ? -30 : -8, -1);
             viewport.gameObject.AddComponent<RectMask2D>();
             var value = Label(viewport, size: 16);
             Anchor(value.rectTransform, 0, 0, 1, 1, 3, 0, -3, 0);
             value.overflowMode = TextOverflowModes.Overflow;
             var placeholder = Label(viewport, hint, 16);
-            Anchor(placeholder.rectTransform, 0, 0, 1, 1, 6, 0, -3, 0);
+            Anchor(placeholder.rectTransform, 0, 0, 1, 1, 3, 0, -3, 0);
             placeholder.color = Muted;
+            if (search)
+            {
+                placeholder.fontStyle = FontStyles.Italic;
+                var icon = Rect("Search icon", rect);
+                Anchor(icon, 1, .5f, 1, .5f, -26, -10, -6, 10);
+                EditorSymbol.Put(icon, EditorSymbol.Kind.Inspect).color = Muted;
+            }
             var input = rect.gameObject.AddComponent<GraphInput>();
             input.targetGraphic = image;
             input.transition = Selectable.Transition.None;
@@ -118,8 +187,16 @@ namespace AmmoGraph.Client
             input.caretColor = Color.white;
             input.caretWidth = 2;
             input.selectionColor = new Color(.56f, .52f, .34f, .65f);
-            input.onSelect.AddListener(_ => image.color = Selected);
-            input.onDeselect.AddListener(_ => image.color = Field);
+            if (image is GraphControlSurface searchSurface)
+            {
+                input.onSelect.AddListener(_ => searchSurface.Edge = FocusEdge);
+                input.onDeselect.AddListener(_ => searchSurface.Edge = FrameEdge);
+            }
+            else
+            {
+                input.onSelect.AddListener(_ => image.color = Selected);
+                input.onDeselect.AddListener(_ => image.color = Field);
+            }
             input.onValueChanged.AddListener(valueChanged => change(valueChanged));
             rect.gameObject.SetActive(true);
             return input;
@@ -130,7 +207,7 @@ namespace AmmoGraph.Client
             if (view.verticalScrollbar != null) return;
             var track = Rect("Vertical scrollbar", view.transform);
             Anchor(track, 1, 0, 1, 1, -12, 0, 0, 0);
-            Anchor(view.viewport, 0, 0, 1, 1, 0, 0, -15, 0);
+            Anchor(view.viewport, 0, 0, 1, 1, 0, 0, -ScrollbarGutter, 0);
             Paint(track, Field, true);
             var area = Rect("Track", track);
             Anchor(area, 0, 0, 1, 1, 2, 2, -2, -2);
@@ -142,6 +219,13 @@ namespace AmmoGraph.Client
             scrollbar.direction = Scrollbar.Direction.BottomToTop;
             view.verticalScrollbar = scrollbar;
             view.verticalScrollbarVisibility = ScrollRect.ScrollbarVisibility.AutoHide;
+        }
+
+        internal static void FitVerticalScrollbar(ScrollRect view)
+        {
+            float right = view.content.rect.height > view.viewport.rect.height + .01f ? -ScrollbarGutter : 0;
+            var edge = view.viewport.offsetMax;
+            if (edge.x != right) view.viewport.offsetMax = new Vector2(right, edge.y);
         }
 
         internal static ScrollRect Scroll(Transform parent, string name, bool horizontal, bool vertical)
@@ -166,6 +250,42 @@ namespace AmmoGraph.Client
         }
 
         internal static void Glass(RectTransform rect) => Paint(rect, new Color32(0, 0, 0, 175), true);
+    }
+
+    internal sealed class GraphControlSurface : Image
+    {
+        Color edge;
+        internal Color Edge
+        {
+            get => edge;
+            set { edge = value; SetVerticesDirty(); }
+        }
+
+        protected override void OnPopulateMesh(VertexHelper mesh)
+        {
+            mesh.Clear();
+            var rect = GetPixelAdjustedRect();
+            if (rect.width <= 0 || rect.height <= 0) return;
+            Quad(mesh, rect.xMin, rect.xMax, rect.yMin, rect.yMax, color);
+            if (rect.width <= 2 || rect.height <= 2) return;
+            float left = rect.xMin + 1, right = rect.xMax - 1;
+            float bottom = rect.yMin + 1, top = rect.yMax - 1;
+            Quad(mesh, rect.xMin, rect.xMax, top, rect.yMax, edge);
+            Quad(mesh, rect.xMin, rect.xMax, rect.yMin, bottom, edge);
+            Quad(mesh, rect.xMin, left, bottom, top, edge);
+            Quad(mesh, right, rect.xMax, bottom, top, edge);
+        }
+
+        static void Quad(VertexHelper mesh, float left, float right, float bottom, float top, Color color)
+        {
+            int start = mesh.currentVertCount;
+            mesh.AddVert(new Vector2(left, bottom), color, Vector2.zero);
+            mesh.AddVert(new Vector2(left, top), color, Vector2.zero);
+            mesh.AddVert(new Vector2(right, top), color, Vector2.zero);
+            mesh.AddVert(new Vector2(right, bottom), color, Vector2.zero);
+            mesh.AddTriangle(start, start + 1, start + 2);
+            mesh.AddTriangle(start, start + 2, start + 3);
+        }
     }
 
     internal sealed class GraphInput : TMP_InputField

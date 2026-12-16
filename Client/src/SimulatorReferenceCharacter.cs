@@ -15,14 +15,18 @@ namespace AmmoGraph.Client
         RawImage referenceImage;
         Texture2D referenceResetIcon;
         TextMeshProUGUI referenceStatus;
-        RectTransform referenceOutlinePanel, referenceInsertOutline;
+        RectTransform referenceInsertOutline;
         ReferenceTargetPreview characterPreview;
         bool referenceUnavailable, referenceClickRejected;
         bool ShowReferenceCharacter => !referenceUnavailable && application.NativeAvailabilityIssue == null;
         const float ViewerFraction = .40f;
         const float CoverageRowHeight = 20;
         const float ReferenceImageInset = 5;
-        const float ReferenceOutlinePanelTop = 58;
+        const float ReferenceOverlayInset = 7;
+        const float ReferenceFooterHeight = 24;
+        const float ReferenceFooterGap = 3;
+        const float ReferenceOutlinePanelTop = ReferenceOverlayInset + ReferenceFooterHeight * 2 + ReferenceFooterGap;
+        static readonly Color32 ReferenceFooterColor = new Color32(16, 20, 22, 225);
         ScrollRect coverageScroll;
         bool coveragePending;
         float coverageAfter;
@@ -68,13 +72,14 @@ namespace AmmoGraph.Client
             bool selectable = native?.HasMultipleProjectiles(Draft.FiringOrder) == true;
             string hint = T(selectable ? "Editor.PelletRule" : "Editor.PelletsInactive");
             flow.Text(T("Editor.Pellets"), 23, 16, selectable ? GraphUi.Ink : GraphUi.Muted);
-            var row = flow.Row(34, GraphUi.Background);
-            var field = Number(row, .012f, .29f, Draft.PelletHitPercent, SetPelletPercent, "Editor.PelletInvalid");
+            var row = flow.Row(GraphUi.ControlHeight + 4, GraphUi.Background);
+            const float fieldWidth = .30f, presetWidth = (1 - fieldWidth) / 3;
+            var field = Number(row, 0, fieldWidth, Draft.PelletHitPercent, SetPelletPercent, "Editor.PelletInvalid");
             field.interactable = selectable;
             field.gameObject.AddComponent<GraphHover>().Changed = over => { if (over) ShowTip(hint); else ClearTip(); };
-            Button(row, .31f, .53f, "50%", () => SetPelletPercent(50), hint).interactable = selectable;
-            Button(row, .55f, .77f, "75%", () => SetPelletPercent(75), hint).interactable = selectable;
-            Button(row, .79f, 1, "100%", () => SetPelletPercent(100), hint).interactable = selectable;
+            Button(row, fieldWidth, fieldWidth + presetWidth, "50%", () => SetPelletPercent(50), hint).interactable = selectable;
+            Button(row, fieldWidth + presetWidth, 1 - presetWidth, "75%", () => SetPelletPercent(75), hint).interactable = selectable;
+            Button(row, 1 - presetWidth, 1, "100%", () => SetPelletPercent(100), hint).interactable = selectable;
             flow.Text(hint, 39, 13, GraphUi.Muted);
         }
 
@@ -194,41 +199,41 @@ namespace AmmoGraph.Client
                 -ReferenceImageInset, -ReferenceImageInset);
             DrawReferenceCameraReset(space);
 
+            const float division = .54f;
             var display = GraphUi.Rect("Selected reference location", space);
-            GraphUi.Anchor(display, 0, 0, .54f, 0, 6, 6, 0, 31);
-            GraphUi.Paint(display, new Color32(16, 20, 22, 185));
+            GraphUi.Anchor(display, 0, 0, division, 0, ReferenceOverlayInset, ReferenceOverlayInset,
+                -ReferenceFooterGap / 2, ReferenceOverlayInset + ReferenceFooterHeight);
+            GraphUi.Frame(display, ReferenceFooterColor);
             referenceStatus = RowLabel(display, 0, 1, "", 14, GraphUi.Ink);
             referenceStatus.raycastTarget = false;
             referenceStatus.overflowMode = TextOverflowModes.Ellipsis;
 
-            referenceOutlinePanel = GraphUi.Rect("Reference protection outlines", space);
-            GraphUi.Paint(referenceOutlinePanel, new Color32(16, 20, 22, 216));
-            ReferenceOutlineToggle(referenceOutlinePanel, "Show Plate Outline", "Editor.ShowPlateOutline", 2, ReferenceOverlay.PlateColor,
+            var outlinePanel = GraphUi.Rect("Reference protection outlines", space);
+            GraphUi.Anchor(outlinePanel, division, 0, 1, 0, ReferenceFooterGap / 2, ReferenceOverlayInset,
+                -ReferenceOverlayInset, ReferenceOutlinePanelTop);
+            ReferenceOutlineToggle(outlinePanel, "Show Plate Outline", "Editor.ShowPlateOutline", 0, ReferenceOverlay.PlateColor,
                 application.State.ShowPlateOutline, value => application.State.ShowPlateOutline = value);
-            referenceInsertOutline = ReferenceOutlineToggle(referenceOutlinePanel, "Show Integrated Outline", "Editor.ShowIntegratedOutline", 27,
-                NativeSimulationPlot.LatestColor,
+            referenceInsertOutline = ReferenceOutlineToggle(outlinePanel, "Show Integrated Outline", "Editor.ShowIntegratedOutline",
+                ReferenceFooterHeight + ReferenceFooterGap, NativeSimulationPlot.LatestColor,
                 application.State.ShowIntegratedOutline, value => application.State.ShowIntegratedOutline = value);
-            referenceInsertOutline.gameObject.SetActive(false);
-            GraphUi.Anchor(referenceOutlinePanel, .54f, 0, 1, 0, 3, 6, -6, 33);
             ApplyReferenceSettings();
         }
 
         RectTransform ReferenceOutlineToggle(RectTransform parent, string name, string caption, float bottom, Color ink, bool initial, Action<bool> change)
         {
             var control = GraphUi.Rect(name, parent);
-            GraphUi.Anchor(control, 0, 0, 1, 0, 4, bottom, -3, bottom + 22);
-            var hit = GraphUi.Paint(control, Color.clear, true);
+            GraphUi.Anchor(control, 0, 0, 1, 0, 0, bottom, 0, bottom + ReferenceFooterHeight);
             var toggle = control.gameObject.AddComponent<Toggle>();
-            toggle.targetGraphic = hit;
+            toggle.targetGraphic = GraphUi.Frame(control, ReferenceFooterColor, true);
             var box = GraphUi.Rect("Checkbox", control);
-            GraphUi.Anchor(box, 0, .5f, 0, .5f, 2, -7, 16, 7);
+            GraphUi.Anchor(box, 0, .5f, 0, .5f, 6, -7, 20, 7);
             GraphUi.Paint(box, GraphUi.Field);
             var check = GraphUi.Rect("Checked", box);
             GraphUi.Anchor(check, 0, 0, 1, 1, 3, 3, -3, -3);
             var checkmark = GraphUi.Paint(check, ink);
             checkmark.enabled = initial;
             var label = ui.Label(control, T(caption), 14);
-            GraphUi.Anchor(label.rectTransform, 0, 0, 1, 1, 20, 0, 0, 0);
+            GraphUi.Anchor(label.rectTransform, 0, 0, 1, 1, 24, 1, -6, -1);
             label.enableAutoSizing = true;
             label.fontSizeMin = 10;
             label.fontSizeMax = 14;
@@ -248,10 +253,7 @@ namespace AmmoGraph.Client
             var settings = application.ReferenceTargetSettings;
             bool showInserts = settings?.ShowInsertOutlineToggle == true;
             if (referenceInsertOutline != null && referenceInsertOutline.gameObject.activeSelf != showInserts)
-            {
                 referenceInsertOutline.gameObject.SetActive(showInserts);
-                GraphUi.Anchor(referenceOutlinePanel, .54f, 0, 1, 0, 3, 6, -6, showInserts ? ReferenceOutlinePanelTop : 33);
-            }
             characterPreview?.SetProtectionOutlines(application.State.ShowPlateOutline, showInserts && application.State.ShowIntegratedOutline);
             characterPreview?.SetBrightness(settings?.Brightness ?? ReferenceTargetSettings.DefaultBrightness);
         }
@@ -259,8 +261,9 @@ namespace AmmoGraph.Client
         void DrawReferenceCameraReset(RectTransform parent)
         {
             var reset = GraphUi.Rect("Reference camera reset", parent);
-            GraphUi.Anchor(reset, 1, 1, 1, 1, -39, -39, -7, -7);
-            GraphUi.Button(reset, ResetReferenceCamera);
+            const float edge = -ReferenceOverlayInset;
+            GraphUi.Anchor(reset, 1, 1, 1, 1, edge - GraphUi.ControlHeight, edge - GraphUi.ControlHeight, edge, edge);
+            GraphUi.Button(reset, ResetReferenceCamera, styled: true);
             if (referenceResetIcon == null) referenceResetIcon = LoadReferenceResetIcon();
             var resetIcon = GraphUi.Rect("Reference camera reset icon", reset).gameObject.AddComponent<RawImage>();
             GraphUi.Anchor(resetIcon.rectTransform, .5f, .5f, .5f, .5f, -10, -10, 10, 10);
@@ -269,7 +272,7 @@ namespace AmmoGraph.Client
             resetIcon.raycastTarget = false;
 
             var tooltip = GraphUi.Rect("Reference camera reset tooltip", reset);
-            GraphUi.Paint(tooltip, new Color32(16, 20, 22, 244));
+            GraphUi.Tooltip(tooltip);
             var caption = ui.Label(tooltip, T("Editor.ResetReferenceCamera"), 14);
             GraphUi.Anchor(caption.rectTransform, 0, 0, 1, 1, 8, 0, -8, 0);
             float width = Mathf.Ceil(caption.GetPreferredValues(caption.text).x) + 16;
@@ -379,7 +382,7 @@ namespace AmmoGraph.Client
             if (referenceResetIcon != null) UnityEngine.Object.Destroy(referenceResetIcon);
             referenceResetIcon = null;
             referenceStatus = null;
-            referenceInsertOutline = referenceOutlinePanel = null;
+            referenceInsertOutline = null;
             referenceUnavailable = referenceClickRejected = false;
         }
     }

@@ -16,19 +16,14 @@ namespace AmmoGraph.Client
                 artwork ? 405 : 330, 342);
             if (panel == null) return;
             TrackSelector(anchor);
-            if (preset)
-            {
-                presetModal = modal;
-                PassiveEftVisuals.Place(magazineArt.PresetFrame, panel, "Native preset selection artwork");
-            }
-            var header = GraphUi.Rect("Magazine selector header", panel);
-            EditorFlow.Place(header, 0, 1, 0, 34);
-            RowLabel(header, 0, .88f, name, 17, GraphUi.Accent);
-            Button(header, .88f, 1, "×", CloseModal).gameObject.name = "Close";
-            var searchRow = GraphUi.Rect("Magazine selector search", panel);
-            EditorFlow.Place(searchRow, .015f, .985f, 35, 36);
+            if (preset) presetModal = modal;
+            var header = PopupRow(panel, "Magazine selector header", PopupInset, 29);
+            var title = RowLabel(header, 0, 1, name, 17, GraphUi.Accent);
+            GraphUi.Anchor(title.rectTransform, 0, 0, 1, 1, 0, 0, -35, 0);
+            GraphUi.Anchor(GraphUi.CloseButton(header, CloseModal), 1, 0, 1, 1, -29, 0, 0, 0);
+            var searchRow = PopupRow(panel, "Magazine selector search", 41, 32);
             var scroll = GraphUi.Scroll(panel, "Magazine choices", false, true);
-            GraphUi.Anchor(EditorFlow.Rect(scroll), 0, 0, 1, 1, 4, 4, -4, -75);
+            GraphUi.Anchor(EditorFlow.Rect(scroll), 0, 0, 1, 1, PopupInset, PopupInset, -PopupInset, -79);
             var list = ContinuousRows.Attach(scroll, 34);
             scroll.onValueChanged.AddListener(_ => ClearProtectionTip());
             var empty = ui.Label(panel, T("Editor.NoResults"));
@@ -54,8 +49,8 @@ namespace AmmoGraph.Client
                 list.Set(entries, false);
             };
             var search = ui.Input(searchRow, preset ? T("Editor.PresetSearch") : T("Editor.Search"),
-                value => { query = value; bind(); });
-            GraphUi.Anchor(EditorFlow.Rect(search), 0, 0, artwork ? .74f : 1, 1, 0, 2, -3, -2);
+                value => { query = value; bind(); }, search: true);
+            GraphUi.Anchor(EditorFlow.Rect(search), 0, 0, artwork ? .74f : 1, 1, 0, 0, artwork ? -2 : 0, 0);
             if (artwork)
             {
                 var mode = Button(searchRow, .74f, 1, T(application.State.ProtectionTilePicker ? "Editor.Tiles" : "Editor.List"),
@@ -66,6 +61,7 @@ namespace AmmoGraph.Client
                         bind();
                     });
                 mode.gameObject.name = "Magazine picker layout";
+                GraphUi.Anchor(EditorFlow.Rect(mode), .74f, 0, 1, 1, 2, 0, 0, 0);
                 mode.onClick.AddListener(() => mode.GetComponentInChildren<TMP_Text>().text =
                     T(application.State.ProtectionTilePicker ? "Editor.Tiles" : "Editor.List"));
             }
@@ -74,12 +70,12 @@ namespace AmmoGraph.Client
 
         void DrawMagazineChoice(RectTransform row, EditorChoice choice, int column, int columns)
         {
-            var option = ui.Button(row, choice.Label, () => { CloseModal(); choice.Select(); }, 14, false);
+            var option = ui.Button(row, choice.Label, () => { CloseModal(); choice.Select(); }, 14, false, styled: false);
             option.gameObject.name = "Magazine choice " + (choice.Template ?? choice.Label);
             option.interactable = choice.Supported;
             if (choice.Selected) option.image.color = GraphUi.Selected;
             var rect = EditorFlow.Rect(option);
-            GraphUi.Anchor(rect, (float)column / columns, 0, (float)(column + 1) / columns, 1, 1, 1, -2, -1);
+            GraphUi.ListCell(rect, column, columns);
             var label = option.GetComponentInChildren<TMP_Text>();
             label.overflowMode = TextOverflowModes.Ellipsis;
             label.color = choice.Color ?? GraphUi.Ink;
@@ -136,12 +132,13 @@ namespace AmmoGraph.Client
         {
             if (reference == null || root.rect.width <= 38) return;
             var flow = BeginProtectionTip(owner);
-            float width = flow.TooltipHeading(ammo.Name, root.rect.width - 8);
-            flow.ReferenceMetrics(reference, ammo, application.State.Graph, text, width);
+            float contentWidth = flow.TooltipHeading(ammo.Name, root.rect.width - 8 - 2 * PopupInset);
+            float width = contentWidth + 2 * PopupInset;
+            flow.ReferenceMetrics(reference, ammo, application.State.Graph, text, contentWidth);
             var bounds = PopupBounds(owner);
             float x = loadingCell ? bounds.center.x :
                 bounds.xMax + width + 6 < root.rect.width ? bounds.xMax + 6 : bounds.xMin - width - 6;
-            PlaceWindow(protectionTip, new Vector2(x, bounds.yMin), width, flow.Height + 4);
+            PlaceWindow(protectionTip, new Vector2(x, bounds.yMin), width, flow.ContentHeight + 2 * PopupInset);
         }
 
         void DrawCatalogImage(RectTransform parent, string template)
@@ -236,7 +233,7 @@ namespace AmmoGraph.Client
             PassiveEftVisuals.Artwork skin;
             try { skin = PassiveEftVisuals.Load(PassiveEftVisuals.WindowKind.Confirmation); }
             catch (Exception error) { Error(new EditorIssue("Editor.PassiveUnavailable", error.Message)); return; }
-            var panel = PushPopup("AmmoGraph confirmation", 0, 0, 1, 1);
+            var panel = PushPopup("AmmoGraph confirmation", 0, 0, 1, 1, framed: false);
             PassiveEftVisuals.Place(skin.Frame, panel, "Native confirmation frame");
             var caption = ui.Label(panel, title, 20);
             caption.color = GraphUi.Accent;
