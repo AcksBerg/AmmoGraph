@@ -25,6 +25,7 @@ namespace AmmoGraph.Client
         bool bootstrapped;
         ContextMenuSettings itemMenuSettings;
         ReferenceTargetSettings referenceTargetSettings;
+        SimulationSettings simulationSettings;
 #if AMMOGRAPH_DIAGNOSTICS
         CharacterUiDiagnostic diagnostic;
         UsabilityDiagnostic usability;
@@ -44,6 +45,7 @@ namespace AmmoGraph.Client
                         Array.IndexOf(Environment.GetCommandLineArgs(), "-ammograph-lifecycle") >= 0);
                 itemMenuSettings = new ContextMenuSettings(config);
                 referenceTargetSettings = new ReferenceTargetSettings(config);
+                simulationSettings = new SimulationSettings(config);
             }
             if (admission?.IsCurrent != true)
             {
@@ -105,7 +107,7 @@ namespace AmmoGraph.Client
 #endif
             Application = new ClientApplication(directory, settings.ObserveGame, settings.Reference, settings.Character,
                 retainedWorkspace, retainedResult, commitRetainedWorkspace, () => !quitting && admission?.IsCurrent == true,
-                referenceTargetSettings);
+                referenceTargetSettings, simulationSettings);
             retainedWorkspace = null;
             retainedResult = null;
             commitRetainedWorkspace = false;

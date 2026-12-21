@@ -100,6 +100,7 @@ namespace AmmoGraph.Client
         public bool ProtectionTilePicker { get; set; }
         public string SimulatorCaliber { get; set; }
         public float? ReferenceYaw { get; set; }
+        public float? ReferencePitch { get; set; }
         public bool ShowPlateOutline { get; set; }
         public bool? ShowIntegratedOutline { get; set; }
         public bool SimulatorHeadDetail { get; set; }
@@ -122,6 +123,7 @@ namespace AmmoGraph.Client
         internal bool ProtectionTilePicker { get; set; }
         internal string SimulatorCaliber { get; set; }
         internal float? ReferenceYaw { get; private set; }
+        internal float? ReferencePitch { get; private set; }
         internal bool ShowPlateOutline { get; set; }
         internal bool ShowIntegratedOutline { get; set; }
         internal bool SimulatorHeadDetail { get; set; }
@@ -139,7 +141,7 @@ namespace AmmoGraph.Client
             Graph = workspace.Graph;
             ProtectionTilePicker = workspace.ProtectionTilePicker;
             SimulatorCaliber = workspace.SimulatorCaliber;
-            SetReferenceYaw(workspace.ReferenceYaw);
+            SetReferenceRotation(workspace.ReferenceYaw, workspace.ReferencePitch);
             ShowPlateOutline = workspace.ShowPlateOutline;
             ShowIntegratedOutline = workspace.ShowIntegratedOutline == true;
             SimulatorHeadDetail = workspace.SimulatorHeadDetail;
@@ -201,16 +203,27 @@ namespace AmmoGraph.Client
 
         internal bool SetReferenceYaw(float? yaw)
         {
-            float? normalized = null;
-            if (yaw is float value && !float.IsInfinity(value) && !float.IsNaN(value))
-            {
-                value %= 360f;
-                if (value < 0) value += 360f;
-                normalized = value < 360f ? value : 0f;
-            }
+            var normalized = NormalizeReferenceAngle(yaw);
             if (ReferenceYaw == normalized) return false;
             ReferenceYaw = normalized;
             return true;
+        }
+
+        internal bool SetReferenceRotation(float? yaw, float? pitch)
+        {
+            bool yawChanged = SetReferenceYaw(yaw);
+            var normalized = NormalizeReferenceAngle(pitch);
+            if (ReferencePitch == normalized) return yawChanged;
+            ReferencePitch = normalized;
+            return true;
+        }
+
+        static float? NormalizeReferenceAngle(float? angle)
+        {
+            if (!(angle is float value) || float.IsInfinity(value) || float.IsNaN(value)) return null;
+            value %= 360f;
+            if (value < 0) value += 360f;
+            return value < 360f ? value : 0f;
         }
 
         public LocalWorkspace Snapshot() => new LocalWorkspace
@@ -219,6 +232,7 @@ namespace AmmoGraph.Client
             ProtectionTilePicker = ProtectionTilePicker,
             SimulatorCaliber = SimulatorCaliber,
             ReferenceYaw = ReferenceYaw,
+            ReferencePitch = ReferencePitch,
             ShowPlateOutline = ShowPlateOutline,
             ShowIntegratedOutline = ShowIntegratedOutline,
             SimulatorHeadDetail = SimulatorHeadDetail,
@@ -240,6 +254,10 @@ namespace AmmoGraph.Client
         public SimulationRequest Simulation { get; }
         public MagazineImport Magazine { get; }
         internal EquipmentSpec Protection { get; }
+        internal string MagazineCaliberTemplate { get; private set; }
+
+        internal static NavigationRequest ForMagazineCalibers(string template) =>
+            new NavigationRequest { MagazineCaliberTemplate = template };
 
         public NavigationRequest(string variantId = null, SimulationRequest simulation = null)
         {

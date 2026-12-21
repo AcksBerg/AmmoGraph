@@ -34,6 +34,7 @@ namespace AmmoGraph.Client
         readonly List<Mesh> baked = new List<Mesh>();
         readonly RaycastHit[] hits = new RaycastHit[128];
         Matrix4x4 framingProjection;
+        Quaternion framingTilt;
         Vector3[] framingVertices;
         Vector3 framingPivot;
         Rect rotationBounds;
@@ -255,12 +256,17 @@ namespace AmmoGraph.Client
                 yield return new Vector3(pivot.x + offset.x * radius, vertex.y, pivot.z + offset.y * radius);
         }
 
-        internal bool TryRotationBounds(Camera camera, out Rect bounds)
+        internal bool TryRotationBounds(Camera camera, Quaternion tilt, Vector3 viewPivot, out Rect bounds)
         {
+            // Construct the yaw envelope in the upright pose, even when equipment was rebuilt while tilted.
+            // Project that same envelope through the current tilt to keep framing independent of yaw.
+            var inverseTilt = Quaternion.Inverse(tilt);
+            Func<Vector3, Vector3> upright = point => viewPivot + inverseTilt * (point - viewPivot);
+            Func<Vector3, Vector3> tilted = point => viewPivot + tilt * (point - viewPivot);
             if (framingVertices == null)
             {
-                framingPivot = poser.transform.TransformPoint(AxisOffset);
-                framingVertices = FrameCorners().SelectMany(vertex => Orbit(vertex, framingPivot)).ToArray();
+                framingPivot = upright(poser.transform.TransformPoint(AxisOffset));
+                framingVertices = FrameCorners().SelectMany(vertex => Orbit(upright(vertex), framingPivot)).ToArray();
             }
             if (framingAnchors.Count == 0)
             {
@@ -270,19 +276,20 @@ namespace AmmoGraph.Client
                     var collider = pair.Key;
                     Vector3 center = collider is BoxCollider box ? box.center : collider is CapsuleCollider capsule ? capsule.center :
                         collider is SphereCollider sphere ? sphere.center : Vector3.zero;
-                    framingAnchors.Add((collider, center, collider.transform.TransformPoint(center), default));
+                    framingAnchors.Add((collider, center, upright(collider.transform.TransformPoint(center)), default));
                 }
             }
-            if (!hasRotationBounds || framingProjection != camera.projectionMatrix)
+            if (!hasRotationBounds || framingProjection != camera.projectionMatrix || !framingTilt.Equals(tilt))
             {
-                rotationBounds = ProjectBounds(camera, framingVertices);
+                rotationBounds = ProjectBounds(camera, framingVertices.Select(tilted));
                 for (int i = 0; i < framingAnchors.Count; i++)
                 {
                     var anchor = framingAnchors[i];
-                    anchor.Orbit = ProjectBounds(camera, Orbit(anchor.WorldCenter, framingPivot));
+                    anchor.Orbit = ProjectBounds(camera, Orbit(anchor.WorldCenter, framingPivot).Select(tilted));
                     framingAnchors[i] = anchor;
                 }
                 framingProjection = camera.projectionMatrix;
+                framingTilt = tilt;
                 hasRotationBounds = true;
             }
             bounds = rotationBounds;

@@ -9,6 +9,7 @@ namespace AmmoGraph.Client
         readonly Func<IBallisticsAdapter> adapterFactory;
         readonly Func<bool> canStart;
         readonly Func<string,bool> templateExists;
+        readonly Func<int> configuredRuns;
         IBallisticsAdapter adapter;
         ISimulationExecution execution;
         CancellationTokenSource cancellation;
@@ -34,19 +35,31 @@ namespace AmmoGraph.Client
         public event Action Changed;
 
         public SimulationApplicationService(Func<IBallisticsAdapter> adapterFactory, Func<bool> canStart,
-            Func<string,bool> templateExists)
+            Func<string,bool> templateExists) : this(adapterFactory, canStart, templateExists, null) { }
+
+        internal SimulationApplicationService(Func<IBallisticsAdapter> adapterFactory, Func<bool> canStart,
+            Func<string,bool> templateExists, Func<int> configuredRuns)
         {
             this.adapterFactory = adapterFactory;
             this.canStart = canStart;
             this.templateExists = templateExists;
+            this.configuredRuns = configuredRuns;
         }
 
         public void SetDraft(SimulationRequest request)
         {
+            if (request != null && configuredRuns != null) request = request.WithRunCount(configuredRuns());
             if (CanShowResults && !SameInput(Draft, request))
                 resultOutdated = true;
             Draft = request;
             Changed?.Invoke();
+        }
+
+        internal bool SynchronizeRunCount()
+        {
+            if (Draft == null || configuredRuns == null || Draft.RunCount == configuredRuns()) return false;
+            SetDraft(Draft);
+            return true;
         }
 
         internal bool ObserveTargetGeometry(string digest)
@@ -62,7 +75,7 @@ namespace AmmoGraph.Client
         static bool SameInput(SimulationRequest a, SimulationRequest b) =>
             ReferenceEquals(a, b) || a != null && b != null &&
             a.HitZone == b.HitZone && a.Approach == b.Approach && a.TargetKind == b.TargetKind &&
-            a.PelletHitPercent == b.PelletHitPercent && a.Seed == b.Seed && a.MagazineTemplate == b.MagazineTemplate &&
+            a.RunCount == b.RunCount && a.PelletHitPercent == b.PelletHitPercent && a.Seed == b.Seed && a.MagazineTemplate == b.MagazineTemplate &&
             a.ImportedMagazineCapacity == b.ImportedMagazineCapacity && a.FiringOrder.SequenceEqual(b.FiringOrder) &&
             ClientJson.Write(a.PreciseTarget) == ClientJson.Write(b.PreciseTarget) &&
             ClientJson.Write(a.Equipment) == ClientJson.Write(b.Equipment);
@@ -84,6 +97,7 @@ namespace AmmoGraph.Client
         {
             if (disposed || Running)
                 return false;
+            SynchronizeRunCount();
             Issue = canStart() ? ValidateDraft() : "Native.Unavailable";
             IssueDetail = null;
             if (Issue == null)

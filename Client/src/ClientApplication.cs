@@ -40,6 +40,7 @@ namespace AmmoGraph.Client
         public ReferenceState Reference { get; private set; } = new ReferenceState(ReferenceStatus.Offline);
         public ApplicationState State { get; private set; }
         internal ReferenceTargetSettings ReferenceTargetSettings { get; }
+        readonly SimulationSettings simulationSettings;
         public StorageStatus? InitialStorageStatus { get; private set; }
         public bool NativeAssemblySupported => LocalTemplateData.NativeSupported;
         public string NativeAvailabilityIssue => !NativeAssemblySupported ? "Native.UnsupportedAssembly" :
@@ -51,10 +52,11 @@ namespace AmmoGraph.Client
 
         internal ClientApplication(string directory, bool observeGame = true, bool referenceEnabled = true, bool nativeEnabled = true,
             WorkspaceLoad retained = null, SimulationResult lastResult = null, bool commitRetainedWorkspace = false,
-            Func<bool> admitted = null, ReferenceTargetSettings referenceTargetSettings = null)
+            Func<bool> admitted = null, ReferenceTargetSettings referenceTargetSettings = null, SimulationSettings simulationSettings = null)
         {
             this.admitted = admitted;
             ReferenceTargetSettings = referenceTargetSettings;
+            this.simulationSettings = simulationSettings;
             if (!IsAdmitted) throw new InvalidOperationException("Workspace initialization requires the active Character menu.");
             this.referenceEnabled = referenceEnabled && observeGame;
             this.nativeEnabled = nativeEnabled && observeGame;
@@ -75,7 +77,8 @@ namespace AmmoGraph.Client
         void InstallWorkspace(LocalWorkspace workspace)
         {
             State = new ApplicationState(workspace ?? new LocalWorkspace(),
-                new SimulationApplicationService(() => new NativeBallisticsAdapter(), CanSimulate, LocalTemplateData.Exists));
+                new SimulationApplicationService(() => new NativeBallisticsAdapter(), CanSimulate, LocalTemplateData.Exists,
+                    simulationSettings == null ? (Func<int>)null : () => simulationSettings.RunCount));
         }
 
         internal void Tick(bool admitReference = true)
@@ -96,6 +99,7 @@ namespace AmmoGraph.Client
                 Game = new GameState(ClientGameContext.OtherMenu);
             }
             var simulation = State?.Simulation;
+            if (simulation?.SynchronizeRunCount() == true) QueueGraphSave();
             var previousResult = simulation?.MostRecentResult;
             if (simulation?.Running == true)
                 using (RuntimeDiagnostics.Measure(DiagnosticWork.NativeFlightSlice)) simulation.Advance();

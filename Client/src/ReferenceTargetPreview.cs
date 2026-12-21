@@ -35,7 +35,9 @@ namespace AmmoGraph.Client
         AsyncOperation unload;
         readonly PlayerModelLoader loader = new PlayerModelLoader();
         readonly XCoordRotation rotation;
-        readonly float? initialYaw;
+        readonly float? initialYaw, initialPitch;
+        readonly float rotationSpeed;
+        readonly Vector3 viewPivot;
         readonly VirtualEquipmentBuilder builder;
         readonly ReferenceModelLoad model;
         readonly InventoryEquipment equipment;
@@ -55,7 +57,7 @@ namespace AmmoGraph.Client
         Vector3 pivot;
         Vector2 drawnSize;
         Vector2 pan;
-        float zoom = 1, brightness = 1, defaultYaw;
+        float zoom = 1, brightness = 1, defaultYaw, pitch;
         string appliedRevision, publishedRevision;
         bool dirty, disposed, quitting, markerCheckPending;
         float markerStableAt;
@@ -63,6 +65,8 @@ namespace AmmoGraph.Client
         internal bool CanAdjustView => !disposed && geometry != null && applied == desired && work?.IsCompleted == true &&
             appliedRevision == publishedRevision && rendering.HasImage;
         internal float Yaw => rotation.CurrentYaw;
+        internal float Pitch => pitch;
+        Quaternion Tilt => Quaternion.AngleAxis(pitch, camera.transform.right);
         internal string Issue { get; private set; }
         internal RawImage Image => image;
         internal static bool CanOpen => draining == null || draining.IsCompleted;
@@ -94,8 +98,13 @@ namespace AmmoGraph.Client
 
         internal ReferenceTargetPreview(NativeEditorData editor, SimulationRequest draft, RawImage image, Action<string> log,
             float? yaw, float reservedFooter = 0)
+            : this(editor, draft, image, log, yaw, reservedFooter, null) { }
+
+        internal ReferenceTargetPreview(NativeEditorData editor, SimulationRequest draft, RawImage image, Action<string> log,
+            float? yaw, float reservedFooter, float? pitch)
         {
             initialYaw = yaw;
+            initialPitch = pitch;
             this.reservedFooter = reservedFooter;
             diagnostics = RuntimeDiagnostics.Current?.TrackResources == true ? RuntimeDiagnostics.Current : null;
             this.editor = editor;
@@ -138,15 +147,16 @@ namespace AmmoGraph.Client
             camera.backgroundColor = new Color(.10f, .11f, .12f, 1);
             defaultFieldOfView = camera.fieldOfView = sourceCamera.fieldOfView;
             camera.allowHDR = sourceCamera.allowHDR;
-            var center = host.transform.position + Vector3.up * .93f;
+            viewPivot = host.transform.position + Vector3.up * .93f;
             float distance = 1.15f / Mathf.Tan(camera.fieldOfView * Mathf.Deg2Rad * .5f);
-            camera.transform.SetPositionAndRotation(center - sourceCamera.transform.forward * distance, sourceCamera.transform.rotation);
+            camera.transform.SetPositionAndRotation(viewPivot - sourceCamera.transform.forward * distance, sourceCamera.transform.rotation);
             ownedLights = nativeLights.Where(source => source != null).Select(source => CopyLight(source, sourcePosition, layer)).ToArray();
             lightIntensities = ownedLights.Select(light => light.intensity).ToArray();
             rendering = new ReferenceCameraRender(camera, image, host, ownedLights, imageSettings.TextureDepth, imageSettings.Antialiasing,
                 imageSettings.TextureFormat, imageSettings.RenderTextureReadWrite, keepImageWhenHidden: hideout);
             rotation = host.AddComponent<XCoordRotation>();
-            AccessTools.Field(typeof(XCoordRotation), "_rotationSpeed").SetValue(rotation, Read<float>(nativeRotation, "_rotationSpeed"));
+            rotationSpeed = Read<float>(nativeRotation, "_rotationSpeed");
+            AccessTools.Field(typeof(XCoordRotation), "_rotationSpeed").SetValue(rotation, rotationSpeed);
             Application.quitting += Quit;
             desired = draft;
             AssignWork(() => Load(layer, draft));
@@ -221,7 +231,8 @@ namespace AmmoGraph.Client
                 geometry = new ReferenceTargetGeometry(poser, editor.Adapter().GetCatalog());
                 plateEditor = PlateOverhaulLayout.WatchShapeEditor();
                 GeometryMilliseconds = elapsed.Elapsed.TotalMilliseconds;
-                Center();
+                pitch = initialPitch ?? 0;
+                ApplyTilt();
                 MarkApplied(draft);
             }
             catch (OperationCanceledException) when (disposed) { }
@@ -250,7 +261,12 @@ namespace AmmoGraph.Client
             finally { assigningWork = false; }
         }
 
-        void Center() => poser.transform.position = pivot - poser.transform.TransformVector(geometry.AxisOffset);
+        // Preserve the native yaw pivot and tilt the owned character about the viewing center.
+        void ApplyTilt()
+        {
+            poser.transform.position = pivot - poser.transform.TransformVector(geometry.AxisOffset);
+            if (pitch != 0) poser.transform.RotateAround(viewPivot, camera.transform.right, pitch);
+        }
 
         internal void SetProtectionOutlines(bool plates, bool integrated)
         {
@@ -386,11 +402,14 @@ namespace AmmoGraph.Client
             dirty = true;
         }
 
-        internal void Rotate(float delta)
+        internal void Rotate(float delta) => Rotate(delta, 0);
+
+        internal void Rotate(float horizontal, float vertical)
         {
             if (!CanAdjustView) return;
-            rotation.Rotate(delta);
-            Center();
+            rotation.Rotate(horizontal);
+            pitch = Mathf.Repeat(pitch + vertical * rotationSpeed, 360f);
+            ApplyTilt();
             CameraChanged();
         }
 
@@ -418,8 +437,9 @@ namespace AmmoGraph.Client
             if (!CanAdjustView) return;
             zoom = 1;
             pan = Vector2.zero;
+            pitch = 0;
             rotation.SetRotation(defaultYaw);
-            Center();
+            ApplyTilt();
             CameraChanged();
         }
 
@@ -547,7 +567,7 @@ namespace AmmoGraph.Client
         void FrameCharacter()
         {
             rendering.Frame(defaultFieldOfView, Vector2.zero);
-            if (!geometry.TryRotationBounds(camera, out var modelBounds))
+            if (!geometry.TryRotationBounds(camera, Tilt, viewPivot, out var modelBounds))
             {
                 pan = Vector2.zero;
                 return;

@@ -246,6 +246,19 @@ namespace AmmoGraph.Client
                 .ThenBy(ammo => ammo.VariantId, StringComparer.Ordinal).ToArray();
         }
 
+        internal bool NavigateCalibers(IEnumerable<string> rawCalibers)
+        {
+            var compatible = new HashSet<string>(rawCalibers, StringComparer.Ordinal);
+            preferences.Calibers = AvailableCalibers().Where(caliber => compatible.Contains(GraphCatalog.RawCaliber(caliber.Id)))
+                .Select(caliber => caliber.Id).ToArray();
+            preferences.CaliberSelectionInitialized = true;
+            preferences.SelectedVariant = null;
+            preferences.Search = "";
+            preferences.CaliberSearch = "";
+            preferences.Viewport = new GraphViewport();
+            return preferences.Calibers.Length != 0;
+        }
+
         internal ReferenceAmmo Navigate(string id)
         {
             var ammo = catalog.Reference.FindVariant(id) ?? catalog.Reference.FindCartridge(id);

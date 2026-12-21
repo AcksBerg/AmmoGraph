@@ -17,6 +17,7 @@ namespace AmmoGraph.Client
         readonly ScrollRect content, targetScroll;
         readonly TextMeshProUGUI title;
         Vector2 layoutSize;
+        float layoutHeaderHeight;
         float gearHeight, magazineHeight;
         bool gearDirty, magazineDirty, targetDirty;
         readonly GraphItemArt art = new GraphItemArt();
@@ -71,25 +72,32 @@ namespace AmmoGraph.Client
             GraphUi.AddVerticalScrollbar(targetScroll);
             gearPanel = GraphUi.Rect("Protection panel", content.content);
             magazinePanel = GraphUi.Rect("Native Magazine Presets", content.content);
+            EditorFlow.Place(gearPanel, 0, 1, 0, 0);
+            EditorFlow.Place(magazinePanel, 0, 1, 0, 0);
             BuildExecutionControls();
         }
 
         void LayoutPanels()
         {
             var size = root.rect.size;
-            if (size == layoutSize) return;
+            float header = ExecutionHeaderHeight;
+            if (size == layoutSize && header == layoutHeaderHeight) return;
+            if (size.x != layoutSize.x) magazineDirty = true;
             layoutSize = size;
+            layoutHeaderHeight = header;
             if (size.x < 730)
             {
-                GraphUi.Anchor(EditorFlow.Rect(content), 0, .53f, 1, 1, 10, 4, -10, -74);
-                GraphUi.Anchor(EditorFlow.Rect(targetScroll), 0, 0, 1, .53f, 10, 9, -10, -4);
+                float split = Mathf.Clamp01(.53f - Mathf.Max(0, header - 74) * .53f / Mathf.Max(1, size.y));
+                GraphUi.Anchor(EditorFlow.Rect(content), 0, split, 1, 1, 10, 4, -10, -header);
+                GraphUi.Anchor(EditorFlow.Rect(targetScroll), 0, 0, 1, split, 10, 9, -10, -4);
             }
             else
             {
                 float width = Mathf.Clamp(size.x * .41f, 362, 515);
-                GraphUi.Anchor(EditorFlow.Rect(content), 0, 0, 0, 1, 10, 9, width, -74);
-                GraphUi.Anchor(EditorFlow.Rect(targetScroll), 0, 0, 1, 1, width + 15, 9, -10, -74);
+                GraphUi.Anchor(EditorFlow.Rect(content), 0, 0, 0, 1, 10, 9, width, -header);
+                GraphUi.Anchor(EditorFlow.Rect(targetScroll), 0, 0, 1, 1, width + 15, 9, -10, -header);
             }
+            resultView?.SetHeaderHeight(header);
             gearDirty = targetDirty = true;
         }
 
@@ -276,7 +284,7 @@ namespace AmmoGraph.Client
 
         void DrawLocalIssue(EditorFlow flow, int panel)
         {
-            if (inputIssue != null && issuePanel == panel) flow.Text(inputIssue.Text(text), 43, 15, GraphUi.Negative);
+            if (inputIssue != null && issuePanel == panel) flow.Wrapped(inputIssue.Text(text), GraphUi.Negative);
         }
 
         void Render()
@@ -286,7 +294,7 @@ namespace AmmoGraph.Client
                 KeepProtectionArt(gearPanel, () => gearHeight = DrawPanel(gearPanel, flow =>
                 {
                     DrawEquipment(flow);
-                    if (equipmentIssue != null) flow.Text(equipmentIssue.Text(text), 42, 15, GraphUi.Negative);
+                    if (equipmentIssue != null) flow.Wrapped(equipmentIssue.Text(text), GraphUi.Negative);
                     DrawLocalIssue(flow, 0);
                 }));
             if (dirty || magazineDirty)
@@ -314,7 +322,7 @@ namespace AmmoGraph.Client
             EditorFlow.Clear(panel);
             var flow = new EditorFlow(ui, panel);
             try { draw(flow); }
-            catch (Exception error) { flow.Text(NativeEditorData.Issue(error).Text(text), 70, 16, GraphUi.Negative); }
+            catch (Exception error) { flow.Wrapped(NativeEditorData.Issue(error).Text(text), GraphUi.Negative, 16); }
             flow.End();
             return flow.Height + 8;
         }
@@ -472,10 +480,14 @@ namespace AmmoGraph.Client
                 tipText = ui.Label(tip, size: 16);
                 GraphUi.Anchor(tipText.rectTransform, 0, 0, 1, 1, 10, 5, -10, -5);
                 tipText.enableWordWrapping = true;
+                tipText.overflowMode = TextOverflowModes.Overflow;
             }
             tipText.text = value;
             if (owner == null || root.rect.width <= 40)
-                GraphUi.Anchor(tip, .46f, 0, .79f, 0, 0, 11, 0, 65);
+            {
+                float height = Mathf.Ceil(tipText.GetPreferredValues(value, Mathf.Max(30, root.rect.width * .33f - 20), 10000).y) + 10;
+                GraphUi.Anchor(tip, .46f, 0, .79f, 0, 0, 11, 0, 11 + Mathf.Max(54, height));
+            }
             else
             {
                 var bounds = PopupBounds(owner);

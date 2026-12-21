@@ -22,8 +22,13 @@ namespace AmmoGraph.Client
     internal sealed class NativeProtectionPreview
     {
         internal readonly IReadOnlyList<ProtectionContact> Contacts;
+        internal readonly float ImpactAngle;
 
-        NativeProtectionPreview(IEnumerable<ProtectionContact> contacts) { Contacts = SimulationRequest.Freeze(contacts); }
+        NativeProtectionPreview(IEnumerable<ProtectionContact> contacts, float impactAngle)
+        {
+            Contacts = SimulationRequest.Freeze(contacts);
+            ImpactAngle = impactAngle;
+        }
 
         internal static IReadOnlyDictionary<string,float> NeutralHealth()
         {
@@ -101,10 +106,13 @@ namespace AmmoGraph.Client
                     throw new NotSupportedException("Coverage ray reached the native hit-buffer bound");
                 var contacts = new List<ProtectionContact>();
                 bool reachedBody = false;
+                float impactAngle = 0;
                 foreach (var hit in hits.Take(count).OrderBy(value => value.distance))
                 {
                     var body = NativeHitZoneCatalog.ResolveBody(hit.collider);
                     if (body == null || !bodies.Contains(body)) continue;
+                    if (contacts.Count == 0)
+                        impactAngle = Vector3.Angle(-aim.Direction, hit.normal);
                     var plate = (body as ArmorPlateCollider)?.ArmorPlateColliderType ?? 0;
                     var matches = armor.Where(piece => Covers(piece, body.BodyPartColliderType, plate))
                         .Select(piece => ArmorState.SlotPath(piece.Item));
@@ -117,7 +125,7 @@ namespace AmmoGraph.Client
                 }
                 if (!reachedBody)
                     throw new NotSupportedException("Native coverage ray has no selected body contact");
-                return new NativeProtectionPreview(contacts);
+                return new NativeProtectionPreview(contacts, impactAngle);
             }
             finally
             {

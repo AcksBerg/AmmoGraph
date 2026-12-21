@@ -22,8 +22,10 @@ namespace AmmoGraph.Client
         const string OrbitHooks = "Orbit.Helpers.GhostDeathDiagnostics";
         const string OrbitProbeOwner = "DormantDamageProbePatch";
         const string RuptureDigest = "18CF5659B9A04EC60082A38EF8D87979E767B27BDE00B23BF87127437A90AC9F";
+        const string Rupture17Digest = "4C2D327E57FA70235A29558B5C40F6B266451B3685CEA20FEA86915C982B8441";
         const string OrbitDigest = "69DDB72862BAE6BDC10437908F88FD6806B01CA8E64FCD27F39C011C15562149";
         static readonly Guid RuptureModule = new Guid("1eb07fef-f843-4b39-a662-a22f00cedca7");
+        static readonly Guid Rupture17Module = new Guid("88fa375c-43c2-4062-818b-3eadaf8685d3");
         static readonly Guid OrbitModule = new Guid("5c24c497-7136-4d74-8e81-a9cd6e9965dd");
         static readonly Type[] DamageArguments = { typeof(EBodyPart), typeof(float), typeof(DamageInfo) };
         static readonly MethodInfo Apply = Native("ApplyDamage", typeof(float), DamageArguments);
@@ -129,9 +131,18 @@ namespace AmmoGraph.Client
         }
 
         static Func<Patch, bool> Rupture(string name, string owner = RuptureOwner, string type = RuptureHooks) =>
-            patch => Match(patch, owner, type, name, Priority.Normal) &&
-                EffectiveNativeLayout.VerifiedAssembly(patch.PatchMethod.Module.Assembly, "Rupture",
-                    RuptureModule, RuptureDigest, ref ruptureAssembly);
+            patch => Match(patch, owner, type, name, Priority.Normal) && VerifyRuptureAssembly(patch.PatchMethod.Module.Assembly);
+
+        static bool VerifyRuptureAssembly(Assembly assembly)
+        {
+            // 1.7.0 retains the health backlink guard and adds ExplosionDamaged.
+            // That path exits before actor mutation for our non-AI bullet target.
+            if (assembly.ManifestModule.ModuleVersionId == Rupture17Module)
+                return EffectiveNativeLayout.VerifiedAssembly(assembly, "Rupture",
+                    Rupture17Module, Rupture17Digest, ref ruptureAssembly);
+            return EffectiveNativeLayout.VerifiedAssembly(assembly, "Rupture",
+                RuptureModule, RuptureDigest, ref ruptureAssembly);
+        }
 
         static Func<Patch, bool> Orbit(string name, int priority = Priority.Normal) =>
             patch => Match(patch, OrbitOwner, OrbitHooks, name, priority) && VerifyOrbitAssembly(patch);

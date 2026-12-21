@@ -140,6 +140,18 @@ internal static class AssemblyChecks
             call.DeclaringType.FullName == nativeBundleLease.FullName && call.Name == "ReleaseIfRetained"),
             "Native item artwork routes cleanup through verified release state");
         Calls(One(nativeBundleLease, "ReleaseIfRetained", "Diz.DependencyManager.DependencyGraph`1/Token<Diz.Resources.IEasyBundle>"), "Release");
+        var slotOwnership = addon.GetType("AmmoGraph.Client.ReferenceSlotOwnership");
+        var verifySlot = One(slotOwnership, "Verified", "System.Reflection.MethodInfo", "System.Boolean");
+        Calls(verifySlot, "get_ModuleVersionId", "GetPatchInfo");
+        var inspectedPatchKinds = verifySlot.Body.Instructions.Select(instruction => instruction.Operand)
+            .OfType<FieldReference>().Where(field => field.DeclaringType.FullName == "HarmonyLib.Patches")
+            .Select(field => field.Name).ToArray();
+        Require(new[] { "Prefixes", "Transpilers", "Finalizers", "Postfixes" }.All(inspectedPatchKinds.Contains),
+            "Reference slot verification inspects every Harmony patch kind");
+        Calls(One(slotOwnership, "EngineFixesTokenReturn", "HarmonyLib.Patch"),
+            "get_ModuleVersionId", "get_Name", "get_DeclaringType", "get_ReturnType", "GetParameters");
+        Require(addon.AssemblyReferences.All(reference => reference.Name != "ODT-EngineFixes"),
+            "Verified slot-token release compatibility adds no EngineFixes assembly dependency");
         Require(!Methods(art).Concat(Methods(nativeArt)).Concat(Methods(iconCapture)).SelectMany(References).Any(call => call.Name == "LoadItemIcon" ||
             call.Name == "GetItemIcon" || call.Name == "GetItemSpriteAsync" || call.Name == "LoadFromUserCacheAsync" ||
             call.Name == "FillIconWithNewSpriteAsync" || call.Name == "SaveIconAsync" || call.Name == "ClearMemoryCache" ||
@@ -185,7 +197,8 @@ internal static class AssemblyChecks
         Calls(editorData.Methods.Single(method => method.Name == "CheckMagazineCompatibility"), "CheckCompatibility");
         var inspect = preview.Methods.Single(method => method.Name == "Inspect");
         Calls(inspect, "RequireCompatible", "DetachedArmor", "CreateScene", "GetPhysicsScene",
-            "SetArmorPlateCollidersState", "Resolve", "ResolvePrecise", "Raycast", "Release");
+            "SetArmorPlateCollidersState", "Resolve", "ResolvePrecise", "Raycast", "get_normal", "Angle", "Release");
+        Calls(editor.Methods.Single(method => method.Name == "DrawReferenceImpactAngle"), "Put", "UpdateReferenceImpactAngle", "Tooltip");
         Calls(preview.Methods.Single(method => method.Name == "DetachedArmor"), "Build", "ReadDetachedArmor");
         Calls(preview.Methods.Single(method => method.Name == "ReadDetachedArmor"), "GetPutOnArmorsNonAlloc", "GetAllItems");
         Require(!Methods(preview).Where(method => method.HasBody).SelectMany(References).Any(call =>
@@ -204,6 +217,8 @@ internal static class AssemblyChecks
             "The effective native item address is checked against the owned destination slot");
         Calls(addon.GetType("AmmoGraph.Client.EffectiveNativeLayout").Methods.Single(method => method.Name == "Unsupported"), "Rejected");
         var healthLayout = addon.GetType("AmmoGraph.Client.VerifiedDamageLayout");
+        Calls(One(healthLayout, "VerifyRuptureAssembly", "System.Reflection.Assembly"),
+            "get_ManifestModule", "get_ModuleVersionId", "VerifiedAssembly");
         var healthContact = healthLayout.Methods.Single(method => method.Name == "ApplyContact");
         Calls(healthContact, "RequireOrbitDiagnosticsIdle", "VerifyTarget", "SetHealth", "ApplyDamage");
         Require(healthContact.Body.ExceptionHandlers.Any(handler => handler.HandlerType == Mono.Cecil.Cil.ExceptionHandlerType.Finally &&
@@ -259,6 +274,9 @@ internal static class AssemblyChecks
         Calls(target.Methods.Single(method => method.Name == "PrepareOverlays"),
             "FrameCharacter", "CanShow", "DrawMarker", "EquippedPlateShapes", "IntegratedOutlines", "GroupBy", "Any", "DrawOutline");
         Calls(target.Methods.Single(method => method.Name == "FrameCharacter"), "TryRotationBounds", "KeepBodyInView", "Frame");
+        Calls(target.Methods.Single(method => method.Name == "ApplyTilt"), "RotateAround");
+        Calls(target.Methods.Single(method => method.Name == "Rotate" && method.Parameters.Count == 2), "Rotate", "Repeat", "ApplyTilt", "CameraChanged");
+        Calls(target.Methods.Single(method => method.Name == "ResetCamera"), "SetRotation", "ApplyTilt");
         var overlayPredicates = Methods(target).Where(method => method.HasBody && method.Name.StartsWith("<PrepareOverlays>", StringComparison.Ordinal))
             .SelectMany(References).Select(call => call.Name).ToArray();
         Require(overlayPredicates.Contains("PlateVisible") && overlayPredicates.Contains("IntegratedVisible"),
@@ -362,6 +380,15 @@ internal static class AssemblyChecks
         Calls(One(plugin, "Update"), "get_IsCurrent", "RevokePluginAdmission", "Tick");
         Calls(One(receiver, "RevokePluginAdmission"), "Unlisten", "Close");
         Calls(One(receiver, "Unlisten"), "ReleaseItemMenus", "ClearItemRequest");
+        Calls(One(receiver, "OnEnable"), "BindLobbyWake", "WakeFromMenu", "AddListener");
+        Calls(One(receiver, "OnDisable"), "RemoveListener");
+        Calls(One(receiver, "TryWake"), "get_SessionReady", "CurrentCharacter", "CanReturnThroughTaskbar", "Listen", "ScreenChanged");
+        var lobbyWake = addon.GetType("AmmoGraph.Client.LobbyCharacterWake");
+        Calls(One(lobbyWake, "OnEnable"), "AddListener", "Retry");
+        Calls(One(lobbyWake, "OnDisable"), "RemoveListener", "StopAllCoroutines");
+        Calls(One(lobbyWake, "RetryLater"), "VerifyNativeShow", "StartCoroutine");
+        Require(Methods(lobbyWake).All(method => method.Name != "Update" && method.Name != "LateUpdate"),
+            "Lobby wake uses the visible native taskbar lifecycle and explicit Character selection");
         Calls(One(receiver, "ScreenChanged", "EFT.UI.Screens.EEftScreenType"), "CurrentCharacter", "CanReturnThroughTaskbar", "ReleaseItemMenus", "Unlisten");
         var navigation = receiver.Methods.Single(method => method.Name == "CanReturnThroughTaskbar");
         Calls(navigation, "WorldFreeOrRetainedHideout", "GetType", "ReferenceEquals");
@@ -399,6 +426,10 @@ internal static class AssemblyChecks
         var plot = addon.GetType("AmmoGraph.Client.NativeSimulationPlot");
         Calls(plot.Methods.Single(method => method.Name == "OnPopulateMesh"), "Visible", "Plot", "Stroke");
         var resultView = addon.GetType("AmmoGraph.Client.SimulationResultView");
+        var simulatorEditor = addon.GetType("AmmoGraph.Client.SimulatorEditorView");
+        Calls(One(simulatorEditor, "LayoutExecutionStatus", "System.String"), "GetPreferredValues", "FitVerticalScrollbar", "LayoutPanels");
+        Calls(One(simulatorEditor, "LayoutPanels"), "get_ExecutionHeaderHeight", "SetHeaderHeight");
+        Calls(One(resultView, "SetHeaderHeight", "System.Single"), "set_offsetMax");
         Calls(One(resultView, "ChartPresentationChanged"), "ApplyChartPreferences", "QueueGraphSave");
         Calls(One(flight, "OnNativeImpact", "EFT.Ballistics.Shot"), "BeginArmorObservation", "ApplyHit", "IncludeNativeStop");
         var flightHooks = addon.GetType("AmmoGraph.Client.FlightHooks");

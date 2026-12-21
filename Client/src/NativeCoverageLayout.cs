@@ -60,8 +60,11 @@ namespace AmmoGraph.Client
             Assess(EquipmentConstruction, true);
             var incompatible = Assess(Geometry, false);
             if (incompatible != null)
+            {
+                string owners = string.Join(", ", Harmony.GetPatchInfo(incompatible).Owners.OrderBy(value => value).Take(8));
                 throw Unavailable("Geometric coverage requires verification with the installed patches on " +
-                    incompatible.DeclaringType.Name + "." + incompatible.Name);
+                    incompatible.DeclaringType.Name + "." + incompatible.Name + " [" + owners + "]");
+            }
         }
 
         static MethodBase Assess(IEnumerable<MethodBase> methods, bool effectiveEquipment)

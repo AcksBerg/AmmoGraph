@@ -118,7 +118,7 @@ namespace AmmoGraph.Client
             return rect;
         }
 
-        static Button CreateButton(Image image, Action activate)
+        internal static Button CreateButton(Graphic image, Action activate)
         {
             var button = image.gameObject.AddComponent<Button>();
             button.targetGraphic = image;

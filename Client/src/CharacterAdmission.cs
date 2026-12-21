@@ -26,7 +26,9 @@ namespace AmmoGraph.Client
         IEftSession session;
         InventoryScreen.InventoryScreenController character;
         HideoutCharacterWake hideoutWake;
-        bool listening;
+        LobbyCharacterWake lobbyWake;
+        DefaultUIButton mainButton;
+        bool listening, stopping;
         NativeItemMenus itemMenus;
         NavigationRequest pendingItem;
         IEftSession pendingSession;
@@ -57,6 +59,7 @@ namespace AmmoGraph.Client
                     NativeMenuContext.RegisterMainThread();
                     receiver.manager = manager;
                     receiver.menu = menu;
+                    receiver.mainButton = button;
                     receiver.client = client;
                     client.BindCharacterAdmission(receiver);
                     if (manager.TryGetScreen(EEftScreenType.Hideout, out screen) && screen is HideoutScreenRear rear)
@@ -123,28 +126,83 @@ namespace AmmoGraph.Client
         void OnEnable()
         {
             MenuEnables++;
-            if (listening || client == null || !WorldFree) return;
-            if (SessionReady && manager.CurrentScreenController is MenuScreen.MainMenuScreenController)
-                Listen();
-            else
-                StartCoroutine(VerifyNativeShow());
+            if (client == null || stopping) return;
+            mainButton.OnClick.AddListener(WakeFromMenu);
+            BindLobbyWake();
+            WakeFromMenu();
         }
 
-        IEnumerator VerifyNativeShow()
+        void OnDisable()
         {
-            // The native hierarchy can activate before the manager commits the controller.
-            // Observe the next three frames of this specific activation only.
-            for (int i = 0; i < 3; i++)
+            if (mainButton != null) mainButton.OnClick.RemoveListener(WakeFromMenu);
+        }
+
+        void BindLobbyWake()
+        {
+            if (lobbyWake != null) return;
+            var taskbar = MonoBehaviourSingleton<PreloaderUI>.Instance?.MenuTaskBar;
+            if (taskbar == null ||
+                !(TaskbarButtons?.GetValue(taskbar) is Dictionary<EMenuType, AnimatedToggle> buttons) ||
+                !buttons.TryGetValue(EMenuType.Player, out var button) || button == null) return;
+            var child = new GameObject("AmmoGraph lobby Character wake");
+            child.SetActive(false);
+            child.transform.SetParent(taskbar.transform, false);
+            lobbyWake = child.AddComponent<LobbyCharacterWake>();
+            lobbyWake.Admission = this;
+            lobbyWake.CharacterButton = button;
+            child.SetActive(true);
+        }
+
+        void WakeFromMenu()
+        {
+            if (TryWake()) return;
+            if (lobbyWake != null && lobbyWake.isActiveAndEnabled)
+                lobbyWake.Retry();
+            else if (isActiveAndEnabled)
+            {
+                StopAllCoroutines();
+                StartCoroutine(VerifyNativeShow());
+            }
+        }
+
+        internal IEnumerator VerifyNativeShow()
+        {
+            // Screen activation can precede both the controller commit and world teardown.
+            // Retry on a visible native lobby object, and again on explicit Character navigation.
+            float deadline = Time.realtimeSinceStartup + 10;
+            do
             {
                 yield return null;
-                if (client == null || !WorldFree || manager != EftScreenManager.Instance)
-                    yield break;
-                if (SessionReady && manager.CurrentScreenController is MenuScreen.MainMenuScreenController)
-                {
-                    Listen();
-                    yield break;
-                }
+                if (!CanWaitForMenu() || TryWake()) yield break;
             }
+            while (Time.realtimeSinceStartup < deadline);
+        }
+
+        bool CanWaitForMenu()
+        {
+            if (stopping || client == null || menu == null || manager != EftScreenManager.Instance) return false;
+            var controller = manager.CurrentScreenController;
+            return controller is MenuScreen.MainMenuScreenController ||
+                controller?.GetType() == typeof(InventoryScreen.LobbyInventoryScreenController) ||
+                IsLocalHideoutView(controller) ||
+                WorldFreeOrRetainedHideout(manager) && (controller == null ||
+                    CanReturnThroughTaskbar(controller.ScreenType, controller, ItemUiContext.Instance?.Session));
+        }
+
+        internal bool TryWake()
+        {
+            if (stopping || client == null) return false;
+            if (listening) return true;
+            if (!SessionReady) return false;
+            var controller = manager.CurrentScreenController;
+            if (controller == null) return false;
+            var active = ItemUiContext.Instance.Session;
+            if (CurrentCharacter(manager, active) == null && !IsLocalHideoutView(controller) &&
+                !CanReturnThroughTaskbar(controller.ScreenType, controller, active)) return false;
+            Listen();
+            // An activation or button event can arrive after the native screen change.
+            ScreenChanged(controller.ScreenType);
+            return listening;
         }
 
         void Listen()
@@ -188,7 +246,11 @@ namespace AmmoGraph.Client
 
             if (!available || !eligible && !IsLocalHideoutView(controller) &&
                 !CanReturnThroughTaskbar(kind, controller, ItemUiContext.Instance.Session))
+            {
                 Unlisten();
+                if (CanWaitForMenu() && lobbyWake != null && lobbyWake.isActiveAndEnabled)
+                    lobbyWake.RetryLater();
+            }
         }
 
         bool CanReturnThroughTaskbar(EEftScreenType kind, IScreenController<EEftScreenType> controller, IEftSession active)
@@ -329,27 +391,73 @@ namespace AmmoGraph.Client
             listening = false;
         }
 
-        void OnApplicationQuit() => Unlisten();
+        void OnApplicationQuit()
+        {
+            stopping = true;
+            Unlisten();
+        }
 
         internal void RevokePluginAdmission()
         {
+            bool retry = !IsCurrent && CanWaitForMenu();
             Unlisten();
             Close();
+            if (retry && lobbyWake != null && lobbyWake.isActiveAndEnabled)
+                lobbyWake.RetryLater();
         }
 
         internal void Release()
         {
+            stopping = true;
             Unlisten();
             Close();
             client = null;
+            if (lobbyWake != null) Destroy(lobbyWake.gameObject);
             if (hideoutWake != null) Destroy(hideoutWake.gameObject);
             Destroy(gameObject);
         }
 
         void OnDestroy()
         {
+            stopping = true;
             Unlisten();
             Close();
+            if (lobbyWake != null) Destroy(lobbyWake.gameObject);
+        }
+    }
+
+    internal sealed class LobbyCharacterWake : MonoBehaviour
+    {
+        internal CharacterAdmission Admission;
+        internal AnimatedToggle CharacterButton;
+
+        void OnEnable()
+        {
+            CharacterButton.onValueChanged.AddListener(SelectCharacter);
+            Retry();
+        }
+
+        void OnDisable()
+        {
+            if (CharacterButton != null) CharacterButton.onValueChanged.RemoveListener(SelectCharacter);
+            StopAllCoroutines();
+        }
+
+        void SelectCharacter(bool selected)
+        {
+            if (selected && isActiveAndEnabled) Retry();
+        }
+
+        internal void Retry()
+        {
+            StopAllCoroutines();
+            if (Admission != null && !Admission.TryWake()) RetryLater();
+        }
+
+        internal void RetryLater()
+        {
+            StopAllCoroutines();
+            if (Admission != null && isActiveAndEnabled) StartCoroutine(Admission.VerifyNativeShow());
         }
     }
 

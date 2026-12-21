@@ -26,6 +26,8 @@ namespace AmmoGraph.Client
             ["Editor.ShowPlateOutline"] = new[] { "Plate outlines", "Plattenumrisse" },
             ["Editor.ShowIntegratedOutline"] = new[] { "Insert outlines", "Einlagenumrisse" },
             ["Editor.ResetReferenceCamera"] = new[] { "Reset camera", "Kamera zurücksetzen" },
+            ["Editor.ImpactAngleTooltip"] = new[] { "The impact angle affects the ricochet chance. 0° is perpendicular to the first contacted surface.",
+                "Der Trefferwinkel beeinflusst die Ricochet-Chance. 0° entspricht einem senkrechten Treffer auf die erste getroffene Oberfläche." },
             ["Editor.PelletsInactive"] = new[] { "Available when the firing order contains a supported multi-projectile cartridge.", "Verfügbar, wenn die Schussfolge eine unterstützte Mehrprojektilpatrone enthält." },
             ["Editor.PassiveUnavailable"] = new[] { "Native window artwork is unavailable in this menu.", "Native Fenstergrafik ist in diesem Menü nicht verfügbar." },
             ["Editor.ConflictTitle"] = new[] { "Incompatible equipment", "Inkompatible Ausrüstung" },

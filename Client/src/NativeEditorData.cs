@@ -418,6 +418,15 @@ namespace AmmoGraph.Client
             return compatible;
         }
 
+        internal string[] MagazineCalibers(string magazineId)
+        {
+            if (!(Create(magazineId) is Magazine magazine) || magazine.Cartridges == null)
+                return Array.Empty<string>();
+            return Cartridges(magazineId).Where(item => item.Supported && !string.IsNullOrEmpty(item.Caliber) &&
+                Create(item.Id) is Ammo ammo && CheckMagazineCompatibility(magazine, ammo))
+                .Select(item => item.Caliber).Distinct(StringComparer.Ordinal).ToArray();
+        }
+
         internal EditorItem[] Cartridges(string magazineId)
         {
             string key = magazineId ?? "";

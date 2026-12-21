@@ -30,8 +30,9 @@ write_product_version > "$managed_test_refs/ProductVersion.g.cs"
 for flavor in production runtime-diagnostic; do
     flags=()
     if [[ $flavor == runtime-diagnostic ]]; then flags+=(-define:AMMOGRAPH_RUNTIME_DIAGNOSTICS); fi
-    mcs -sdk:4.7.2 -langversion:7.2 -warnaserror "${flags[@]}" -r:"$cecil/BepInEx.dll" \
+    mcs -sdk:4.7.2 -langversion:7.2 -warnaserror "${flags[@]}" -r:"$cecil/BepInEx.dll" -r:"$json" -r:"${MONO_REFERENCE_ROOT:-/usr/lib/mono}/4.7.2-api/Facades/netstandard.dll" \
         -out:"$output/DiagnosticSettingsChecks.exe" "$managed_test_refs/ProductVersion.g.cs" \
-        "$project/src/DiagnosticSettings.cs" "$project/src/ReferenceTargetSettings.cs" "$project/tests/DiagnosticSettingsChecks.cs"
-    MONO_PATH="$cecil" mono "$output/DiagnosticSettingsChecks.exe" "$managed_test_refs/client.cfg"
+        "$project/src/DiagnosticSettings.cs" "$project/src/ReferenceTargetSettings.cs" "$project/src/SimulationSettings.cs" "$project/src/ContextMenuSettings.cs" \
+        "$project/src/SimulationContracts.cs" "$project/src/EquipmentSpec.cs" "$project/src/EditorDraft.cs" "$project/tests/DiagnosticSettingsChecks.cs"
+    MONO_PATH="$cecil:$managed_test_refs" mono "$output/DiagnosticSettingsChecks.exe" "$managed_test_refs/client.cfg"
 done

@@ -286,11 +286,13 @@ namespace AmmoGraph.Client
             }
 
             var request = application.State.PendingNavigation;
-            if (request != null && (catalog != null || request.VariantId == null))
+            if (request != null && (catalog != null || request.VariantId == null && request.MagazineCaliberTemplate == null))
             {
                 application.State.TakeNavigation();
                 if (request.VariantId != null)
                     Navigate(request.VariantId);
+                else if (request.MagazineCaliberTemplate != null)
+                    NavigateMagazineCalibers(request.MagazineCaliberTemplate);
                 else if (request.Protection != null || request.Simulation != null || request.Magazine != null)
                 {
                     Show(TabGraphMode.Simulator);
@@ -605,6 +607,30 @@ namespace AmmoGraph.Client
             requestedScroll = ammo.VariantId;
             UpdateDetails();
             Save();
+        }
+
+        void NavigateMagazineCalibers(string template)
+        {
+            owner.Mode = TabGraphMode.Graph;
+            try
+            {
+                using (var native = new NativeEditorData())
+                {
+                    var found = catalog.Selector(preferences).NavigateCalibers(native.MagazineCalibers(template));
+                    navigationMessage = found ? null : T("Import.NoCompatibleCalibers");
+                }
+                application.State.TemporaryGraphReveal = null;
+                requestedScroll = null;
+                SyncChrome();
+                Rebind(true, true);
+            }
+            catch (Exception error)
+            {
+                navigationMessage = T("Import.NoCompatibleCalibers");
+                NativeItemMenus.Warn("Import.NoCompatibleCalibers", error.Message);
+                SyncChrome();
+                Rebind(false);
+            }
         }
 
         internal void Navigate(string id)

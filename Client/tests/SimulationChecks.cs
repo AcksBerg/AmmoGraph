@@ -25,6 +25,23 @@ internal static class SimulationChecks
         Require(copy.FiringOrder.SequenceEqual(request.FiringOrder) && copy.MagazineTemplate == request.MagazineTemplate &&
             copy.Equipment[0].Children[0].MaxDurability == 30, "request JSON round-trip preserves mixed order and repair condition");
         CheckPreciseTarget(request);
+        var maximum = request.WithRunCount(100);
+        Require(maximum.RunCount == 100 && request.RunCount == 10 &&
+            EditorDraft.WithPelletPercent(maximum, 50).RunCount == 100 &&
+            EditorDraft.WithMagazine(maximum, new[] { "second" }, "magazine-template").RunCount == 100,
+            "configured count is immutable and survives draft edits");
+        var legacy = JObject.Parse(JsonConvert.SerializeObject(request));
+        legacy.Remove("RunCount");
+        Require(legacy.ToObject<SimulationRequest>().RunCount == 10 &&
+            JsonConvert.DeserializeObject<SimulationRequest>(JsonConvert.SerializeObject(maximum)).RunCount == 100,
+            "older JSON defaults to ten and configured counts round-trip");
+        foreach (int invalid in new[] { 0, 9, 101 })
+        {
+            bool rejected = false;
+            try { request.WithRunCount(invalid); }
+            catch (ArgumentOutOfRangeException) { rejected = true; }
+            Require(rejected, "reject invalid run count " + invalid);
+        }
 
         var random = new Random(12);
         Require(PelletHitPolicy.Count(8, 0, random) == 1, "minimum one selected pellet");
@@ -53,6 +70,13 @@ internal static class SimulationChecks
         }));
         Require(partial.KillPercent == null && partial.MeanDeathShot == null && partial.Runs.Count == 3 &&
             partial.Cartridges[0].Samples == 3, "incomplete run retains observations and suppresses ten-run metrics");
+        var largerRuns = Enumerable.Range(1, 100).Select(index => new MagazineResult(index, index, SimulationStatus.Completed,
+            null, new[] { Shot(1, 440, 355, index > 35) })).ToArray();
+        var larger = Result(maximum, SimulationStatus.Completed, largerRuns);
+        Require(larger.KillPercent == 35 && larger.SuccessfulKills == 35 && larger.SurvivingTargets == 65 &&
+            larger.Cartridges[0].Samples == 100, "100-observation probability and cartridge aggregation");
+        Require(Result(maximum, SimulationStatus.Completed, largerRuns.Take(99)).KillPercent == null,
+            "incomplete 100-run result has no final kill probability");
         var resultCopy = JsonConvert.DeserializeObject<SimulationResult>(JsonConvert.SerializeObject(result));
         Require(resultCopy.KillPercent == result.KillPercent && resultCopy.Cartridges[1].Samples == 5 &&
             resultCopy.Runs[0].DeathShot == 1 && resultCopy.Runs[9].Cartridges[1].HealthAfter == 433 &&

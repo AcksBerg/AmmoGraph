@@ -53,6 +53,9 @@ namespace AmmoGraph.Client
             if (height > 18) ResizeLast(row, height - 18);
         }
 
+        internal void Wrapped(string value, Color color, float size = 15) =>
+            Wrapped(value, content.rect.width, color, size);
+
         internal float TooltipHeading(string caption, float availableWidth)
         {
             var heading = ui.Label(Row(23), caption, 17);
@@ -196,7 +199,7 @@ namespace AmmoGraph.Client
 
     internal sealed class EditorSymbol : MaskableGraphic
     {
-        internal enum Kind { Item, Chevron, Lock, Eye, Inspect, Close, ChamferedPanel }
+        internal enum Kind { Item, Chevron, Lock, Eye, Inspect, Close, ChamferedPanel, ImpactAngle }
         Kind kind;
 
         internal static EditorSymbol Put(RectTransform parent, Kind kind)
@@ -217,6 +220,11 @@ namespace AmmoGraph.Client
             if (kind == Kind.ChamferedPanel)
             {
                 ChamferedPanel(mesh, rect);
+                return;
+            }
+            if (kind == Kind.ImpactAngle)
+            {
+                ImpactAngle(mesh, rect);
                 return;
             }
             var center = rect.center;
@@ -264,6 +272,38 @@ namespace AmmoGraph.Client
                 var points = new[] { Vector2.up, Vector2.right, Vector2.down, Vector2.left };
                 for (int i = 0; i < points.Length; i++)
                     Segment(mesh, center + size * points[i], center + size * points[(i + 1) % points.Length]);
+            }
+        }
+
+        void ImpactAngle(VertexHelper mesh, Rect rect)
+        {
+            float size = Mathf.Min(rect.width, rect.height) - 5;
+            if (size <= 0) return;
+            var origin = rect.center - new Vector2(size * .5f, size * .4f);
+            Segment(mesh, origin, origin + Vector2.right * size, 1.8f);
+            Segment(mesh, origin, origin + new Vector2(.78f, .78f) * size, 1.8f);
+            const int steps = 8;
+            float radius = .80f * size;
+            float startAngle = 7 * Mathf.Deg2Rad, endAngle = 38 * Mathf.Deg2Rad;
+            Vector2 previous = origin + radius * new Vector2(Mathf.Cos(startAngle), Mathf.Sin(startAngle));
+            for (int step = 1; step <= steps; step++)
+            {
+                float angle = Mathf.Lerp(startAngle, endAngle, (float)step / steps);
+                var point = origin + radius * new Vector2(Mathf.Cos(angle), Mathf.Sin(angle));
+                Segment(mesh, previous, point, 1.5f);
+                previous = point;
+            }
+            foreach (float angle in new[] { startAngle, endAngle })
+            {
+                var radial = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle));
+                var tangent = new Vector2(-radial.y, radial.x) * (angle == startAngle ? -1 : 1);
+                var tip = origin + radius * radial + tangent * 2;
+                var tail = tip - tangent * 3.8f;
+                int index = mesh.currentVertCount;
+                mesh.AddVert(tip, color, Vector2.zero);
+                mesh.AddVert(tail + radial * 2, color, Vector2.zero);
+                mesh.AddVert(tail - radial * 2, color, Vector2.zero);
+                mesh.AddTriangle(index, index + 1, index + 2);
             }
         }
 

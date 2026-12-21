@@ -289,6 +289,13 @@ namespace AmmoGraph.Client
             root.gameObject.SetActive(visible);
         }
 
+        internal void SetHeaderHeight(float height)
+        {
+            var offset = root.offsetMax;
+            if (offset.y != -height)
+                root.offsetMax = new Vector2(offset.x, -height);
+        }
+
         internal void ClearTransient()
         {
             ClearTooltip();

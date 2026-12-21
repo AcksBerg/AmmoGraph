@@ -14,10 +14,11 @@ namespace AmmoGraph.Client
     {
         RawImage referenceImage;
         Texture2D referenceResetIcon;
-        TextMeshProUGUI referenceStatus;
+        TextMeshProUGUI referenceStatus, referenceImpactAngle;
         RectTransform referenceInsertOutline;
         ReferenceTargetPreview characterPreview;
         bool referenceUnavailable, referenceClickRejected;
+        string referenceUnavailableReason;
         bool ShowReferenceCharacter => !referenceUnavailable && application.NativeAvailabilityIssue == null;
         const float ViewerFraction = .40f;
         const float CoverageRowHeight = 20;
@@ -93,6 +94,7 @@ namespace AmmoGraph.Client
             coverageIssue = null;
             coveragePending = true;
             coverageAfter = Time.unscaledTime + .12f;
+            UpdateReferenceImpactAngle();
         }
 
         void TickCoverage()
@@ -111,6 +113,7 @@ namespace AmmoGraph.Client
             try { coverage = NativeProtectionPreview.Inspect(native.Adapter(), Draft); }
             catch (Exception error) { coverageIssue = new EditorIssue("Editor.Unresolved", error.Message); }
             log?.Invoke(FormattableString.Invariant($"Phase 4 coverage in {watch.Elapsed.TotalMilliseconds:F1} ms, contacts {coverage?.Contacts.Count ?? 0}"));
+            UpdateReferenceImpactAngle();
             DrawCoverageRows();
         }
 
@@ -126,7 +129,9 @@ namespace AmmoGraph.Client
                 var issue = coverageIssue ?? equipmentIssue;
                 string textValue = issue?.Text(text) ?? T(!ShowReferenceCharacter ? "Editor.ReferenceUnavailable" : HasCoverageTarget
                     ? "Editor.CoveragePending" : "Editor.CoverageEmpty");
-                CoverageRow(flow, textValue, 0, issue == null ? GraphUi.Muted : GraphUi.Negative);
+                if (issue == null && !string.IsNullOrEmpty(referenceUnavailableReason))
+                    textValue += "\n" + referenceUnavailableReason;
+                CoverageRow(flow, textValue, 0, issue == null && referenceUnavailableReason == null ? GraphUi.Muted : GraphUi.Negative);
             }
             else
             {
@@ -170,6 +175,7 @@ namespace AmmoGraph.Client
             var label = RowLabel(row, 0, 1, value, 15, color);
             GraphUi.Anchor(label.rectTransform, 0, 0, 1, 1, indent, 0, -6, 0);
             label.enableWordWrapping = true;
+            label.overflowMode = TextOverflowModes.Overflow;
             label.richText = false;
             float width = Mathf.Max(1, coverageScroll.viewport.rect.width - indent - 16);
             float needed = Mathf.Ceil(label.GetPreferredValues(value, width, 4096).y) + 2;
@@ -186,8 +192,8 @@ namespace AmmoGraph.Client
                 input.OwnsInput = () => modal == null && characterPreview?.CanAdjustView == true;
                 input.Rotate = delta =>
                 {
-                    characterPreview.Rotate(delta);
-                    if (application.State.SetReferenceYaw(characterPreview.Yaw)) application.QueueGraphSave();
+                    characterPreview.Rotate(delta.x, delta.y);
+                    if (application.State.SetReferenceRotation(characterPreview.Yaw, characterPreview.Pitch)) application.QueueGraphSave();
                 };
                 input.Pan = drag => characterPreview?.Pan(drag);
                 input.Zoom = scroll => characterPreview?.Zoom(scroll);
@@ -198,6 +204,7 @@ namespace AmmoGraph.Client
             GraphUi.Anchor(referenceImage.rectTransform, 0, 0, 1, 1, ReferenceImageInset, ReferenceImageInset,
                 -ReferenceImageInset, -ReferenceImageInset);
             DrawReferenceCameraReset(space);
+            DrawReferenceImpactAngle(space);
 
             const float division = .54f;
             var display = GraphUi.Rect("Selected reference location", space);
@@ -258,6 +265,39 @@ namespace AmmoGraph.Client
             characterPreview?.SetBrightness(settings?.Brightness ?? ReferenceTargetSettings.DefaultBrightness);
         }
 
+        void DrawReferenceImpactAngle(RectTransform parent)
+        {
+            var display = GraphUi.Rect("Reference impact angle", parent);
+            const float edge = ReferenceOverlayInset;
+            GraphUi.Anchor(display, 0, 1, 0, 1, edge, -edge - GraphUi.ControlHeight, edge + 88, -edge);
+            GraphUi.Frame(display, ReferenceFooterColor, true);
+            var icon = GraphUi.Rect("Reference impact angle icon", display);
+            GraphUi.Anchor(icon, 0, .5f, 0, .5f, 5, -12, 29, 12);
+            EditorSymbol.Put(icon, EditorSymbol.Kind.ImpactAngle);
+            referenceImpactAngle = ui.Label(display, "", 16, TextAlignmentOptions.MidlineRight);
+            GraphUi.Anchor(referenceImpactAngle.rectTransform, 0, 0, 1, 1, 31, 0, -7, 0);
+            UpdateReferenceImpactAngle();
+
+            var tooltip = GraphUi.Rect("Reference impact angle tooltip", display);
+            GraphUi.Tooltip(tooltip);
+            var caption = ui.Label(tooltip, T("Editor.ImpactAngleTooltip"), 14);
+            caption.enableWordWrapping = true;
+            caption.overflowMode = TextOverflowModes.Overflow;
+            GraphUi.Anchor(caption.rectTransform, 0, 0, 1, 1, 8, 5, -8, -5);
+            float width = Mathf.Min(300, Mathf.Max(120, parent.rect.width - 2 * edge));
+            float height = Mathf.Ceil(caption.GetPreferredValues(caption.text, width - 16, 10000).y) + 10;
+            GraphUi.Anchor(tooltip, 0, 0, 0, 0, 0, -height - 4, width, -4);
+            tooltip.gameObject.SetActive(false);
+            display.gameObject.AddComponent<GraphHover>().Changed = over => tooltip.gameObject.SetActive(over && modal == null);
+        }
+
+        void UpdateReferenceImpactAngle()
+        {
+            if (referenceImpactAngle == null) return;
+            referenceImpactAngle.text = coverage != null && HasCoverageTarget
+                ? coverage.ImpactAngle.ToString("0.#", textCulture()) + "°" : "—";
+        }
+
         void DrawReferenceCameraReset(RectTransform parent)
         {
             var reset = GraphUi.Rect("Reference camera reset", parent);
@@ -300,7 +340,7 @@ namespace AmmoGraph.Client
             if (modal != null || characterPreview?.CanAdjustView != true) return;
             InterruptReferenceGesture();
             characterPreview.ResetCamera();
-            if (application.State.SetReferenceYaw(null)) application.QueueGraphSave();
+            if (application.State.SetReferenceRotation(null, null)) application.QueueGraphSave();
         }
 
         void TickReferenceCharacter()
@@ -317,7 +357,7 @@ namespace AmmoGraph.Client
                 try
                 {
                     characterPreview = new ReferenceTargetPreview(native, Draft, referenceImage, log, application.State.ReferenceYaw,
-                        ReferenceOutlinePanelTop - ReferenceImageInset);
+                        ReferenceOutlinePanelTop - ReferenceImageInset, application.State.ReferencePitch);
                 }
                 catch (Exception issue)
                 {
@@ -369,6 +409,7 @@ namespace AmmoGraph.Client
             if (characterPreview?.Issue == null) log?.Invoke("Reference target unavailable · " + reason);
             CloseReferenceCharacter();
             referenceUnavailable = true;
+            referenceUnavailableReason = reason;
             InvalidateCoverage();
             targetDirty = true;
         }
@@ -382,8 +423,10 @@ namespace AmmoGraph.Client
             if (referenceResetIcon != null) UnityEngine.Object.Destroy(referenceResetIcon);
             referenceResetIcon = null;
             referenceStatus = null;
+            referenceImpactAngle = null;
             referenceInsertOutline = null;
             referenceUnavailable = referenceClickRejected = false;
+            referenceUnavailableReason = null;
         }
     }
 
@@ -391,7 +434,7 @@ namespace AmmoGraph.Client
         IBeginDragHandler, IDragHandler, IEndDragHandler, IPointerExitHandler, ICancelHandler, IScrollHandler
     {
         internal Func<bool> OwnsInput;
-        internal Action<float> Rotate;
+        internal Action<Vector2> Rotate;
         internal Action<PointerEventData> Pan, Zoom;
         internal Action<PointerEventData> Select;
         internal Action Reject;
@@ -430,7 +473,7 @@ namespace AmmoGraph.Client
         {
             if (!pressed || !dragging || !Matches(value) || OwnsInput?.Invoke() != true) return;
             if (button == PointerEventData.InputButton.Right) Pan?.Invoke(value);
-            else Rotate?.Invoke(value.delta.x);
+            else Rotate?.Invoke(value.delta);
         }
         public void OnEndDrag(PointerEventData value) { if (Matches(value)) CancelGesture(); }
         public void OnPointerExit(PointerEventData value)

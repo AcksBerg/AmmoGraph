@@ -229,7 +229,7 @@ namespace AmmoGraph.Client
         {
             if (result?.Status != SimulationStatus.Completed || result.Request == null || !ValidLabel(result.Request.HitZone) ||
                 !ValidRequest(result.Request) || !ValidLabel(result.Adapter) || string.IsNullOrWhiteSpace(result.LoadedDataProvenance) ||
-                !ValidLabel(result.ReferencePose) || result.Runs.Count != SimulationRequest.MagazineRuns)
+                !ValidLabel(result.ReferencePose) || result.Runs.Count != result.Request.RunCount)
                 return false;
             for (int index = 0; index < result.Runs.Count; index++)
             {

@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.1.2
+
+- The number of Ballistics Simulator trials can now be configured from 10 to 100 in the F12 menu. The default is 10.
+- Right-click an empty magazine and select AmmoGraph to display its compatible calibers in the ammunition graph.
+- Shortened native context menu entries, removed the simulator import action from empty equipment slots, and refined the simulator's equipment context menu to better match Tarkov's style.
+- The Reference Target can now rotate in any direction. Both rotation angles are saved and restored, and the camera reset returns to the original view.
+- Added an impact angle indicator to the Reference Target, with a tooltip explaining its effect on ricochet chance.
+- Fixed an issue where the AmmoGraph tab could occasionally disappear when returning to the Character menu.
+- Fixed Reference Target compatibility with EngineFixes 0.33.3 and added native simulation compatibility with the verified Rupture 1.7.0 build.
+- Improved the readability of longer simulation error messages by wrapping them across multiple lines.
+
 ## 1.1.1
 
 - Fixed an issue where the AmmoGraph tab could be missing when opening the Character screen directly from Builds, Settings, or Handbook.

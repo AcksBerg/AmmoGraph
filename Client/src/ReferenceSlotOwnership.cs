@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
 using EFT;
 using EFT.AssetsManager;
@@ -12,6 +13,7 @@ namespace AmmoGraph.Client
     internal sealed class ReferenceSlotOwnership : IDisposable
     {
         const string PatchId = "com.acksberg.ammograph.reference-target-slot";
+        static readonly Guid EngineFixesModule = new Guid("dedbce8b-43eb-4fde-8a27-f042ef837eed");
         static readonly HashSet<ReferenceSlotOwnership> Active = new HashSet<ReferenceSlotOwnership>();
         static readonly FieldInfo BodyField = AccessTools.Field(typeof(PlayerBody.SlotView), "_playerBody");
         static readonly FieldInfo ModelField = AccessTools.Field(typeof(PlayerBody.SlotView), "_model");
@@ -52,17 +54,33 @@ namespace AmmoGraph.Client
         static void Verify(MethodInfo create, MethodInfo destroy)
         {
             if (BodyField?.FieldType != typeof(PlayerBody) || ModelField?.FieldType != typeof(GameObject) ||
-                !OwnOnly(create) || !OwnOnly(destroy))
+                !Verified(create, false) || !Verified(destroy, true))
                 throw new NotSupportedException("The native reference slot checkout and return boundaries could not be verified");
         }
 
-        static bool OwnOnly(MethodInfo method)
+        static bool Verified(MethodInfo method, bool allowTokenReturn)
         {
             if (method?.Module.ModuleVersionId != EftBindings.VerifiedModule) return false;
-            var owners = Harmony.GetPatchInfo(method)?.Owners;
-            if (owners == null) return true;
-            foreach (string owner in owners) if (owner != PatchId) return false;
-            return true;
+            var patches = Harmony.GetPatchInfo(method);
+            if (patches == null) return true;
+            bool verified = patches.Prefixes.Concat(patches.Transpilers).Concat(patches.Finalizers)
+                .All(patch => patch.owner == PatchId) &&
+                patches.Postfixes.All(patch => patch.owner == PatchId || allowTokenReturn && EngineFixesTokenReturn(patch));
+            if (!verified) NativePatchDiagnostics.Rejected("reference-slot", method, patches);
+            return verified;
+        }
+
+        static bool EngineFixesTokenReturn(Patch patch)
+        {
+            // EngineFixes 0.33.3 releases its independently retained bundle token after
+            // native slot destruction. The original model return and clearing still run.
+            var method = patch.PatchMethod;
+            return method?.Module.ModuleVersionId == EngineFixesModule &&
+                method.DeclaringType?.FullName == "EngineFixes.Systems.AssetPoolFixes" &&
+                method.Name == "SlotViewDestroyCurrentModelPostfix" &&
+                method.IsStatic && method.ReturnType == typeof(void) &&
+                method.GetParameters().Select(parameter => parameter.ParameterType)
+                    .SequenceEqual(new[] { typeof(PlayerBody.SlotView) });
         }
 
         static ReferenceSlotOwnership FindOwner(PlayerBody body)

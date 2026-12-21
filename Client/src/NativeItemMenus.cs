@@ -85,7 +85,7 @@ namespace AmmoGraph.Client
         void Add(ContextInteractions<EItemInfoButton> interactions, ItemUiContext context, ItemContext source)
         {
             ClearMenu();
-            if (interactions == null || source?.Item == null || !admission.AllowsItemSource(context, source))
+            if (interactions == null || !IsActualItemContext(source) || !admission.AllowsItemSource(context, source))
                 return;
             if (context.ContextMenu == null || !(Dynamic.GetValue(interactions) is Dictionary<string, DynamicContextInteraction> actions))
                 return;
@@ -112,15 +112,29 @@ namespace AmmoGraph.Client
                     });
                 }
             }
-            else if (item is Magazine magazine && settings.ImportMagazinesIntoSimulator.Value &&
-                NativeItemImport.IsOrdinaryMagazine(magazine) && magazine.Count > 0)
-                AddAction(settings.ImportMagazinesIntoSimulator, text["Import.Simulator"],
-                    captured => new NavigationRequest(NativeItemImport.ReadMagazine((Magazine)captured)));
+            else if (item is Magazine magazine)
+            {
+                if (magazine.Count > 0 && NativeItemImport.IsOrdinaryMagazine(magazine) && settings.ImportMagazinesIntoSimulator.Value)
+                    AddAction(settings.ImportMagazinesIntoSimulator, text["Import.Simulator"],
+                        captured => new NavigationRequest(NativeItemImport.ReadMagazine((Magazine)captured)));
+                else if (magazine.Cartridges != null && magazine.Count == 0 && settings.ShowEmptyMagazineCalibers.Value)
+                    AddAction(settings.ShowEmptyMagazineCalibers, text["Import.ShowMagazineCalibers"], captured =>
+                    {
+                        if (!(captured is Magazine empty) || empty.Cartridges == null || empty.Count != 0)
+                            throw NativeItemImport.Refuse("Import.SourceChanged");
+                        return NavigationRequest.ForMagazineCalibers(empty.StringTemplateId);
+                    });
+            }
             else if (settings.ImportProtectionIntoSimulator.Value && NativeItemImport.HasProtection(item) && MayBeRootProtection(item))
                 AddAction(settings.ImportProtectionIntoSimulator, text["Import.Simulator"],
                     captured => new NavigationRequest(NativeEditorData.CaptureProtection(captured)));
             if (open.Keys.Count == 0) ClearMenu();
         }
+
+        // UIFixes supplies the parent item as ItemContext.Item for its empty-slot linked search.
+        // That context describes a slot, so the parent is not an import source.
+        internal static bool IsActualItemContext(ItemContext source) => source?.Item != null &&
+            !(source.Item is InventoryEquipment) && source.GetType().FullName != "UIFixes.EmptySlotContext";
 
         // Armor plates are valid protection components but have no simulator root.
         static bool MayBeRootProtection(Item item) =>
@@ -143,7 +157,7 @@ namespace AmmoGraph.Client
             var ui = binding.Context;
             try
             {
-                if (!admission.AllowsItemSource(ui, binding.Source) || ui.ContextMenu == null || !ui.ContextMenu.isActiveAndEnabled ||
+                if (!IsActualItemContext(binding.Source) || !admission.AllowsItemSource(ui, binding.Source) || ui.ContextMenu == null || !ui.ContextMenu.isActiveAndEnabled ||
                     !ReferenceEquals(Current.GetValue(ui), binding.Interactions) || !binding.SourceUnchanged)
                     throw NativeItemImport.Refuse("Import.SourceChanged");
                 var request = read(binding.Source.Item);

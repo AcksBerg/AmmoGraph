@@ -80,7 +80,9 @@ namespace AmmoGraph.Client
 
     public sealed class SimulationRequest
     {
-        public const int MagazineRuns = 10;
+        public const int MagazineRuns = 10; // Default for existing requests and diagnostic fixtures.
+        public const int MinimumMagazineRuns = 10;
+        public const int MaximumMagazineRuns = 100;
         public IReadOnlyList<string> FiringOrder { get; }
         public IReadOnlyList<EquipmentSpec> Equipment { get; }
         public string HitZone { get; }
@@ -96,7 +98,7 @@ namespace AmmoGraph.Client
         [Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
         public NativeMagazinePattern NativePattern { get; }
         public int? ImportedMagazineCapacity { get; }
-        public int RunCount => MagazineRuns;
+        public int RunCount { get; }
 
         public SimulationRequest(IEnumerable<string> firingOrder, IEnumerable<EquipmentSpec> equipment,
             string hitZone, ImpactApproach approach = ImpactApproach.Front, double pelletHitPercent = 100, int seed = 12345,
@@ -117,12 +119,22 @@ namespace AmmoGraph.Client
             : this(firingOrder, equipment, hitZone, approach, pelletHitPercent, seed, magazineTemplate, editorPattern,
                 importedMagazineCapacity, nativePattern, TargetSelectionKind.Legacy, null) { }
 
-        [Newtonsoft.Json.JsonConstructor]
         public SimulationRequest(IEnumerable<string> firingOrder, IEnumerable<EquipmentSpec> equipment,
             string hitZone, ImpactApproach approach, double pelletHitPercent, int seed, string magazineTemplate,
             MagazinePattern editorPattern, int? importedMagazineCapacity, NativeMagazinePattern nativePattern,
             TargetSelectionKind targetKind, PreciseTargetSelection preciseTarget)
+            : this(firingOrder, equipment, hitZone, approach, pelletHitPercent, seed, magazineTemplate, editorPattern,
+                importedMagazineCapacity, nativePattern, targetKind, preciseTarget, null) { }
+
+        [Newtonsoft.Json.JsonConstructor]
+        public SimulationRequest(IEnumerable<string> firingOrder, IEnumerable<EquipmentSpec> equipment,
+            string hitZone, ImpactApproach approach, double pelletHitPercent, int seed, string magazineTemplate,
+            MagazinePattern editorPattern, int? importedMagazineCapacity, NativeMagazinePattern nativePattern,
+            TargetSelectionKind targetKind, PreciseTargetSelection preciseTarget, int? runCount)
         {
+            RunCount = runCount ?? MagazineRuns;
+            if (RunCount < MinimumMagazineRuns || RunCount > MaximumMagazineRuns)
+                throw new ArgumentOutOfRangeException(nameof(runCount), "Trial count must be between 10 and 100.");
             FiringOrder = Freeze(firingOrder);
             Equipment = Freeze(equipment);
             HitZone = hitZone;
@@ -136,6 +148,10 @@ namespace AmmoGraph.Client
             NativePattern = nativePattern;
             ImportedMagazineCapacity = importedMagazineCapacity;
         }
+
+        public SimulationRequest WithRunCount(int runCount) => runCount == RunCount ? this :
+            new SimulationRequest(FiringOrder, Equipment, HitZone, Approach, PelletHitPercent, Seed, MagazineTemplate,
+                EditorPattern, ImportedMagazineCapacity, NativePattern, TargetKind, PreciseTarget, runCount);
 
         internal bool TargetWellFormed => TargetKind == TargetSelectionKind.Legacy && PreciseTarget == null ||
             TargetKind == TargetSelectionKind.Precise && !string.IsNullOrWhiteSpace(HitZone) && PreciseTarget?.WellFormed == true;
@@ -423,7 +439,7 @@ namespace AmmoGraph.Client
             var deaths = finished.Where(run => run.DeathShot.HasValue).Select(run => run.DeathShot.Value).ToArray();
             SuccessfulKills = deaths.Length;
             SurvivingTargets = finished.Length - deaths.Length;
-            bool complete = status == SimulationStatus.Completed && finished.Length == SimulationRequest.MagazineRuns;
+            bool complete = status == SimulationStatus.Completed && Runs.Count == request.RunCount && finished.Length == request.RunCount;
             KillPercent = complete ? 100d * SuccessfulKills / request.RunCount : (double?)null;
             MeanDeathShot = complete && deaths.Length > 0 ? deaths.Average() : (double?)null;
             MinimumDeathShot = complete && deaths.Length > 0 ? deaths.Min() : (int?)null;

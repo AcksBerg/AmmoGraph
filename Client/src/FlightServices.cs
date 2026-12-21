@@ -323,8 +323,7 @@ namespace AmmoGraph.Client
         {
             var patches = Harmony.GetPatchInfo(original);
             if (patches != null && patches.Owners.Any(owner => owner != Id))
-                throw new UnsupportedBallisticsException(BallisticCapability.NativeTrajectory,
-                    "Flight requires verification with the installed patches on " + original.DeclaringType.Name + "." + original.Name);
+                throw EffectiveNativeLayout.Unsupported(original);
         }
 
         static MethodInfo Method(Type type, string name, params Type[] parameters)

@@ -234,15 +234,15 @@ namespace AmmoGraph.Client
                 35, 14, GraphUi.Muted);
             DrawLoadingCells(flow);
             if (reference == null) flow.Text(T("Editor.MagazineReferenceMissing"), 36, 14, GraphUi.Muted);
-            else if (catalogIssue != null) flow.Text(catalogIssue.Text(text), 36, 14, GraphUi.Negative);
+            else if (catalogIssue != null) flow.Wrapped(catalogIssue.Text(text), GraphUi.Negative, 14);
             else if (EligibleMagazines(ActiveCaliber).Length == 0)
-                flow.Text(T("Editor.NoEligibleMagazines"), 36, 14, GraphUi.Negative);
+                flow.Wrapped(T("Editor.NoEligibleMagazines"), GraphUi.Negative, 14);
             else if (application.State.Graph.ExcludedMagazines.Contains(Draft.MagazineTemplate))
-                flow.Text(T("Editor.MagazineExcluded"), 34, 14, GraphUi.Negative);
+                flow.Wrapped(T("Editor.MagazineExcluded"), GraphUi.Negative, 14);
             var issue = patternIssue ?? magazineIssue;
-            if (issue != null) flow.Text(issue.Text(text), 29, 14, GraphUi.Negative);
+            if (issue != null) flow.Wrapped(issue.Text(text), GraphUi.Negative, 14);
             else if (!legacy && !DisplayPattern.HasRepeatingAmmo)
-                flow.Text(T("Editor.PatternEmptyLoop"), 29, 14, GraphUi.Muted);
+                flow.Wrapped(T("Editor.PatternEmptyLoop"), GraphUi.Muted, 14);
         }
 
         void DrawMagazineControls(EditorFlow flow)

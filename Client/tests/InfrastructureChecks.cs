@@ -18,6 +18,7 @@ internal static class InfrastructureChecks
     {
         Reference().GetAwaiter().GetResult();
         StateAndStorage();
+        ConfiguredTrials();
         EditorConfiguration();
         NativeMagazineConfiguration();
         SimulationChart();
@@ -104,6 +105,16 @@ internal static class InfrastructureChecks
         var catalog = new GraphCatalog(reference);
         var preferences = new GraphPreferences { Calibers = new[] { "Caliber9x18" }, Search = "9x18" };
         var localization = new ClientText("en", reference);
+        foreach (string language in new[] { "en", "de" })
+        {
+            var menuLanguage = new ClientText(language);
+            Require(menuLanguage["Import.ShowAmmo"] == "AmmoGraph" &&
+                menuLanguage["Import.ShowMagazineCalibers"] == "AmmoGraph" &&
+                menuLanguage["Import.Simulator"].Length <= 16,
+                "compact native item-menu captions in " + language);
+            Require(menuLanguage["Editor.ImpactAngleTooltip"].Contains(language == "de" ? "Ricochet-Chance" : "ricochet chance") &&
+                menuLanguage["Editor.ImpactAngleTooltip"].Contains("0°"), "impact angle and ricochet explanation in " + language);
+        }
         Require(catalog.Selector(preferences).Visible(localization, null).Single().VariantId == Template,
             "graph remains searchable while original exclusions are enforced");
         var hiddenAmmo = catalog.Selector(preferences).Navigate(Missing);
@@ -158,9 +169,64 @@ internal static class InfrastructureChecks
         Require(preferences.Calibers.Length == 0, "intentional clear remains clear on reference reload");
         preferences.PersonalCaliberNames["9x18"] = "Personal";
         Require(catalog.CaliberName(sorted[0], preferences, localization) == "Personal", "personal caliber names retain stable identifiers");
+        preferences.Search = "unrelated";
+        preferences.CaliberSearch = "unrelated";
+        Require(catalog.Selector(preferences).NavigateCalibers(new[] { "Caliber9x18", "unavailable" }) &&
+            preferences.Calibers.SequenceEqual(new[] { "Caliber9x18" }) && preferences.Search == "" && preferences.CaliberSearch == "" &&
+            preferences.SelectedVariant == null && preferences.CaliberSelectionInitialized,
+            "magazine navigation selects available compatible caliber groups and clears unrelated search");
         preferences.IncludedDefaultTemplates = new[] { Missing };
         preferences.Calibers = new[] { "Caliber9x18" };
         Require(catalog.Selector(preferences).Visible(localization, null).Length == 2, "default exclusions are reversible");
+        var variant = baseline.DeepClone();
+        variant["templateId"] = variant["variantId"] = "cccccccccccccccccccccccc";
+        variant["caliberId"] = "Caliber12g:load";
+        variant["variant"] = "load";
+        rows.Add(variant);
+        var pellet = variant.DeepClone();
+        pellet["variantId"] = "cccccccccccccccccccccccc:pellet";
+        pellet["caliberId"] = "Caliber12g:pellet";
+        pellet["variant"] = "pellet";
+        rows.Add(pellet);
+        var multi = new GraphCatalog(new ReferenceCatalog(document.ToObject<ReferenceDataset>(ClientJson.Create())));
+        preferences.ShowPellets = false;
+        Require(multi.Selector(preferences).NavigateCalibers(new[] { "Caliber9x18", "Caliber12g" }) &&
+            preferences.Calibers.SequenceEqual(new[] { "Caliber12g:load", "Caliber9x18" }),
+            "multi-caliber magazine navigation honors whole-cartridge and pellet visibility");
+        preferences.ShowPellets = true;
+        preferences.ExcludedCalibers = new[] { "Caliber9x18" };
+        Require(multi.Selector(preferences).NavigateCalibers(new[] { "Caliber9x18", "Caliber12g" }) &&
+            preferences.Calibers.SequenceEqual(new[] { "Caliber12g:load", "Caliber12g:pellet" }),
+            "magazine navigation honors exclusions and selects enabled pellet variant");
+    }
+
+    static void ConfiguredTrials()
+    {
+        int configured = 100;
+        var adapter = new Adapter(() => true);
+        using (var service = new SimulationApplicationService(() => adapter, () => true, _ => true, () => configured))
+        {
+            var request = new SimulationRequest(new[] { Template }, Array.Empty<EquipmentSpec>(), "Eyes");
+            service.SetDraft(request);
+            Require(service.Start() && service.ActiveRequest.RunCount == 100 && request.RunCount == 10,
+                "F12 count captured in active launch snapshot");
+            configured = 11;
+            Require(service.SynchronizeRunCount() && service.Draft.RunCount == 11 && service.ActiveRequest.RunCount == 100,
+                "F12 change updates next draft and leaves active count intact");
+            for (int step = 0; step < 20; step++) service.Advance();
+            var result = service.MostRecentResult;
+            Require(!service.Running && result?.Runs.Count == 100 && result.Request.RunCount == 100 && service.ResultOutdated,
+                "100-run execution finishes and changed count invalidates the displayed result");
+            var copy = JsonConvert.DeserializeObject<SimulationResult>(JsonConvert.SerializeObject(result));
+            Require(WorkspaceStore.IsCompleted(copy) && copy.Request.RunCount == 100 && copy.KillPercent == 0,
+                "100-run persisted completed result remains valid");
+            Require(!WorkspaceStore.IsCompleted(new SimulationResult(result.Adapter, result.LoadedDataProvenance, result.ReferencePose, result.Assumptions,
+                    result.Request, SimulationStatus.Completed, null, result.Runs.Take(99))),
+                "99 observations cannot complete a 100-run request");
+            Require(service.Start(), "next launch uses new count");
+            for (int step = 0; step < 3; step++) service.Advance();
+            Require(service.MostRecentResult?.Runs.Count == 11 && service.CanShowResults, "nonmultiple-of-five count completes exactly");
+        }
     }
 
     static void StateAndStorage()
@@ -265,6 +331,9 @@ internal static class InfrastructureChecks
             Require(restored.SetReferenceYaw(-33) && restored.ReferenceYaw == 327 &&
                 !restored.SetReferenceYaw(687) && ReferenceEquals(restored.Simulation.Draft, stale),
                 "cosmetic yaw normalizes without editing the saved native ray");
+            Require(restored.SetReferenceRotation(327, -75) && restored.ReferencePitch == 285 &&
+                !restored.SetReferenceRotation(687, 645) && ReferenceEquals(restored.Simulation.Draft, stale),
+                "cosmetic pitch normalizes and preserves the immutable target");
             Require(preciseStore.Save(restored.Snapshot()) == StorageStatus.Saved, "workspace saves precise presets and invalidated drafts");
             var mixed = preciseStore.Load();
             Require(mixed.Status == StorageStatus.Ready && mixed.Workspace.Draft.TargetKind == TargetSelectionKind.Precise &&
@@ -275,6 +344,13 @@ internal static class InfrastructureChecks
             Require(yawState.ShowPlateOutline && yawState.ShowIntegratedOutline &&
                 ReferenceEquals(yawState.Simulation.Draft, mixed.Workspace.Draft),
                 "workspace restores explicit outline choices independently of the precise request");
+            Require(yawState.ReferencePitch == 285 && oldPlatePreference.ReferencePitch == null &&
+                yawState.SetReferenceRotation(327, float.NaN) && yawState.ReferencePitch == null &&
+                !yawState.SetReferenceRotation(327, null), "workspace restores pitch, defaults legacy pitch and ignores non-finite angles");
+            Require(yawState.SetReferenceRotation(327, 90) && yawState.SetReferenceRotation(null, null) &&
+                yawState.ReferenceYaw == null && yawState.ReferencePitch == null && ReferenceEquals(yawState.Simulation.Draft, mixed.Workspace.Draft),
+                "camera reset clears both view angles without editing the target");
+            yawState.SetReferenceRotation(327, null);
             Require(yawState.ReferenceYaw == 327 && yawState.Simulation.Draft.PreciseTarget.RayOrigin.Z == 4 &&
                 yawState.SetReferenceYaw(float.PositiveInfinity) && yawState.ReferenceYaw == null &&
                 !yawState.SetReferenceYaw(float.NaN), "workspace restores yaw and ignores non-finite cosmetic values");
@@ -452,7 +528,7 @@ internal static class InfrastructureChecks
 
     static SimulationResult Completed(SimulationRequest request, SimulationStatus status)
     {
-        var runs = status != SimulationStatus.Completed ? Array.Empty<MagazineResult>() : Enumerable.Range(1, 10).Select(index =>
+        var runs = status != SimulationStatus.Completed ? Array.Empty<MagazineResult>() : Enumerable.Range(1, request.RunCount).Select(index =>
             new MagazineResult(index, index, SimulationStatus.Completed, null, new[] {
                 new CartridgeResult(1, Template, 59, 440, 381, true, 1, 0, 0, Array.Empty<BodyHealth>(), Array.Empty<ArmorObservation>(),
                     Array.Empty<ProjectileObservation>(), Array.Empty<ImpactObservation>())
@@ -654,7 +730,7 @@ internal static class InfrastructureChecks
         {
             if (cancellation.IsCancellationRequested || !context())
                 Result = Completed(request, cancellation.IsCancellationRequested ? SimulationStatus.Cancelled : SimulationStatus.ContextLost);
-            else if ((FinishedRuns += 5) == 10)
+            else if ((FinishedRuns = Math.Min(request.RunCount, FinishedRuns + 5)) == request.RunCount)
                 Result = Completed(request, SimulationStatus.Completed);
             return Result != null;
         }
