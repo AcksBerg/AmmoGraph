@@ -46,3 +46,7 @@ Evidence directories in the workspace:
 ## Publication scope
 
 The [Forge Content Guidelines](https://sp-mod.com/content-guidelines), last updated October 14, 2026, and the [Community Standards](https://sp-mod.com/community-standards), last updated December 2, 2026, were checked on the release date. The exact source and build instructions accompany the public GitHub release. The archive uses the established SPT installation paths, compatible matching GUIDs and literal module versions. The user previously specified that the executable-file scan links will be supplied by them for The Forge. That listing and its scan links are outside this GitHub publication.
+
+## Rebuild comparison
+
+An independent build from the release source commit reproduced all eleven non-server payloads byte for byte. The server DLL was the same length and differed in 70 bytes, confined to its PE timestamp, MVID, CodeView timestamp and GUID, and PDB checksum. Parsing the PE debug directory and module GUID and normalizing only those identity fields confirmed identical remaining executable and resource bytes. The exact runtime-tested archive above is the publication artifact.
