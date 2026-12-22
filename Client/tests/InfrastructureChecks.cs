@@ -318,6 +318,20 @@ internal static class InfrastructureChecks
             var store = new WorkspaceStore(directory);
             Require(store.Save(snapshot) == StorageStatus.Saved, "persistent workspace save");
             string file = Path.Combine(directory, "workspace.json");
+            var originalResult = Newtonsoft.Json.Linq.JObject.Parse(File.ReadAllText(file))["LatestSimulation"];
+            snapshot.ReferenceYaw = 35;
+            Require(store.Save(snapshot) == StorageStatus.Saved &&
+                Newtonsoft.Json.Linq.JToken.DeepEquals(originalResult, Newtonsoft.Json.Linq.JObject.Parse(File.ReadAllText(file))["LatestSimulation"]),
+                "camera-only save preserves the serialized immutable result");
+            string valid = File.ReadAllText(file);
+            var timestamp = File.GetLastWriteTimeUtc(file);
+            string future = valid.Replace("\"SchemaVersion\":2", "\"SchemaVersion\":9");
+            Require(future.Length == valid.Length && future != valid, "same-size external workspace modification fixture");
+            File.WriteAllText(file, future);
+            File.SetLastWriteTimeUtc(file, timestamp);
+            Require(store.Save(snapshot) == StorageStatus.Incompatible && File.ReadAllText(file) == future,
+                "cached workspace validation detects external changes even with matching size and timestamp");
+            File.WriteAllText(file, valid);
             var versionOne = Newtonsoft.Json.Linq.JObject.Parse(File.ReadAllText(file));
             versionOne["SchemaVersion"] = 1;
             File.WriteAllText(file, versionOne.ToString());

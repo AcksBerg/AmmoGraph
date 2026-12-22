@@ -29,6 +29,8 @@ namespace AmmoGraph.Client
         public const int MaximumResults = 64;
         readonly string filePath;
         readonly object gate = new object();
+        readonly LatestResultWriter resultWriter = new LatestResultWriter();
+        byte[] validatedPrimary;
 
         public WorkspaceStore(string directory)
         {
@@ -38,16 +40,24 @@ namespace AmmoGraph.Client
         public WorkspaceLoad Load()
         {
             lock (gate)
-                return Read();
+            {
+                var loaded = Read();
+                resultWriter.Select(loaded.Workspace?.LatestSimulation);
+                resultWriter.Prime();
+                return loaded;
+            }
         }
 
         WorkspaceLoad Read()
         {
+            validatedPrimary = null;
             if (!File.Exists(filePath) && !File.Exists(BackupPath))
                 return new WorkspaceLoad(StorageStatus.Ready, new LocalWorkspace());
             try
             {
-                return new WorkspaceLoad(StorageStatus.Ready, ReadFile(filePath));
+                var workspace = ReadFile(filePath, out var bytes);
+                validatedPrimary = bytes;
+                return new WorkspaceLoad(StorageStatus.Ready, workspace);
             }
             catch (FutureSchema)
             {
@@ -55,7 +65,7 @@ namespace AmmoGraph.Client
             }
             catch (Exception error) when (IsReadError(error))
             {
-                try { return new WorkspaceLoad(StorageStatus.Recovered, ReadFile(BackupPath)); }
+                try { return new WorkspaceLoad(StorageStatus.Recovered, ReadFile(BackupPath, out _)); }
                 catch (FutureSchema) { return new WorkspaceLoad(StorageStatus.Incompatible); }
                 catch (Exception backupError) when (IsReadError(backupError))
                 {
@@ -79,10 +89,11 @@ namespace AmmoGraph.Client
                 if (workspace?.Presets?.Count > MaximumPresets || workspace?.Results?.Count > MaximumResults)
                     return StorageStatus.CapacityExceeded;
                 Validate(workspace);
-                var current = Read();
-                if (current.Status == StorageStatus.Invalid || current.Status == StorageStatus.Incompatible)
-                    return current.Status;
-                var bytes = Encoding.UTF8.GetBytes(ClientJson.Write(workspace));
+                var current = PrimaryUnchanged() ? StorageStatus.Ready : Read().Status;
+                if (current == StorageStatus.Invalid || current == StorageStatus.Incompatible)
+                    return current;
+                resultWriter.Select(workspace.LatestSimulation);
+                var bytes = Encoding.UTF8.GetBytes(ClientJson.Write(workspace, resultWriter));
                 if (bytes.Length > LimitBytes)
                     return StorageStatus.CapacityExceeded;
 
@@ -94,7 +105,7 @@ namespace AmmoGraph.Client
                 }
                 if (File.Exists(filePath))
                 {
-                    string backup = current.Status == StorageStatus.Recovered
+                    string backup = current == StorageStatus.Recovered
                         ? filePath + ".damaged-" + Guid.NewGuid().ToString("N")
                         : BackupPath;
                     File.Replace(temporary, filePath, backup);
@@ -103,6 +114,7 @@ namespace AmmoGraph.Client
                 {
                     File.Move(temporary, filePath);
                 }
+                validatedPrimary = bytes;
                 return StorageStatus.Saved;
             }
             catch (Exception error) when (IsReadError(error) || error is NotSupportedException)
@@ -117,13 +129,97 @@ namespace AmmoGraph.Client
             }
         }
 
-        static LocalWorkspace ReadFile(string path)
+        // Check the actual bytes, including external edits with an unchanged timestamp.
+        // Only a previously validated primary can skip the expensive JSON round-trip.
+        bool PrimaryUnchanged()
+        {
+            if (validatedPrimary == null) return false;
+            try
+            {
+                using (var stream = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read))
+                {
+                    if (stream.Length != validatedPrimary.Length) return false;
+                    var buffer = new byte[65536];
+                    int offset = 0;
+                    while (offset < validatedPrimary.Length)
+                    {
+                        int count = stream.Read(buffer, 0, Math.Min(buffer.Length, validatedPrimary.Length - offset));
+                        if (count == 0) return false;
+                        for (int i = 0; i < count; i++)
+                            if (buffer[i] != validatedPrimary[offset + i]) return false;
+                        offset += count;
+                    }
+                    return stream.ReadByte() == -1;
+                }
+            }
+            catch (Exception error) when (IsReadError(error)) { return false; }
+        }
+
+        // Completed observations are immutable. Reuse their JSON when only the editable
+        // workspace changes, while keeping the existing single-file format and validation.
+        sealed class LatestResultWriter : JsonConverter
+        {
+            SimulationResult latest;
+            string json;
+
+            internal void Select(SimulationResult result)
+            {
+                if (ReferenceEquals(latest, result)) return;
+                latest = result;
+                json = null;
+            }
+
+            // Prepare the result once during the existing workspace load, before the
+            // editor becomes interactive. New results are prepared on their first save.
+            internal void Prime()
+            {
+                if (latest == null || json != null) return;
+                try
+                {
+                    string serialized = ClientJson.Write(latest);
+                    if (serialized.Length <= LimitBytes) json = serialized;
+                }
+                catch (Exception error) when (IsReadError(error) || error is NotSupportedException)
+                {
+                    // A cache miss must not turn a successfully loaded workspace into a failure.
+                    // A later save still reports its actual serialization status.
+                }
+            }
+
+            public override bool CanConvert(Type type) => type == typeof(SimulationResult);
+            public override bool CanRead => false;
+            public override object ReadJson(JsonReader reader, Type objectType, object existingValue, JsonSerializer serializer) =>
+                throw new NotSupportedException();
+
+            public override void WriteJson(JsonWriter writer, object value, JsonSerializer serializer)
+            {
+                if (!ReferenceEquals(value, latest))
+                {
+                    writer.WriteRawValue(ClientJson.Write(value));
+                    return;
+                }
+                string serialized = json ?? ClientJson.Write(value);
+                if (serialized.Length <= LimitBytes) json = serialized;
+                writer.WriteRawValue(serialized);
+            }
+        }
+
+        static LocalWorkspace ReadFile(string path, out byte[] bytes)
         {
             using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
             {
                 if (stream.Length > LimitBytes)
                     throw new InvalidDataException("Workspace exceeds its storage limit");
-                using (var input = new StreamReader(stream, Encoding.UTF8))
+                bytes = new byte[(int)stream.Length];
+                int offset = 0;
+                while (offset < bytes.Length)
+                {
+                    int count = stream.Read(bytes, offset, bytes.Length - offset);
+                    if (count == 0) throw new InvalidDataException("Workspace changed while reading");
+                    offset += count;
+                }
+                if (stream.ReadByte() != -1) throw new InvalidDataException("Workspace changed while reading");
+                using (var input = new StreamReader(new MemoryStream(bytes, false), Encoding.UTF8))
                 using (var json = new JsonTextReader(input) { MaxDepth = 64, DateParseHandling = DateParseHandling.None })
                 {
                     var document = JObject.Load(json, new JsonLoadSettings { DuplicatePropertyNameHandling = DuplicatePropertyNameHandling.Error });

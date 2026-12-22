@@ -18,6 +18,8 @@ namespace AmmoGraph.Client
         RuntimeDiagnostics runtime;
         CharacterAdmission admission;
         WorkspaceLoad retainedWorkspace;
+        WorkspaceStore workspaceStorage;
+        string workspaceDirectory;
         bool commitRetainedWorkspace;
         SimulationResult retainedResult;
         NavigationRequest pendingItemNavigation;
@@ -105,9 +107,14 @@ namespace AmmoGraph.Client
             if (usability != null) directory = usability.Workspace;
             if (protection != null) directory = protection.Workspace;
 #endif
+            if (workspaceStorage == null || workspaceDirectory != directory)
+            {
+                workspaceDirectory = directory;
+                workspaceStorage = new WorkspaceStore(directory);
+            }
             Application = new ClientApplication(directory, settings.ObserveGame, settings.Reference, settings.Character,
                 retainedWorkspace, retainedResult, commitRetainedWorkspace, () => !quitting && admission?.IsCurrent == true,
-                referenceTargetSettings, simulationSettings);
+                referenceTargetSettings, simulationSettings, workspaceStorage);
             retainedWorkspace = null;
             retainedResult = null;
             commitRetainedWorkspace = false;

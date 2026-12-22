@@ -7,6 +7,7 @@
 - Reduced unnecessary Ballistics Simulator compatibility restrictions. Native calculations use the currently installed mod patches, with the simulator's private resource safeguards retained.
 - Verified native simulation with Fika 2.4.7 and improved compatibility with mods that patch armor durability, including Checkmarks.
 - Unexpected native simulation errors now report their underlying cause and allow another attempt after cleanup.
+- Fixed missed Reference Target clicks after rapid rotation and reduced workspace-saving delays when large simulation results are retained.
 
 ## 1.1.2
 

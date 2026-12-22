@@ -2,6 +2,8 @@
 
 This update supports SPT 4.1.6 and 4.1.7, makes the read-only browser graph accessible without signing in, and improves the native simulator's compatibility with installed client mods.
 
+The December 22 release correction fixes missed Reference Target clicks after rapid rotation and reduces workspace-saving delays with large simulation results. See the [focused validation report](phases/update-1.1.3/reference-responsiveness.md).
+
 Download the unified archive and extract it directly into the SPT installation root while EFT and the server are stopped. The archive contains the compiled client and server components. Use the existing [installation and usage instructions](../README.md), [compatibility information](../COMPATIBILITY.md) and [build guide](../BUILD.md). The release validation is documented [here](phases/update-1.1.3/validation.md).
 
 ## Screenshots

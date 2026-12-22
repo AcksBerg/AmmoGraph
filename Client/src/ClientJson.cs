@@ -53,12 +53,14 @@ namespace AmmoGraph.Client
             }
         }
 
-        internal static string Write(object value)
+        internal static string Write(object value, JsonConverter converter = null)
         {
             using (var output = new StringWriter(CultureInfo.InvariantCulture))
             using (var writer = new JsonTextWriter(output))
             {
-                Create().Serialize(writer, value);
+                var serializer = Create();
+                if (converter != null) serializer.Converters.Add(converter);
+                serializer.Serialize(writer, value);
                 writer.Flush();
                 return output.ToString();
             }

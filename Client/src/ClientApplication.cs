@@ -52,7 +52,8 @@ namespace AmmoGraph.Client
 
         internal ClientApplication(string directory, bool observeGame = true, bool referenceEnabled = true, bool nativeEnabled = true,
             WorkspaceLoad retained = null, SimulationResult lastResult = null, bool commitRetainedWorkspace = false,
-            Func<bool> admitted = null, ReferenceTargetSettings referenceTargetSettings = null, SimulationSettings simulationSettings = null)
+            Func<bool> admitted = null, ReferenceTargetSettings referenceTargetSettings = null, SimulationSettings simulationSettings = null,
+            WorkspaceStore workspaceStorage = null)
         {
             this.admitted = admitted;
             ReferenceTargetSettings = referenceTargetSettings;
@@ -61,7 +62,7 @@ namespace AmmoGraph.Client
             this.referenceEnabled = referenceEnabled && observeGame;
             this.nativeEnabled = nativeEnabled && observeGame;
             if (observeGame) game = new GameStateService();
-            storage = new WorkspaceStore(directory);
+            storage = workspaceStorage ?? new WorkspaceStore(directory);
             if (retained == null)
             {
                 long started = Stopwatch.GetTimestamp();

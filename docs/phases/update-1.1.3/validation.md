@@ -2,6 +2,8 @@
 
 Date 2026-12-22. The user approved version 1.1.3 for release. This incorporates the accepted SPT 4.1.7 and public-web update, the execution-based native compatibility policy, and the scoped Checkmarks postfix compatibility correction. Their underlying implementation findings remain in the [4.1.7 report](../update-1.1.2/spt-4.1.7-validation.md), [native flight report](../update-1.1.2/native-flight-execution-validation.md) and [Checkmarks report](../update-1.1.2/checkmarks-postfix-compatibility.md).
 
+This report records the original 1.1.3 package. The user subsequently accepted a responsiveness correction for the same version. The [correction report](reference-responsiveness.md) identifies the replacement archive and its focused runtime and regression checks.
+
 ## Package
 
 `AmmoGraph-1.1.3.zip` is a unified archive with the compiled server and production client, license/attribution, existing documentation and web assets. The metadata verifier checked both assembly and informational versions, the embedded literal server version, BepInEx version and unified GUID `com.acksberg.ammograph`. Server compatibility is `>=4.1.6 <=4.1.7`.

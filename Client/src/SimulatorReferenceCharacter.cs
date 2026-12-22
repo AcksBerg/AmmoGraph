@@ -393,6 +393,12 @@ namespace AmmoGraph.Client
         void SelectReferenceCharacter(PointerEventData pointer)
         {
             if (characterPreview == null || modal != null) return;
+            if (!characterPreview.CanPick(Draft))
+            {
+                characterPreview.ReportInputRejection();
+                referenceClickRejected = true;
+                return;
+            }
             var pick = characterPreview.Pick(pointer, out string zone);
             referenceClickRejected = pick == null;
             if (pick == null) return;

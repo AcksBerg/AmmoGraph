@@ -52,6 +52,11 @@ namespace AmmoGraph.Client
         bool showPlateOutline, showIntegratedOutline;
         MenuPlayerPoser poser;
         SimulationRequest desired, applied;
+        SimulationRequest publishedRequest;
+        NativeHitZoneCatalog publishedCatalog;
+        Vector3 publishedPosition;
+        Quaternion publishedRotation;
+        Matrix4x4 publishedProjection, publishedCameraToWorld;
         Task work;
         bool assigningWork;
         Vector3 pivot;
@@ -64,6 +69,9 @@ namespace AmmoGraph.Client
         internal bool Ready => !dirty && CanAdjustView;
         internal bool CanAdjustView => !disposed && geometry != null && applied == desired && work?.IsCompleted == true &&
             appliedRevision == publishedRevision && rendering.HasImage;
+        internal bool CanPick(SimulationRequest request) => CanAdjustView && publishedRequest == request &&
+            ReferenceEquals(publishedCatalog, geometry.Catalog) && drawnSize == image.rectTransform.rect.size &&
+            camera.projectionMatrix.Equals(publishedProjection) && camera.cameraToWorldMatrix.Equals(publishedCameraToWorld);
         internal float Yaw => rotation.CurrentYaw;
         internal float Pitch => pitch;
         Quaternion Tilt => Quaternion.AngleAxis(pitch, camera.transform.right);
@@ -334,6 +342,12 @@ namespace AmmoGraph.Client
                 if (completed)
                 {
                     publishedRevision = appliedRevision;
+                    publishedRequest = applied;
+                    publishedCatalog = geometry.Catalog;
+                    publishedPosition = poser.transform.position;
+                    publishedRotation = poser.transform.rotation;
+                    publishedProjection = camera.projectionMatrix;
+                    publishedCameraToWorld = camera.cameraToWorldMatrix;
                     DrawCount++;
                 }
                 else
@@ -462,7 +476,7 @@ namespace AmmoGraph.Client
         internal PreciseTargetSelection Pick(PointerEventData pointer, out string zone)
         {
             zone = null;
-            if (!Ready || image.texture == null)
+            if (!CanPick(desired) || image.texture == null)
             {
                 ReportInputRejection();
                 return null;
@@ -484,9 +498,23 @@ namespace AmmoGraph.Client
                     dirty = true;
                     return null;
                 }
-                var picked = geometry.Pick(rendering.RayForTexel(uv), BuildEquipment(desired), appliedRevision, out zone, report, rendering.ProbeDepth);
-                if (picked == null && report != null) reporter.ReferencePickRejected(report, DescribeEquipment(report), uv, Yaw);
-                return picked;
+                // Input can arrive after a drag updated the owned model and before the next
+                // render. Query the pose of the image the player actually clicked on.
+                var transform = poser.transform;
+                var position = transform.position;
+                var orientation = transform.rotation;
+                bool restorePose = !position.Equals(publishedPosition) || !orientation.Equals(publishedRotation);
+                try
+                {
+                    if (restorePose) transform.SetPositionAndRotation(publishedPosition, publishedRotation);
+                    var picked = geometry.Pick(rendering.RayForTexel(uv), BuildEquipment(desired), appliedRevision, out zone, report, rendering.ProbeDepth);
+                    if (picked == null && report != null) reporter.ReferencePickRejected(report, DescribeEquipment(report), uv, Yaw);
+                    return picked;
+                }
+                finally
+                {
+                    if (restorePose) transform.SetPositionAndRotation(position, orientation);
+                }
             }
             catch (Exception error)
             {
