@@ -277,7 +277,8 @@ namespace AmmoGraph.Client
             catch (Exception error)
             {
                 DiagnosticFailure = error;
-                Finish(SimulationStatus.Failed, error.Message);
+                string detail = error.GetBaseException().Message;
+                Finish(SimulationStatus.Failed, detail == error.Message ? detail : error.Message + " · " + detail);
             }
             finally { advancing = false; }
 

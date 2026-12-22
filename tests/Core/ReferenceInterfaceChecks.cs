@@ -9,6 +9,9 @@ internal static class ReferenceInterfaceChecks
 {
     internal static void Run(Action<bool,string> check)
     {
+        var page = typeof(AmmoGraph.Web.AmmoGraphPage);
+        check(page.IsDefined(typeof(Microsoft.AspNetCore.Authorization.AllowAnonymousAttribute), inherit: false),
+            "Read-only AmmoGraph page explicitly permits anonymous visitors");
         var readiness = new ReferenceDatasetService(new AmmoCatalog(null!, null!, null!, null!, null!));
         check(readiness.Get("en") == null, "Reference catalog reports not ready before prepared data publication");
 

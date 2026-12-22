@@ -19,6 +19,7 @@ internal static class InfrastructureChecks
         Reference().GetAwaiter().GetResult();
         StateAndStorage();
         ConfiguredTrials();
+        NativeStartFailure();
         EditorConfiguration();
         NativeMagazineConfiguration();
         SimulationChart();
@@ -226,6 +227,25 @@ internal static class InfrastructureChecks
             Require(service.Start(), "next launch uses new count");
             for (int step = 0; step < 3; step++) service.Advance();
             Require(service.MostRecentResult?.Runs.Count == 11 && service.CanShowResults, "nonmultiple-of-five count completes exactly");
+        }
+    }
+
+    static void NativeStartFailure()
+    {
+        var adapter = new Adapter(() => true);
+        using (var service = new SimulationApplicationService(() => adapter, () => true, _ => true))
+        {
+            service.SetDraft(new SimulationRequest(new[] { Template }, Array.Empty<EquipmentSpec>(), "Eyes"));
+            adapter.StartFailure = new Exception("Native start failed", new Exception("Injected external dependency failure"));
+            Require(!service.Start() && !service.Running && service.Issue == "Native.Failed" &&
+                service.IssueDetail == "Injected external dependency failure",
+                "Unexpected native start errors publish their underlying cause instead of escaping the UI");
+            adapter.StartFailure = null;
+            Require(service.Start(), "A native start error leaves the application ready for a retry");
+            service.Advance();
+            service.Advance();
+            Require(service.LastAttempt?.Status == SimulationStatus.Completed,
+                "Retry after an unexpected native start error completes");
         }
     }
 
@@ -707,11 +727,16 @@ internal static class InfrastructureChecks
     {
         readonly Func<bool> context;
         internal bool Unsupported;
+        internal Exception StartFailure;
         internal Adapter(Func<bool> context) { this.context = context; }
         public string Identity => "fixture";
         public IReadOnlyList<HitZoneDescriptor> GetHitZones() => Array.Empty<HitZoneDescriptor>();
-        public ISimulationExecution Start(SimulationRequest request, CancellationToken cancellation = default) =>
-            Unsupported ? throw new NotSupportedException() : new Execution(request, cancellation, context);
+        public ISimulationExecution Start(SimulationRequest request, CancellationToken cancellation = default)
+        {
+            if (StartFailure != null) throw StartFailure;
+            if (Unsupported) throw new NotSupportedException();
+            return new Execution(request, cancellation, context);
+        }
         public void Dispose() { }
     }
 

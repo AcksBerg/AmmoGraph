@@ -53,7 +53,9 @@ var recoilBetter = comparisonBase with { Values = a.ValuesForTest("AmmoRec", -5)
 Check(AmmoComparison.Create(recoilBase, recoilBetter, "AmmoRec") is { Delta: -15, Tone: "better", Arrow: "↓" }, "Lower recoil uses a green downward improvement arrow");
 Check(AmmoComparison.Create(recoilBetter, recoilBase, "AmmoRec") is { Delta: 15, Tone: "worse" }, "Higher recoil is a deterioration");
 Check(AmmoComparison.Create(pellet, shot, "InitialSpeed") is null, "Missing comparison values do not produce invented deltas");
-var configPath = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../../SPT_Runtime/SPT_Data/configs/locale.json"));
+var testRuntime = Environment.GetEnvironmentVariable("SPT_TEST_RUNTIME")
+    ?? Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../../SPT_Runtime"));
+var configPath = Path.Combine(testRuntime, "SPT_Data/configs/locale.json");
 using var config = System.Text.Json.JsonDocument.Parse(File.ReadAllText(configPath));
 Check(config.RootElement.GetProperty("serverSupportedLocales").EnumerateArray().All(code => UiText.HasTranslation(code.GetString()!)), "Every configured SPT server language has UI translations");
 Check(new UiText("ja")["Language"] == "言語" && new UiText("ar").RightToLeft, "Non-Latin localization and Arabic text direction");
@@ -193,8 +195,12 @@ using (var usability = System.Text.Json.JsonDocument.Parse(usabilityStream))
         Check(usability.RootElement.TryGetProperty(canonical, out _), "Usability translations cover server locale " + code);
     }
 }
-SimulationChecks.Run();
+SimulationChecks.Run(testRuntime);
 ReferenceInterfaceChecks.Run(Check);
+var metadata = new AmmoGraph.Metadata();
+Check(metadata.SptVersion.IsSatisfied("4.1.6") && metadata.SptVersion.IsSatisfied("4.1.7") &&
+    !metadata.SptVersion.IsSatisfied("4.1.5") && !metadata.SptVersion.IsSatisfied("4.1.8"),
+    "Server compatibility admits both verified SPT releases and excludes unverified versions");
 Console.WriteLine("All core checks passed.");
 
 static class TestValues

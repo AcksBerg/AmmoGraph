@@ -5,7 +5,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <DefaultItemExcludes>$(DefaultItemExcludes);Client/**;artifacts/**</DefaultItemExcludes>
-    <SptRuntime Condition="'$(SptRuntime)' == ''">$(MSBuildProjectDirectory)/../SPT_Runtime</SptRuntime>
+    <RestorePackagesWithLockFile Condition="'$(SptRuntime)' == ''">true</RestorePackagesWithLockFile>
+    <NuGetLockFilePath Condition="'$(SptRuntime)' != ''">$(MSBuildProjectDirectory)/obj/packages.local.lock.json</NuGetLockFilePath>
   </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="Resources/*.json" />
@@ -13,6 +14,14 @@
     <Compile Remove="tools/**;tests/**" />
     <Content Remove="tools/**;tests/**" />
     <None Remove="tools/**;tests/**" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(SptRuntime)' == ''">
+    <PackageReference Include="SPTushonka.Server.Core" Version="4.1.7" PrivateAssets="all" IncludeAssets="compile" />
+    <PackageReference Include="SPTushonka.Server.Web" Version="4.1.7" PrivateAssets="all" IncludeAssets="compile" />
+    <PackageReference Include="SPTushonka.DI" Version="4.1.7" PrivateAssets="all" IncludeAssets="compile" />
+    <PackageReference Include="SPTushonka.Common" Version="4.1.7" PrivateAssets="all" IncludeAssets="compile" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(SptRuntime)' != ''">
     <Reference Include="SPTarkov.Server.Core"><HintPath>$(SptRuntime)/SPTarkov.Server.Core.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="SPTarkov.Server.Web"><HintPath>$(SptRuntime)/SPTarkov.Server.Web.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="SPTarkov.DI"><HintPath>$(SptRuntime)/SPTarkov.DI.dll</HintPath><Private>false</Private></Reference>

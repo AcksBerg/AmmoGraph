@@ -123,6 +123,12 @@ namespace AmmoGraph.Client
                     IssueDetail = error.Message;
                     ResetCancellation();
                 }
+                catch (Exception error)
+                {
+                    Issue = "Native.Failed";
+                    IssueDetail = error.GetBaseException().Message;
+                    ResetCancellation();
+                }
             }
             Changed?.Invoke();
             return Running;

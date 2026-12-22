@@ -109,14 +109,12 @@ namespace AmmoGraph.Client
             public void Dispose() => config.SettingChanged -= Changed;
         }
 
-        internal static bool VerifiedIdleDiagnostic(MethodInfo method, string patch, bool prefix)
+        internal static void RequireFlightDiagnosticsIdle()
         {
-            if (method == null || verified == null || !ExactPatch(method, verified, patch, prefix, true))
-                return false;
-            var config = verified.GetType("PlatesOverhaul.PluginConfig", true);
-            if (!(config.GetProperty("EnableDiagnostics", Static)?.GetValue(null) is ConfigEntry<bool> entry) || entry.Value)
+            if (!Chainloader.PluginInfos.TryGetValue(PluginGuid, out var plugin)) return;
+            var config = plugin.Instance.GetType().Assembly.GetType("PlatesOverhaul.PluginConfig");
+            if (!(config?.GetProperty("EnableDiagnostics", Static)?.GetValue(null) is ConfigEntry<bool> entry) || entry.Value)
                 throw new UnsupportedBallisticsException(BallisticCapability.PrefabGeometry, ClientText.PlatesOverhaulDiagnosticsMessage);
-            return true;
         }
 
         static bool ExactPatch(MethodInfo method, Assembly assembly, string patch, bool prefix, bool postfix)

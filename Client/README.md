@@ -30,7 +30,7 @@ Pin an ammunition variant to compare the other rounds in the Ammo Graph tooltip,
 
 ## Build and install
 
-Use SPT 4.1.6 with the named EFT assembly MVID `cc2d80b0-6d5b-4cb1-a581-6d2cc901d4c7`, Unity 2022.3.43f1 Mono and BepInEx 5.4.23.5. Both build flavors target .NET Standard 2.1 using assemblies from the local installation. Building with the shell scripts requires Mono 6.x with its 4.7.2 reference API. Packaging also uses Python 3. The SDK project accepts the same dependencies through `SptRoot`.
+Use SPT 4.1.6 or 4.1.7 with the named EFT assembly MVID `cc2d80b0-6d5b-4cb1-a581-6d2cc901d4c7`, Unity 2022.3.43f1 Mono and BepInEx 5.4.23.5. Both build flavors target .NET Standard 2.1 using assemblies from the local installation. Building with the shell scripts requires Mono 6.x with its 4.7.2 reference API. Packaging also uses Python 3. The SDK project accepts the same dependencies through `SptRoot`.
 
 Run from the client repository root.
 

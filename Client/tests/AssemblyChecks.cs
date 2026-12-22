@@ -101,6 +101,19 @@ internal static class AssemblyChecks
         var hooks = addon.GetType("AmmoGraph.Client.FlightHooks");
         Calls(hooks.Methods.Single(method => method.Name == "Raycast"), "Raycast", "RaycastNonAlloc");
         Calls(hooks.Methods.Single(method => method.Name == "Dispose"), "UnpatchSelf");
+        var hookInstall = hooks.Methods.Single(method => method.IsConstructor && !method.IsStatic);
+        var compatiblePostfixSites = hookInstall.Body.Instructions.Where(instruction =>
+            instruction.Operand is MethodReference method && method.DeclaringType.FullName == hooks.FullName &&
+            method.Name == "Setup" && instruction.Previous.OpCode == Mono.Cecil.Cil.OpCodes.Ldc_I4_1).ToArray();
+        Require(compatiblePostfixSites.Length == 1 &&
+            Equals(compatiblePostfixSites[0].Previous.Previous.Previous.Operand, "UseScopedDurabilityEvent"),
+            "Foreign postfix composition is confined to the durability-event redirect");
+        var hookGuard = hooks.Methods.Single(method => method.Name == "RequireCompatiblePatches");
+        Calls(hookGuard, "GetPatchInfo", "Unsupported");
+        var patchKinds = hookGuard.Body.Instructions.Select(instruction => instruction.Operand as FieldReference)
+            .Where(field => field?.DeclaringType.FullName == "HarmonyLib.Patches").Select(field => field.Name).ToArray();
+        Require(new[] { "Prefixes", "Transpilers", "Finalizers", "ILManipulators" }.All(patchKinds.Contains),
+            "The durability redirect retains guards against foreign body-changing or execution-changing patches");
         Require(!calls.Any(call => call.Name == "CreateGameWorld" || call.Name == "StartRaid" ||
             (call.DeclaringType.FullName.Contains("Singleton`1<EFT.GameWorld>") && call.Name != "get_Instance" &&
                 call.Name != "get_Instantiated")), "Addon does not create, register or start a raid world");
@@ -217,15 +230,22 @@ internal static class AssemblyChecks
             "The effective native item address is checked against the owned destination slot");
         Calls(addon.GetType("AmmoGraph.Client.EffectiveNativeLayout").Methods.Single(method => method.Name == "Unsupported"), "Rejected");
         var healthLayout = addon.GetType("AmmoGraph.Client.VerifiedDamageLayout");
-        Calls(One(healthLayout, "VerifyRuptureAssembly", "System.Reflection.Assembly"),
-            "get_ManifestModule", "get_ModuleVersionId", "VerifiedAssembly");
+        Calls(healthLayout.Methods.Single(method => method.Name == "Read"), "GetPatchInfo", "RequireOrbitDiagnosticsIdle");
+        var effectiveFlight = addon.GetType("AmmoGraph.Client.EffectiveNativeLayout");
+        Calls(effectiveFlight.Methods.Single(method => method.Name == "InitializeArmor"),
+            "RequireHealth", "GetArmorCache", "GetPutOnArmorsNonAlloc", "VerifyOwnedArmor");
+        Calls(effectiveFlight.Methods.Single(method => method.Name == "VerifyArmor"),
+            "RequireHealth", "RequireFlightDiagnosticsIdle", "GetArmorCache", "VerifyOwnedArmor");
+        Require(!Methods(healthLayout).Concat(Methods(effectiveFlight).Where(method => method.Name != "VerifiedAssembly"))
+            .Where(method => method.HasBody).SelectMany(References).Any(call => call.Name == "VerifiedAssembly"),
+            "Effective native flight and health admission do not require a foreign DLL fingerprint");
         var healthContact = healthLayout.Methods.Single(method => method.Name == "ApplyContact");
         Calls(healthContact, "RequireOrbitDiagnosticsIdle", "VerifyTarget", "SetHealth", "ApplyDamage");
         Require(healthContact.Body.ExceptionHandlers.Any(handler => handler.HandlerType == Mono.Cecil.Cil.ExceptionHandlerType.Finally &&
             healthContact.Body.Instructions.Where(i => i.Offset >= handler.HandlerStart.Offset &&
                 (handler.HandlerEnd == null || i.Offset < handler.HandlerEnd.Offset))
                 .Any(i => i.Operand is MethodReference m && m.Name == "SetHealth")),
-            "The exact Rupture path restores the detached health back-reference in finally");
+            "The Rupture isolation path restores the detached health back-reference in finally");
         Require(!Methods(healthLayout).Where(method => method.HasBody).SelectMany(References).Any(call =>
             call.DeclaringType.FullName == "HarmonyLib.Harmony" && call.Name != "GetPatchInfo"),
             "Health compatibility inspects registration metadata without manipulating foreign Harmony patches");

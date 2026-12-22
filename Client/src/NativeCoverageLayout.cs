@@ -31,8 +31,6 @@ namespace AmmoGraph.Client
             Method(typeof(InventoryEquipmentExtension), "GetSlotsByNameNonAlloc", typeof(void), typeof(InventoryEquipment),
                 typeof(IEnumerable<EquipmentSlot>), typeof(IList<Slot>)),
             Method(typeof(Inventory), "OrderLockedLast", typeof(int), typeof(ArmorComponent), typeof(ArmorComponent)),
-            Method(typeof(BodyPartCollider), "Awake", typeof(void)),
-            Method(typeof(BallisticCollider), "Awake", typeof(void)),
             Method(typeof(PlayerBones), "SetArmorPlateCollidersState", typeof(void), typeof(EArmorPlateCollider)),
             Method(typeof(ArmorComponent), "ShotMatches", typeof(bool), Match),
             Method(typeof(CompositeArmorComponent), "ShotMatches", typeof(bool), Match),
@@ -40,6 +38,13 @@ namespace AmmoGraph.Client
             Method(typeof(ArmorComponent), "get_ArmorPlateCollidersMask", typeof(EArmorPlateCollider)),
             Method(typeof(ArmorComponent), "GetBothColliders", typeof(IEnumerable<EBodyPartColliderType>), typeof(ArmorSlot)),
             Method(typeof(ArmorComponent), "GetBothArmorPlates", typeof(EArmorPlateCollider), typeof(ArmorSlot)),
+        };
+        // These initialize native objects before the detached owner and scene can be
+        // checked. Retain the verified construction boundary.
+        static readonly MethodBase[] Initialization =
+        {
+            Method(typeof(BodyPartCollider), "Awake", typeof(void)),
+            Method(typeof(BallisticCollider), "Awake", typeof(void)),
             typeof(Inventory).GetConstructor(Declared, null, new[] { typeof(InventoryEquipment), typeof(Stash), typeof(Stash),
                 typeof(Stash), typeof(SortingTable), typeof(CompoundItem), typeof(Dictionary<EAreaType, CompoundItem>),
                 typeof(Dictionary<EBoundItem, MongoID>), typeof(Dictionary<MongoID, int>), typeof(List<MongoID>),
@@ -54,11 +59,11 @@ namespace AmmoGraph.Client
 
         internal static void RequireCompatible()
         {
-            if (EquipmentConstruction.Concat(Geometry).Any(method => method == null || method.Module.ModuleVersionId != EftBindings.VerifiedModule))
+            if (EquipmentConstruction.Concat(Geometry).Concat(Initialization).Any(method => method == null || method.Module.ModuleVersionId != EftBindings.VerifiedModule))
                 throw Unavailable("Geometric coverage requires verified native equipment and collider signatures");
 
-            Assess(EquipmentConstruction, true);
-            var incompatible = Assess(Geometry, false);
+            Assess(EquipmentConstruction.Concat(Geometry), true);
+            var incompatible = Assess(Initialization, false);
             if (incompatible != null)
             {
                 string owners = string.Join(", ", Harmony.GetPatchInfo(incompatible).Owners.OrderBy(value => value).Take(8));

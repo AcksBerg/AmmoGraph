@@ -5,7 +5,10 @@ product=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 project="$product/Client"
 source "$project/build-version.sh"
 spt_root=${SPT_ROOT:-"$(dirname -- "$product")"}
-spt_runtime=${SPT_RUNTIME:-"$spt_root/SPT_Runtime"}
+server_references=("-p:RestoreLockedMode=true")
+if [[ -n ${SPT_RUNTIME:-} ]]; then
+    server_references=("-p:SptRuntime=$SPT_RUNTIME")
+fi
 output=${1:-"$product/artifacts"}
 mkdir -p -- "$output"
 output=$(cd -- "$output" && pwd)
@@ -15,7 +18,7 @@ server="$stage/SPT_Runtime/user/mods/AmmoGraph"
 client="$stage/BepInEx/plugins/AmmoGraph.Client"
 mkdir -p -- "$server/wwwroot" "$client"
 
-"${DOTNET:-dotnet}" build "$product/AmmoGraph.csproj" -c Release "-p:SptRuntime=$spt_runtime"
+"${DOTNET:-dotnet}" build "$product/AmmoGraph.csproj" -c Release "${server_references[@]}"
 SPT_ROOT="$spt_root" AMMOGRAPH_BUILD_DIAGNOSTICS=0 AMMOGRAPH_RUNTIME_DIAGNOSTICS=0 bash "$project/build.sh" "$client"
 cp -- "$product/bin/Release/net10.0/AmmoGraph.dll" "$server/"
 for asset in AmmoGraph.png graph.css navigation.js preferences.js presentation.js spiderfy.js usability.js; do

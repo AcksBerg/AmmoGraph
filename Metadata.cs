@@ -12,7 +12,7 @@ public record Metadata : IModMetadata, IModBlazorMetadata
     public string Author { get; init; } = "AcksBerg";
     public List<string>? Contributors { get; init; }
     public Version Version { get; init; } = new(ProductVersion.Value);
-    public Range SptVersion { get; init; } = new("=4.1.6");
+    public Range SptVersion { get; init; } = new(">=4.1.6 <=4.1.7");
     public bool HasPrepatcher { get; init; } = false;
     public List<string>? Incompatibilities { get; init; }
     public Dictionary<string, Range>? ModDependencies { get; init; }

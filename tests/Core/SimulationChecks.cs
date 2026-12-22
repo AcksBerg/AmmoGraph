@@ -12,7 +12,7 @@ static class SimulationChecks
     { if (!value) throw new Exception(message); Console.WriteLine("PASS " + message); }
     private static void Throws(Action action, string key)
     { try { action(); throw new Exception("Expected " + key); } catch (SimulationException ex) { Check(ex.Key == key, key); } }
-    public static void Run()
+    public static void Run(string testRuntime)
     {
         var recipe = new MagazineRecipe(new("M855", 1), [new("FMJ", 1), new("M856", 2)], new("M955", 6));
         var sequence = recipe.Expand();
@@ -47,9 +47,9 @@ static class SimulationChecks
         Check(samples.All(x => x is >= -1 and <= 1) && samples.Average() is > -.03f and < .03f, "Penetration deviation is bounded and centered");
 
         // Use the installed databases read-only, with the same SPT serializers as the server.
-        var workspace = FindWorkspace();
-        using var translations = JsonDocument.Parse(File.ReadAllText(Path.Combine(workspace, "AmmoGraph/Resources/reference-stk.json")));
-        using var uiTranslations = JsonDocument.Parse(File.ReadAllText(Path.Combine(workspace, "AmmoGraph/Resources/ui.json")));
+        var project = FindProject();
+        using var translations = JsonDocument.Parse(File.ReadAllText(Path.Combine(project, "Resources/reference-stk.json")));
+        using var uiTranslations = JsonDocument.Parse(File.ReadAllText(Path.Combine(project, "Resources/ui.json")));
         var referenceKeys = translations.RootElement.GetProperty("en").EnumerateObject().Select(p => p.Name).ToHashSet();
         foreach (var language in uiTranslations.RootElement.GetProperty("ui").EnumerateObject())
         {
@@ -65,10 +65,10 @@ static class SimulationChecks
             && new UiText("es-mx")["ShotsToKill"] == new UiText("es-es")["ShotsToKill"]
             && new UiText("pt-br")["ShotsToKill"] == new UiText("pt-pt")["ShotsToKill"], "Reference STK uses the graph's locale aliases");
         var json = new JsonUtil([new SPTarkov.Server.Core.Utils.Json.SptJsonConverterRegistrator()]);
-        var templates = json.DeserializeFromFile<Dictionary<string, TemplateItem>>(Path.Combine(workspace, "SPT_Runtime/SPT_Data/database/templates/items.json"))!;
-        var globals = json.DeserializeFromFile<GlobalTable>(Path.Combine(workspace, "SPT_Runtime/SPT_Data/database/globals.json"))!;
-        var english = json.DeserializeFromFile<Dictionary<string, string>>(Path.Combine(workspace, "SPT_Runtime/SPT_Data/database/locales/global/en.json"))!;
-        var german = json.DeserializeFromFile<Dictionary<string, string>>(Path.Combine(workspace, "SPT_Runtime/SPT_Data/database/locales/global/ge.json"))!;
+        var templates = json.DeserializeFromFile<Dictionary<string, TemplateItem>>(Path.Combine(testRuntime, "SPT_Data/database/templates/items.json"))!;
+        var globals = json.DeserializeFromFile<GlobalTable>(Path.Combine(testRuntime, "SPT_Data/database/globals.json"))!;
+        var english = json.DeserializeFromFile<Dictionary<string, string>>(Path.Combine(testRuntime, "SPT_Data/database/locales/global/en.json"))!;
+        var german = json.DeserializeFromFile<Dictionary<string, string>>(Path.Combine(testRuntime, "SPT_Data/database/locales/global/ge.json"))!;
         var catalog = SimulationCatalog.Build(templates.Values, globals, new Dictionary<string, IReadOnlyDictionary<string, string>> { ["en"] = english, ["ge"] = german });
         Check(catalog.Label("front_plate", "ge") == german["front_plate"] && catalog.Material("Ceramic", "ge") == german["MatCeramic"], "Slots and materials use game translations");
         Check(catalog.Label("front_plate", "unknown") == english["front_plate"]
@@ -164,10 +164,10 @@ static class SimulationChecks
     private static SimulationCatalog Copy(SimulationCatalog c, Dictionary<string, ArmorPart> parts, Dictionary<string, float> materials,
         Dictionary<string, SimAmmo>? ammo = null, Dictionary<string, ArmorCarrier>? carriers = null) => new()
     { Ammo=ammo?.ToFrozenDictionary() ?? c.Ammo, Parts=parts.ToFrozenDictionary(), Carriers=carriers?.ToFrozenDictionary() ?? c.Carriers, Materials=materials.ToFrozenDictionary(), Bodies=c.Bodies, Resistances=c.Resistances, SoftArmorBluntModifier=c.SoftArmorBluntModifier };
-    private static string FindWorkspace()
+    private static string FindProject()
     {
         var path = new DirectoryInfo(AppContext.BaseDirectory);
-        while (path is not null && !Directory.Exists(Path.Combine(path.FullName, "SPT_Runtime"))) path = path.Parent;
-        return path?.FullName ?? throw new Exception("SPT runtime not found");
+        while (path is not null && !File.Exists(Path.Combine(path.FullName, "AmmoGraph.csproj"))) path = path.Parent;
+        return path?.FullName ?? throw new Exception("AmmoGraph project not found");
     }
 }

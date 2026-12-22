@@ -278,11 +278,6 @@ namespace AmmoGraph.Client
                     transpiler: nameof(UseDefaultAtCreation));
                 Setup(Method(typeof(BallisticsCalculator), "CreateShot", typeof(Ammo), typeof(Vector3), typeof(Vector3), typeof(int),
                     typeof(string), typeof(Item), typeof(float), typeof(int)), transpiler: nameof(UseDefaultAtShot));
-                RequireUnpatched(Method(typeof(Shot), "Tick", typeof(float)));
-                var applyShot = Method(typeof(Player), "ApplyShot", typeof(DamageInfo), typeof(EBodyPart),
-                    typeof(EBodyPartColliderType), typeof(EArmorPlateCollider), typeof(ShotId));
-                if (!PlateOverhaulLayout.VerifiedIdleDiagnostic(applyShot, "PlayerApplyShotPatch", true))
-                    RequireUnpatched(applyShot);
                 Setup(typeof(Shot).GetMethods(Methods).Single(method => method.Name == "Create"),
                     nameof(BeginSpawn), nameof(UseOwnedShot), nameof(EndSpawn));
                 Setup(Method(typeof(Shot), nameof(Shot.FormTrajectory), typeof(Vector3), typeof(Vector3),
@@ -301,7 +296,7 @@ namespace AmmoGraph.Client
                 Setup(Method(typeof(Player), "ProceedArmorDamaged", typeof(List<ArmorComponent>)),
                     transpiler: nameof(UseOwnedPlateRefresh));
                 Setup(Method(typeof(ArmorComponent), "ApplyDurabilityDamage", typeof(float), typeof(List<ArmorComponent>)),
-                    transpiler: nameof(UseScopedDurabilityEvent));
+                    transpiler: nameof(UseScopedDurabilityEvent), allowPostfixes: true);
             }
             catch
             {
@@ -310,20 +305,30 @@ namespace AmmoGraph.Client
             }
         }
 
-        void Setup(MethodInfo original, string prefix = null, string transpiler = null, string finalizer = null)
+        void Setup(MethodInfo original, string prefix = null, string transpiler = null, string finalizer = null,
+            bool allowPostfixes = false)
         {
-            RequireUnpatched(original);
+            RequireCompatiblePatches(original, allowPostfixes);
             harmony.Patch(original,
                 prefix == null ? null : new HarmonyMethod(Method(typeof(FlightHooks), prefix)),
                 transpiler: transpiler == null ? null : new HarmonyMethod(Method(typeof(FlightHooks), transpiler)),
                 finalizer: finalizer == null ? null : new HarmonyMethod(Method(typeof(FlightHooks), finalizer)));
         }
 
-        static void RequireUnpatched(MethodInfo original)
+        static void RequireCompatiblePatches(MethodInfo original, bool allowPostfixes)
         {
             var patches = Harmony.GetPatchInfo(original);
-            if (patches != null && patches.Owners.Any(owner => owner != Id))
-                throw EffectiveNativeLayout.Unsupported(original);
+            if (patches == null) return;
+            // ApplyDurabilityDamage is a void method. Its native multicast call is
+            // redirected inside the body, while external postfixes can observe its
+            // completed calculation. Other resource hooks have separate contracts.
+            bool conflict = allowPostfixes
+                ? patches.Prefixes.Concat(patches.Transpilers).Concat(patches.Finalizers).Concat(patches.ILManipulators)
+                    .Any(patch => patch.owner != Id)
+                : patches.Owners.Any(owner => owner != Id);
+            if (conflict)
+                throw EffectiveNativeLayout.Unsupported(original,
+                    "Installed patches conflict with a required private flight resource hook");
         }
 
         static MethodInfo Method(Type type, string name, params Type[] parameters)

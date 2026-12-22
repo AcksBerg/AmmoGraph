@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.1.3
+
+- Added compatibility with SPT 4.1.7 while retaining support for SPT 4.1.6.
+- The read-only AmmoGraph website can be opened without signing in.
+- Reduced unnecessary Ballistics Simulator compatibility restrictions. Native calculations use the currently installed mod patches, with the simulator's private resource safeguards retained.
+- Verified native simulation with Fika 2.4.7 and improved compatibility with mods that patch armor durability, including Checkmarks.
+- Unexpected native simulation errors now report their underlying cause and allow another attempt after cleanup.
+
 ## 1.1.2
 
 - The number of Ballistics Simulator trials can now be configured from 10 to 100 in the F12 menu. The default is 10.

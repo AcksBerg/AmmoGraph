@@ -2,13 +2,13 @@
 
 Compare ammunition loaded by your SPT installation in the browser or from the native **AmmoGraph** Character tab. Configure a virtual target in the in-game **Ballistics Simulator**, then compare damage, penetration and protection wear across 10–100 independent native trials (ten by default).
 
-## Install on SPT 4.1.6
+## Install on SPT 4.1.6 or 4.1.7
 
 1. Close EFT and stop the SPT server.
 2. Extract the AmmoGraph ZIP into the SPT root containing `SPT_Runtime` and `BepInEx`. Check for `SPT_Runtime/user/mods/AmmoGraph/AmmoGraph.dll` and `BepInEx/plugins/AmmoGraph.Client/AmmoGraph.Client.dll`.
 3. Start the server and EFT. Open the **AmmoGraph** link from SPT's web panel, or choose **AmmoGraph** in the out-of-raid Character screen.
 
-The ZIP contains both production components. SPT supplies their runtime dependencies. [Compatibility and optional mods](COMPATIBILITY.md)
+The ZIP contains both production components. SPT supplies their runtime dependencies. The read-only AmmoGraph browser page is accessible without signing in on SPT 4.1.6 and 4.1.7. [Compatibility and optional mods](COMPATIBILITY.md)
 
 ### Upgrade from separate installations
 
