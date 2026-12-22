@@ -41,7 +41,7 @@ namespace AmmoGraph.Client
         readonly VirtualEquipmentBuilder builder;
         readonly ReferenceModelLoad model;
         readonly InventoryEquipment equipment;
-        readonly bool hideout;
+        readonly bool hideModelBetweenQueries;
         ReferenceTargetGeometry geometry;
         PlateOverhaulLayout.ShapeEditorChanges plateEditor;
         ReferenceOverlay overlay;
@@ -119,7 +119,7 @@ namespace AmmoGraph.Client
             this.log = log;
             this.image = image;
             if (!CanOpen) throw new InvalidOperationException("The previous reference model is still closing");
-            hideout = new NativeMenuContext(allowHideoutPresentation: true).IsHideout;
+            bool hideout = new NativeMenuContext(allowHideoutPresentation: true).IsHideout;
             if (EftScreenManager.Instance == null || !EftScreenManager.Instance.TryGetScreen(EEftScreenType.Inventory, out var current) ||
                 !(current is InventoryScreen screen)) throw new NotSupportedException("The Character screen is unavailable");
             var profile = Read<Profile>(screen, "_profile");
@@ -134,7 +134,8 @@ namespace AmmoGraph.Client
             var nativeRotation = Read<XCoordRotation>(panel, "_rotator");
             var sourcePosition = view.ModelPlayerPoser != null ? view.ModelPlayerPoser.transform.position :
                 view.transform.TransformPoint(Read<Vector3>(view, "_position"));
-            var layer = ChooseLayer();
+            var layer = ChooseLayer(out bool sharedCameraLayer);
+            hideModelBetweenQueries = hideout || sharedCameraLayer;
             var customization = new BodyCustomization(profile.Customization);
             var side = profile.Info.Side;
             builder = new VirtualEquipmentBuilder(editor.Create, false);
@@ -161,7 +162,8 @@ namespace AmmoGraph.Client
             ownedLights = nativeLights.Where(source => source != null).Select(source => CopyLight(source, sourcePosition, layer)).ToArray();
             lightIntensities = ownedLights.Select(light => light.intensity).ToArray();
             rendering = new ReferenceCameraRender(camera, image, host, ownedLights, imageSettings.TextureDepth, imageSettings.Antialiasing,
-                imageSettings.TextureFormat, imageSettings.RenderTextureReadWrite, keepImageWhenHidden: hideout);
+                imageSettings.TextureFormat, imageSettings.RenderTextureReadWrite, keepImageWhenHidden: hideModelBetweenQueries,
+                verifySharedLayer: sharedCameraLayer);
             rotation = host.AddComponent<XCoordRotation>();
             rotationSpeed = Read<float>(nativeRotation, "_rotationSpeed");
             AccessTools.Field(typeof(XCoordRotation), "_rotationSpeed").SetValue(rotation, rotationSpeed);
@@ -174,12 +176,21 @@ namespace AmmoGraph.Client
         static T Read<T>(object instance, string name) => instance == null ? default :
             (T)AccessTools.Field(instance.GetType(), name).GetValue(instance);
 
-        static int ChooseLayer()
+        int ChooseLayer(out bool sharedCameraLayer)
         {
-            int inUse = Camera.allCameras.Aggregate(0, (mask, camera) => mask | camera.cullingMask);
-            foreach (var renderer in Object.FindObjectsOfType<Renderer>().Where(value => value.enabled)) inUse |= 1 << renderer.gameObject.layer;
-            int layer = Enumerable.Range(8, 24).FirstOrDefault(candidate => (inUse & (1 << candidate)) == 0);
-            if (layer == 0) throw new NotSupportedException("No isolated native reference camera layer is available");
+            var cameras = Camera.allCameras;
+            int cameraLayers = cameras.Aggregate(0, (mask, active) => mask | active.cullingMask);
+            int renderLayers = ReferenceRenderLayers.Occupied();
+            int layer = Enumerable.Range(8, 24).FirstOrDefault(candidate => ((cameraLayers | renderLayers) & (1 << candidate)) == 0);
+            sharedCameraLayer = layer == 0;
+            if (!sharedCameraLayer) return layer;
+
+            // A broad camera mask does not establish that the layer contains foreign geometry.
+            // Keep the model inactive between private draws when another camera can see its layer.
+            layer = Enumerable.Range(8, 24).FirstOrDefault(candidate => (renderLayers & (1 << candidate)) == 0);
+            string cameraSummary = string.Join(", ", cameras.Take(16).Select(active => $"{active.name}=0x{active.cullingMask:X8}"));
+            log?.Invoke($"Reference camera layers: camera_mask=0x{cameraLayers:X8} renderer_mask=0x{renderLayers:X8} selected={layer} cameras={cameraSummary}");
+            if (layer == 0) throw new NotSupportedException("No unused rendering layer is available for the native reference character");
             return layer;
         }
 
@@ -248,16 +259,16 @@ namespace AmmoGraph.Client
             finally { HideIdleModel(); }
         }
 
-        // Hideout cameras can claim additional layers after allocation. Keep the owned model
-        // inactive across frames and retain the texture from the last successful private draw.
+        // Hideout and shared-camera previews keep the owned model inactive across frames.
+        // The last successful private draw remains available for presentation and picking.
         void HideIdleModel()
         {
-            if (hideout && host != null && host.activeSelf) host.SetActive(false);
+            if (hideModelBetweenQueries && host != null && host.activeSelf) host.SetActive(false);
         }
 
         bool ShowForQuery()
         {
-            if (!hideout || host.activeSelf) return false;
+            if (!hideModelBetweenQueries || host.activeSelf) return false;
             model.Show(host);
             return true;
         }

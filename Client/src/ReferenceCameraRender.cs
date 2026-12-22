@@ -17,7 +17,7 @@ namespace AmmoGraph.Client
         readonly int depth, samples;
         readonly RenderTextureFormat format;
         readonly RenderTextureReadWrite colorSpace;
-        readonly bool keepImageWhenHidden;
+        readonly bool keepImageWhenHidden, verifySharedLayer;
         RenderTexture target;
         bool drawing, disposed;
 
@@ -27,7 +27,8 @@ namespace AmmoGraph.Client
         internal RenderTexture Target => target;
 
         internal ReferenceCameraRender(Camera camera, RawImage image, GameObject content, Light[] lights,
-            int depth, int samples, RenderTextureFormat format, RenderTextureReadWrite colorSpace, bool keepImageWhenHidden = false)
+            int depth, int samples, RenderTextureFormat format, RenderTextureReadWrite colorSpace, bool keepImageWhenHidden = false,
+            bool verifySharedLayer = false)
         {
             this.camera = camera;
             this.image = image;
@@ -39,6 +40,7 @@ namespace AmmoGraph.Client
             this.format = format;
             this.colorSpace = colorSpace;
             this.keepImageWhenHidden = keepImageWhenHidden;
+            this.verifySharedLayer = verifySharedLayer;
             camera.enabled = false;
             camera.renderingPath = RenderingPath.DeferredShading;
             SetLights(false);
@@ -47,7 +49,8 @@ namespace AmmoGraph.Client
 
         void GuardIdleForeign(Camera other)
         {
-            if (drawing || other == camera || content == null || !content.activeSelf || (other.cullingMask & camera.cullingMask) == 0) return;
+            if (drawing || other == camera || content == null || !content.activeSelf ||
+                !verifySharedLayer && (other.cullingMask & camera.cullingMask) == 0) return;
             content.SetActive(false);
             if (!keepImageWhenHidden) Publish(null);
         }
@@ -129,6 +132,8 @@ namespace AmmoGraph.Client
 
         bool Render(Action render, RenderTexture output, bool publish)
         {
+            if (content == null || !content.activeInHierarchy) return false;
+            VerifyLayer();
             bool foreign = false;
             var elapsed = Stopwatch.StartNew();
             var before = RenderTexture.active;
@@ -140,7 +145,7 @@ namespace AmmoGraph.Client
                 foreign = true;
                 state.Dispose();
                 SetLights(false);
-                if ((other.cullingMask & camera.cullingMask) != 0 && content != null)
+                if ((verifySharedLayer || (other.cullingMask & camera.cullingMask) != 0) && content != null)
                     content.SetActive(false);
                 if (RenderTexture.active == output) RenderTexture.active = before;
             };
@@ -150,6 +155,7 @@ namespace AmmoGraph.Client
             {
                 SetLights(true);
                 render();
+                if (!foreign) VerifyLayer();
                 if (!foreign && publish) Publish(target);
                 return !foreign;
             }
@@ -168,6 +174,12 @@ namespace AmmoGraph.Client
                 drawing = false;
                 if (publish) LastMilliseconds = elapsed.Elapsed.TotalMilliseconds;
             }
+        }
+
+        void VerifyLayer()
+        {
+            if (verifySharedLayer && (ReferenceRenderLayers.Occupied(content, camera.cullingMask) & camera.cullingMask) != 0)
+                throw new NotSupportedException("The reference rendering layer is now occupied by foreign geometry");
         }
 
         void Publish(RenderTexture texture)

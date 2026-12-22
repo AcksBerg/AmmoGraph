@@ -4,6 +4,8 @@ Date 2026-12-22. The user approved version 1.1.3 for release. This incorporates 
 
 This report records the original 1.1.3 package. The user subsequently accepted a responsiveness correction for the same version. The [correction report](reference-responsiveness.md) identifies the replacement archive and its focused runtime and regression checks.
 
+The user also accepted a [camera-layer compatibility correction](reference-camera-layer.md) for 1.1.3. Its report identifies the latest replacement archive and validation evidence.
+
 ## Package
 
 `AmmoGraph-1.1.3.zip` is a unified archive with the compiled server and production client, license/attribution, existing documentation and web assets. The metadata verifier checked both assembly and informational versions, the embedded literal server version, BepInEx version and unified GUID `com.acksberg.ammograph`. Server compatibility is `>=4.1.6 <=4.1.7`.
