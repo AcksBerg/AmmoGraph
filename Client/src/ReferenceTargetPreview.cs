@@ -241,6 +241,7 @@ namespace AmmoGraph.Client
                 poser = loader.ModelPlayerPoser;
                 if (poser == null || poser.gameObject.scene != scene)
                     throw new NotSupportedException("Native loader did not publish an owned character");
+                model.RequireEquipment(draft.Equipment);
                 pivot = poser.transform.position;
                 rotation.Init(poser.transform);
                 defaultYaw = rotation.CurrentYaw;
@@ -412,6 +413,7 @@ namespace AmmoGraph.Client
                     if (view.Model == null) throw new InvalidOperationException("Native slot did not publish a replacement model");
                 }
                 if (disposed) return;
+                model.RequireEquipment(draft.Equipment);
                 ShowForQuery();
                 geometry.RefreshMeshes();
                 MarkApplied(draft);
@@ -710,7 +712,12 @@ namespace AmmoGraph.Client
                 if (work != null) await work;
                 geometry?.Dispose();
                 geometry = null;
-                await model.Close();
+                try { await model.Close(); }
+                catch (Exception error)
+                {
+                    Issue = error.Message;
+                    log?.Invoke("Reference target cleanup failed · " + error.Message);
+                }
                 if (!quitting && unload == null && scene.IsValid() && scene.isLoaded)
                     unload = OwnedPhysicsSceneRelease.Release(scene);
                 if (unload != null && !unload.isDone)

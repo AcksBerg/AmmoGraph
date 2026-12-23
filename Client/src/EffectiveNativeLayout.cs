@@ -1,9 +1,7 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using System.Reflection;
-using System.Security.Cryptography;
 using EFT;
 using EFT.InventoryLogic;
 using HarmonyLib;
@@ -77,25 +75,5 @@ namespace AmmoGraph.Client
                 (owners.Length == 0 ? "" : " [" + owners + "]"));
         }
 
-        // The separate Plates Overhaul shape importer reproduces a specific private
-        // geometry contract. Its identity check is unrelated to native flight calculations.
-        internal static bool VerifiedAssembly(Assembly assembly, string name, Guid module, string digest, ref Assembly cached)
-        {
-            if (ReferenceEquals(assembly, cached)) return true;
-            if (assembly.GetName().Name != name || assembly.ManifestModule.ModuleVersionId != module ||
-                string.IsNullOrEmpty(assembly.Location)) return false;
-            try
-            {
-                using (var stream = File.OpenRead(assembly.Location))
-                using (var sha = SHA256.Create())
-                {
-                    if (BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", "") != digest) return false;
-                }
-            }
-            catch (IOException) { return false; }
-            catch (UnauthorizedAccessException) { return false; }
-            cached = assembly;
-            return true;
-        }
     }
 }

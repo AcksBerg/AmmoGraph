@@ -28,7 +28,7 @@ namespace AmmoGraph.Client
             var create = AccessTools.Method(typeof(PlayerModelLoader), "CreatePlayerBody");
             var awake = AccessTools.Method(typeof(PlayerBones), nameof(PlayerBones.Awake));
             if (!Verified(create) || !Verified(awake))
-                throw new NotSupportedException("The native reference registration boundary has foreign patches or an unknown module");
+                throw new NotSupportedException("The native reference registration must preserve the private collider map write");
             if (Owned.Count == 0)
             {
                 var native = AccessTools.Method(AccessTools.Inner(typeof(PlayerModelLoader), "CG_CreatePlayerBody"), "MoveNext");
@@ -49,7 +49,7 @@ namespace AmmoGraph.Client
         }
 
         static bool Verified(MethodInfo method) => method?.Module.ModuleVersionId == EftBindings.VerifiedModule &&
-            Harmony.GetPatchInfo(method)?.Owners.Any(owner => owner != PatchId) != true;
+            NativePatchBoundary.AllowsObservers(method, PatchId);
 
         internal void Show(GameObject host)
         {

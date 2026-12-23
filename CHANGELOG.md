@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.1.3-hotfix-rc.1
+
+- Improved compatibility with other mods that customize native equipment previews. Model ownership and cleanup are checked during execution.
+- Plates Overhaul compatibility now uses its effective geometry data instead of a fixed DLL fingerprint.
+- Allows more compatible native calculation and observer patches while preserving private simulation resources.
+- Improved Character tab recovery when another UI mod rebuilds the native tab collection.
+- More precise error messages when a required model-loading or cleanup operation fails.
+
 ## 1.1.3
 
 - Added compatibility with SPT 4.1.7 while retaining support for SPT 4.1.6.

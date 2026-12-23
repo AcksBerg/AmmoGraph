@@ -17,10 +17,7 @@ namespace AmmoGraph.Client
     internal sealed class PlateOverhaulLayout
     {
         const string PluginGuid = "com.fontaine.spt-plates-overhaul";
-        const string Digest = "F73839C6889BEA9DB83A4AA9A6A48CB27E3800C3BFC84F0B739D04888B9F39AF";
         const BindingFlags Static = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static;
-        static readonly Guid Module = new Guid("cdeef217-1c8b-46b4-916c-b2a69e40c0fd");
-        static Assembly verified;
         readonly Dictionary<EArmorPlateCollider, Rule> plates;
         readonly Dictionary<EBodyPartColliderType, Rule> bodies;
         internal readonly ValueTuple<EArmorPlateCollider, EArmorPlateCollider>[] Clones;
@@ -33,9 +30,9 @@ namespace AmmoGraph.Client
             bodies = ReadRules<EBodyPartColliderType>(store, "BodyPartShapes", false);
             var custom = assembly.GetType("PlatesOverhaul.Shapes.CustomPlates", true);
             if (!(custom.GetField("Clones", Static)?.GetValue(null) is ValueTuple<EArmorPlateCollider, EArmorPlateCollider>[] clones) ||
-                clones.Length != 3 || clones.Any(pair => !SingleFlag(pair.Item1) || !SingleFlag(pair.Item2)) ||
+                clones.Any(pair => !SingleFlag(pair.Item1) || !SingleFlag(pair.Item2) || pair.Item1 == pair.Item2) ||
                 clones.Select(pair => pair.Item1).Distinct().Count() != clones.Length)
-                throw Unsupported("Custom plate anchors differ from the inspected release");
+                throw Unsupported("Invalid or unavailable custom plate anchor mappings");
             Clones = clones.ToArray();
             Revision = PreciseTargetSelection.Digest(string.Join("\n", plates.OrderBy(pair => pair.Key)
                 .Select(pair => "plate/" + (short)pair.Key + "/" + pair.Value.Key)
@@ -53,18 +50,20 @@ namespace AmmoGraph.Client
         {
             if (!Chainloader.PluginInfos.TryGetValue(PluginGuid, out var plugin)) return null;
             var assembly = plugin.Instance.GetType().Assembly;
-            if (!EffectiveNativeLayout.VerifiedAssembly(assembly, "spt-plates-overhaul", Module, Digest, ref verified))
-                throw Unsupported("The installed Plates Overhaul DLL differs from the inspected release");
             var setup = AccessTools.DeclaredMethod(typeof(Player), nameof(Player.SetupHitColliders), Type.EmptyTypes);
-            if (setup?.Module.ModuleVersionId != EftBindings.VerifiedModule || !ExactPatch(setup, assembly, "PlateSetupPatch", true, true))
-                throw Unsupported("Player.SetupHitColliders has an unexpected patch layout");
-            return new PlateOverhaulLayout(assembly);
+            var patches = setup == null ? null : Harmony.GetPatchInfo(setup);
+            if (setup?.Module.ModuleVersionId != EftBindings.VerifiedModule || patches == null ||
+                !patches.Prefixes.Concat(patches.Postfixes).Concat(patches.Transpilers).Concat(patches.Finalizers)
+                    .Concat(patches.ILManipulators).Any(patch => patch.PatchMethod.DeclaringType.Assembly == assembly))
+                throw Unsupported("The effective plate geometry setup is unavailable");
+            try { return new PlateOverhaulLayout(assembly); }
+            catch (UnsupportedBallisticsException) { throw; }
+            catch (Exception error) { throw Unsupported("Could not read the effective shape schema · " + error.Message); }
         }
 
         internal static ShapeEditorChanges WatchShapeEditor()
         {
-            if (verified == null || !Chainloader.PluginInfos.TryGetValue(PluginGuid, out var plugin) ||
-                plugin.Instance.GetType().Assembly != verified) return null;
+            if (!Chainloader.PluginInfos.TryGetValue(PluginGuid, out var plugin)) return null;
             var config = plugin.Instance.Config;
             return config.TryGetEntry(ShapeEditorChanges.Section, "Enable Shape Editor", out ConfigEntry<bool> enabled)
                 ? new ShapeEditorChanges(config, enabled) : null;
@@ -113,25 +112,24 @@ namespace AmmoGraph.Client
         {
             if (!Chainloader.PluginInfos.TryGetValue(PluginGuid, out var plugin)) return;
             var config = plugin.Instance.GetType().Assembly.GetType("PlatesOverhaul.PluginConfig");
-            if (!(config?.GetProperty("EnableDiagnostics", Static)?.GetValue(null) is ConfigEntry<bool> entry) || entry.Value)
+            var entry = config?.GetProperty("EnableDiagnostics", Static)?.GetValue(null) as ConfigEntry<bool>;
+            if (entry == null) plugin.Instance.Config.TryGetEntry("Debug", "Enable Diagnostic Logging", out entry);
+            if (entry == null)
+                throw Unsupported("Could not determine whether native shot diagnostic logging is enabled");
+            if (entry.Value)
                 throw new UnsupportedBallisticsException(BallisticCapability.PrefabGeometry, ClientText.PlatesOverhaulDiagnosticsMessage);
         }
 
-        static bool ExactPatch(MethodInfo method, Assembly assembly, string patch, bool prefix, bool postfix)
+        internal void ValidateAnchors(IEnumerable<HitZone> zones)
         {
-            var info = Harmony.GetPatchInfo(method);
-            return info != null && info.Transpilers.Count == 0 && info.Finalizers.Count == 0 &&
-                Exact(info.Prefixes, assembly, patch, "PatchPrefix", prefix) &&
-                Exact(info.Postfixes, assembly, patch, "PatchPostfix", postfix);
+            var actual = zones.ToArray();
+            foreach (var key in plates.Keys)
+                if (!actual.Any(zone => zone.Plate == key))
+                    throw Unsupported("No native anchor for effective plate " + key);
+            foreach (var key in bodies.Keys)
+                if (!actual.Any(zone => zone.Plate == 0 && zone.Collider == key))
+                    throw Unsupported("No native anchor for effective body area " + key);
         }
-
-        static bool Exact(IEnumerable<Patch> patches, Assembly assembly, string type, string method, bool expected) =>
-            expected ? patches.Count() == 1 && patches.All(patch => patch.owner == type &&
-                patch.priority == Priority.Normal && patch.before.Length == 0 && patch.after.Length == 0 &&
-                patch.PatchMethod.DeclaringType.Assembly == assembly &&
-                patch.PatchMethod.DeclaringType.FullName == "PlatesOverhaul.Patches." + type &&
-                patch.PatchMethod.Name == method && patch.PatchMethod.IsStatic && patch.PatchMethod.ReturnType == typeof(void)) :
-                !patches.Any();
 
         internal Rule For(HitZone zone) => zone.Plate == 0 ?
             (bodies.TryGetValue(zone.Collider, out var body) ? body : null) :
@@ -139,19 +137,26 @@ namespace AmmoGraph.Client
 
         static Dictionary<T, Rule> ReadRules<T>(Type store, string property, bool plate)
         {
-            if (!(store.GetProperty(property, Static)?.GetValue(null) is IDictionary source) || source.Count > 64)
+            if (!(store.GetProperty(property, Static)?.GetValue(null) is IDictionary source) || source.Count > Enum.GetValues(typeof(T)).Length)
                 throw Unsupported("The effective " + property + " dictionary is unavailable");
             var result = new Dictionary<T, Rule>();
             foreach (DictionaryEntry entry in source)
             {
-                if (!(entry.Key is T key) || entry.Value == null)
+                if (!(entry.Key is T key) || !Enum.IsDefined(typeof(T), key) || entry.Value == null)
                     throw Unsupported("Invalid " + property + " entry");
                 var type = entry.Value.GetType();
                 if (type.Assembly != store.Assembly ||
                     type.FullName != "PlatesOverhaul.Shapes." + (plate ? "PlateShape" : "BodyPartShape") ||
-                    !(type.GetField("boxes")?.GetValue(entry.Value) is IList boxes) || boxes.Count > 48)
+                    !(type.GetField("boxes")?.GetValue(entry.Value) is IList boxes))
                     throw Unsupported("Invalid effective " + property + " shape");
-                result.Add(key, new Rule(plate && (bool)type.GetField("removeVanillaChildren").GetValue(entry.Value),
+                bool replace = false;
+                if (plate)
+                {
+                    if (!(type.GetField("removeVanillaChildren")?.GetValue(entry.Value) is bool value))
+                        throw Unsupported("Missing effective plate replacement flag");
+                    replace = value;
+                }
+                result.Add(key, new Rule(replace,
                     boxes.Cast<object>().Select(box => new Box(box, store.Assembly, plate)).ToArray()));
             }
             return result;

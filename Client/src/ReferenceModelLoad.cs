@@ -90,6 +90,7 @@ namespace AmmoGraph.Client
                 if (bundleHandoff != null) _ = ForwardBundleResult(nativeBundles, bundleHandoff);
                 await pending;
                 if (shutdown.IsCancellationRequested || quitting) return;
+                slotsOwned.RequireHealthy();
                 if (retained == null || !ReferenceEquals(AssignedToken.GetValue(loader), retained))
                     throw new InvalidOperationException("The native loader did not accept the tracked reference-model lease");
             }
@@ -105,7 +106,13 @@ namespace AmmoGraph.Client
             }
         }
 
-        internal void Show(GameObject host) => registration.Show(host);
+        internal void RequireEquipment(IEnumerable<EquipmentSpec> expected) => slotsOwned.RequireEquipment(expected);
+
+        internal void Show(GameObject host)
+        {
+            slotsOwned.RequireHealthy();
+            registration.Show(host);
+        }
 
         static async Task ForwardBundleResult(Task native, TaskCompletionSource<bool> handoff)
         {
@@ -187,9 +194,14 @@ namespace AmmoGraph.Client
             if (cleared) return;
             try
             {
+                slotsOwned?.BeginCleanup();
+                var assigned = (DependencyGraph<IEasyBundle>.Token)AssignedToken?.GetValue(loader);
                 try { loader.Clear(); }
-                catch (Exception failure) when (slotsOwned?.TakeRetry(failure) == true) { loader.Clear(); }
+                finally { if (assigned != null) NativeBundleLease.ReleaseIfRetained(assigned); }
+                if (AssignedToken?.GetValue(loader) != null || loader.PlayerBody != null || loader.ModelPlayerPoser != null)
+                    throw new InvalidOperationException("The native reference loader did not clear its owned model and token references");
                 cleared = true;
+                slotsOwned?.RequireRetired();
             }
             finally
             {
@@ -208,7 +220,7 @@ namespace AmmoGraph.Client
                 il == null || il.Length <= 0x018a || il[0x0176] != OpCodes.Call.Value || il[0x0186] != OpCodes.Call.Value ||
                 !Equals(method.Module.ResolveMethod(BitConverter.ToInt32(il, 0x0177)), RetainBundles) ||
                 !Equals(method.Module.ResolveMethod(BitConverter.ToInt32(il, 0x0187)), LoadBundles) ||
-                Harmony.GetPatchInfo(method)?.Owners.Any(owner => owner != PatchId) == true)
+                !NativePatchBoundary.AllowsObservers(method, PatchId))
                 throw new NotSupportedException("The native reference-model lease boundary could not be verified");
             return method;
         }

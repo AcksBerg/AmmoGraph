@@ -6,6 +6,8 @@ This report records the original 1.1.3 package. The user subsequently accepted a
 
 The user also accepted a [camera-layer compatibility correction](reference-camera-layer.md) for 1.1.3. Its report identifies the latest replacement archive and validation evidence.
 
+A subsequent [native compatibility revision](native-compatibility-validation.md) was approved for a separate GitHub `1.1.3-hotfix-rc.1` prerelease. The stable release is the accepted camera-layer archive.
+
 ## Package
 
 `AmmoGraph-1.1.3.zip` is a unified archive with the compiled server and production client, license/attribution, existing documentation and web assets. The metadata verifier checked both assembly and informational versions, the embedded literal server version, BepInEx version and unified GUID `com.acksberg.ammograph`. Server compatibility is `>=4.1.6 <=4.1.7`.

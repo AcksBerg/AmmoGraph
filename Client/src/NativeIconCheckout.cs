@@ -28,7 +28,7 @@ namespace AmmoGraph.Client
         Action continuation;
 
         internal static bool CanVerify => FactoryEdges.All(method => method?.Module.ModuleVersionId == EftBindings.VerifiedModule &&
-            (Harmony.GetPatchInfo(method)?.Owners.Count ?? 0) == 0);
+            NativePatchBoundary.AllowsObservers(method));
 
         internal IJobAwaitable Yield(JobYield job)
         {

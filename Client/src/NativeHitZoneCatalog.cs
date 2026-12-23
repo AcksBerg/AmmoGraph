@@ -32,7 +32,7 @@ namespace AmmoGraph.Client
                 var authored = prefab.Bodies.Select(body => new NativeHitShape(body, root, capture, layout)).ToList();
                 if (layout != null)
                 {
-                    if (authored.Count != 39 || authored.Select(shape => shape.Identity).Distinct().Count() != 39)
+                    if (authored.Select(shape => shape.Identity).Distinct().Count() != authored.Count)
                         throw PlateOverhaulLayout.Unsupported("The source prefab differs from the verified native rig");
                     var plateBodies = prefab.Prefab.GetComponentInChildren<PlayerBones>(true)?.ArmorPlateColliders ??
                         prefab.Bodies.OfType<ArmorPlateCollider>().ToArray();
@@ -44,6 +44,7 @@ namespace AmmoGraph.Client
                             throw PlateOverhaulLayout.Unsupported("Cannot bind the native clone anchor for " + clone.Item1);
                         authored.Add(new NativeHitShape(source, root, capture, layout, clone.Item1));
                     }
+                    layout.ValidateAnchors(authored.Select(shape => shape.Zone));
                 }
                 shapes = authored.ToArray();
                 transforms = nodes.ToArray();

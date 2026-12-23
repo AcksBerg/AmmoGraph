@@ -109,11 +109,15 @@ internal static class AssemblyChecks
             Equals(compatiblePostfixSites[0].Previous.Previous.Previous.Operand, "UseScopedDurabilityEvent"),
             "Foreign postfix composition is confined to the durability-event redirect");
         var hookGuard = hooks.Methods.Single(method => method.Name == "RequireCompatiblePatches");
-        Calls(hookGuard, "GetPatchInfo", "Unsupported");
-        var patchKinds = hookGuard.Body.Instructions.Select(instruction => instruction.Operand as FieldReference)
+        Calls(hookGuard, "GetPatchInfo", "AllowsObservers", "Unsupported");
+        var nativeBoundary = addon.GetType("AmmoGraph.Client.NativePatchBoundary");
+        var observerGuard = nativeBoundary.Methods.Single(method => method.Name == "AllowsObservers");
+        Calls(observerGuard, "GetPatchInfo");
+        var patchKinds = observerGuard.Body.Instructions.Select(instruction => instruction.Operand as FieldReference)
             .Where(field => field?.DeclaringType.FullName == "HarmonyLib.Patches").Select(field => field.Name).ToArray();
-        Require(new[] { "Prefixes", "Transpilers", "Finalizers", "ILManipulators" }.All(patchKinds.Contains),
-            "The durability redirect retains guards against foreign body-changing or execution-changing patches");
+        Require(new[] { "Prefixes", "Postfixes", "Transpilers", "Finalizers", "ILManipulators" }.All(patchKinds.Contains),
+            "Private native redirects distinguish observer patches from replacement-capable patches");
+        Calls(nativeBoundary.Methods.Single(method => method.Name == "Observer"), "get_ReturnType", "GetParameters");
         Require(!calls.Any(call => call.Name == "CreateGameWorld" || call.Name == "StartRaid" ||
             (call.DeclaringType.FullName.Contains("Singleton`1<EFT.GameWorld>") && call.Name != "get_Instance" &&
                 call.Name != "get_Instantiated")), "Addon does not create, register or start a raid world");
@@ -154,17 +158,22 @@ internal static class AssemblyChecks
             "Native item artwork routes cleanup through verified release state");
         Calls(One(nativeBundleLease, "ReleaseIfRetained", "Diz.DependencyManager.DependencyGraph`1/Token<Diz.Resources.IEasyBundle>"), "Release");
         var slotOwnership = addon.GetType("AmmoGraph.Client.ReferenceSlotOwnership");
-        var verifySlot = One(slotOwnership, "Verified", "System.Reflection.MethodInfo", "System.Boolean");
-        Calls(verifySlot, "get_ModuleVersionId", "GetPatchInfo");
-        var inspectedPatchKinds = verifySlot.Body.Instructions.Select(instruction => instruction.Operand)
-            .OfType<FieldReference>().Where(field => field.DeclaringType.FullName == "HarmonyLib.Patches")
-            .Select(field => field.Name).ToArray();
-        Require(new[] { "Prefixes", "Transpilers", "Finalizers", "Postfixes" }.All(inspectedPatchKinds.Contains),
-            "Reference slot verification inspects every Harmony patch kind");
-        Calls(One(slotOwnership, "EngineFixesTokenReturn", "HarmonyLib.Patch"),
-            "get_ModuleVersionId", "get_Name", "get_DeclaringType", "get_ReturnType", "GetParameters");
+        var verifySlot = One(slotOwnership, "Verified", "System.Reflection.MethodInfo");
+        Calls(verifySlot, "get_ModuleVersionId", "get_ReturnType");
+        Require(!References(verifySlot).Any(call => call.Name == "GetPatchInfo"),
+            "Reference slot signature admission is independent of installed mod identities");
+        Calls(slotOwnership.Methods.Single(method => method.Name == "BeginHandoff"), "FindOwner", "Returned", "Add");
+        Calls(slotOwnership.Methods.Single(method => method.Name == "EndHandoff"), "Returned", "IsChildOf", "ReturnUnpublished");
+        Calls(slotOwnership.Methods.Single(method => method.Name == "EndReturn"), "Returned", "RecoverNativeReturn", "RecordReturn");
+        Calls(slotOwnership.Methods.Single(method => method.Name == "RequireEquipment"), "TryGetValue", "get_Model", "IsChildOf");
+        Calls(slotOwnership.Methods.Single(method => method.Name == "RequireRetired"), "get_Count", "RequireHealthy");
         Require(addon.AssemblyReferences.All(reference => reference.Name != "ODT-EngineFixes"),
-            "Verified slot-token release compatibility adds no EngineFixes assembly dependency");
+            "Reference slot lifecycle adds no EngineFixes assembly dependency");
+        var platesLayout = addon.GetType("AmmoGraph.Client.PlateOverhaulLayout");
+        Calls(platesLayout.Methods.Single(method => method.Name == "Read"), "GetPatchInfo");
+        Require(!Methods(platesLayout).Where(method => method.HasBody).SelectMany(References).Any(call =>
+            call.Name == "VerifiedAssembly" || call.Name == "ComputeHash"), "Effective geometry uses the live schema independently of DLL fingerprints");
+        Calls(platesLayout.Methods.Single(method => method.Name == "ValidateAnchors"), "Any");
         Require(!Methods(art).Concat(Methods(nativeArt)).Concat(Methods(iconCapture)).SelectMany(References).Any(call => call.Name == "LoadItemIcon" ||
             call.Name == "GetItemIcon" || call.Name == "GetItemSpriteAsync" || call.Name == "LoadFromUserCacheAsync" ||
             call.Name == "FillIconWithNewSpriteAsync" || call.Name == "SaveIconAsync" || call.Name == "ClearMemoryCache" ||
@@ -236,7 +245,7 @@ internal static class AssemblyChecks
             "RequireHealth", "GetArmorCache", "GetPutOnArmorsNonAlloc", "VerifyOwnedArmor");
         Calls(effectiveFlight.Methods.Single(method => method.Name == "VerifyArmor"),
             "RequireHealth", "RequireFlightDiagnosticsIdle", "GetArmorCache", "VerifyOwnedArmor");
-        Require(!Methods(healthLayout).Concat(Methods(effectiveFlight).Where(method => method.Name != "VerifiedAssembly"))
+        Require(!Methods(healthLayout).Concat(Methods(effectiveFlight))
             .Where(method => method.HasBody).SelectMany(References).Any(call => call.Name == "VerifiedAssembly"),
             "Effective native flight and health admission do not require a foreign DLL fingerprint");
         var healthContact = healthLayout.Methods.Single(method => method.Name == "ApplyContact");

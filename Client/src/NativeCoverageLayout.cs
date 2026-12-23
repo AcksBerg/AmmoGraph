@@ -67,7 +67,7 @@ namespace AmmoGraph.Client
             if (incompatible != null)
             {
                 string owners = string.Join(", ", Harmony.GetPatchInfo(incompatible).Owners.OrderBy(value => value).Take(8));
-                throw Unavailable("Geometric coverage requires verification with the installed patches on " +
+                throw Unavailable("A patch can replace or redirect native collider or inventory initialization on " +
                     incompatible.DeclaringType.Name + "." + incompatible.Name + " [" + owners + "]");
             }
         }
@@ -79,7 +79,7 @@ namespace AmmoGraph.Client
             {
                 var layout = Harmony.GetPatchInfo(method);
                 if (layout == null || layout.Owners.Count == 0) continue;
-                if (effectiveEquipment)
+                if (effectiveEquipment || NativePatchBoundary.AllowsObservers(method))
                     NativePatchDiagnostics.EffectiveEquipment(method, layout);
                 else
                 {

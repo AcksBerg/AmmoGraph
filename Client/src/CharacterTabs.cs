@@ -28,6 +28,8 @@ namespace AmmoGraph.Client
         InventoryScreen screen;
         InventoryScreen rejectedScreen;
         TabGroup rejectedGroup;
+        KeyValuePair<EInventoryTab, Tab>[] rejectedMapping;
+        Tab[] rejectedOrder;
         InventoryScreen.InventoryScreenController controller;
         TabGroup group;
         TabLease lease;
@@ -65,13 +67,23 @@ namespace AmmoGraph.Client
                 !inventory.isActiveAndEnabled)
             {
                 if (screen != null) Detach(false);
+                rejectedScreen = null;
+                rejectedGroup = null;
+                rejectedMapping = null;
+                rejectedOrder = null;
                 return;
             }
             var tabs = (TabGroup)ScreenGroup.GetValue(inventory);
             if (tabs == null || !NativeTabsReady(inventory, active, tabs))
                 return;
-            if (rejectedScreen == inventory && ReferenceEquals(rejectedGroup, tabs)) return;
-            if (screen != inventory || !ReferenceEquals(group, tabs))
+            var map = inventory._tabDictionary;
+            var order = (Tab[])GroupTabs.GetValue(tabs);
+            // Some UI addons populate or replace the tab collection during screen setup.
+            // Retry a failed registration when the actual collection changes.
+            if (rejectedScreen == inventory && ReferenceEquals(rejectedGroup, tabs) &&
+                rejectedMapping?.SequenceEqual(map) == true && rejectedOrder?.SequenceEqual(order) == true) return;
+            bool missing = lease != null && (!map.TryGetValue(Identity, out var mapped) || mapped != lease.Tab || !order.Contains(lease.Tab));
+            if (screen != inventory || !ReferenceEquals(group, tabs) || missing)
             {
                 if (lease != null) Detach(true);
                 try { Attach(inventory, active, tabs); }
@@ -80,12 +92,19 @@ namespace AmmoGraph.Client
                     rejectedScreen = inventory;
                     rejectedGroup = tabs;
                     Detach(true);
+                    rejectedMapping = inventory._tabDictionary.ToArray();
+                    rejectedOrder = ((Tab[])GroupTabs.GetValue(tabs)).ToArray();
                     log("AmmoGraph could not attach to this Character tab collection. " + error);
                     return;
                 }
             }
 
             var effective = (Tab[])GroupTabs.GetValue(group);
+            if (!screen._tabDictionary.Values.SequenceEqual(effective) && SameTabs(screen._tabDictionary, effective))
+            {
+                effective = screen._tabDictionary.Values.ToArray();
+                GroupTabs.SetValue(group, effective);
+            }
             if (view?.Active == true && (lease.Tab == null || !lease.Tab.gameObject.activeInHierarchy ||
                 group.SelectedTabIndex < 0 || group.SelectedTabIndex >= effective.Length || effective[group.SelectedTabIndex] != lease.Tab))
                 view.Hide();
@@ -181,7 +200,7 @@ namespace AmmoGraph.Client
         {
             var map = screen._tabDictionary;
             var native = (Tab[])GroupTabs.GetValue(group);
-            if (map == null || native == null || map.ContainsKey(key) || map.Count != native.Length || !new HashSet<Tab>(map.Values).SetEquals(native))
+            if (!SameTabs(map, native) || map.ContainsKey(key))
                 throw new NotSupportedException("The tab key is occupied or the native tab array and dictionary are out of sync");
             var template = native.FirstOrDefault(tab => tab != null && tab.GetType() == typeof(Tab) &&
                 tab.GetComponent<TabElement>() != null && tab.transform.parent.GetComponent<TabSizeController>() != null);
@@ -199,11 +218,15 @@ namespace AmmoGraph.Client
                 foreach (var label in tabClone.GetComponentsInChildren<TMP_Text>(true)) label.text = title;
                 tabClone.Init(new GraphTabController(show, hide));
                 tabClone.Deselect();
-                ElementOrder.SetValue(element, elements.Count == 0 ? 0 : elements.Max(item => (int)ElementOrder.GetValue(item)) + 1);
+                // Layout managers may keep additional TabElements outside the original list.
+                // Append after the current mapped tabs, preserving foreign artwork and order.
+                var occupied = native.Select(item => item.GetComponent<TabElement>()).Concat(elements)
+                    .Where(item => item != null && item != element);
+                ElementOrder.SetValue(element, occupied.Select(item => (int)ElementOrder.GetValue(item)).DefaultIfEmpty(-1).Max() + 1);
                 elements.Add(element);
                 tabClone.OnSelectionChanged += handler;
                 SetMapping(screen, key, tabClone);
-                GroupTabs.SetValue(group, native.Concat(new[] { tabClone }).ToArray());
+                GroupTabs.SetValue(group, screen._tabDictionary.Values.ToArray());
                 SizeLayout.Invoke(layout, null);
                 return owned;
             }
@@ -213,6 +236,10 @@ namespace AmmoGraph.Client
                 throw;
             }
         }
+
+        static bool SameTabs(IReadOnlyDictionary<EInventoryTab, Tab> map, Tab[] native) =>
+            map != null && native != null && map.Count == native.Length && native.All(tab => tab != null) &&
+            new HashSet<Tab>(map.Values).SetEquals(native);
 
         static void SetMapping(InventoryScreen owner, EInventoryTab key, Tab tab)
         {
@@ -370,8 +397,13 @@ namespace AmmoGraph.Client
                     var current = group == null ? null : (Tab[])GroupTabs.GetValue(group);
                     if (current != null && current.Contains(tab))
                         GroupTabs.SetValue(group, current.Where(item => item != tab).ToArray());
-                    if (elements.Remove(element) && layout != null)
-                        SizeLayout.Invoke(layout, null);
+                    bool removed = elements.Remove(element);
+                    if (layout != null)
+                    {
+                        var liveElements = (List<TabElement>)SizeElements.GetValue(layout);
+                        if (!ReferenceEquals(liveElements, elements)) removed |= liveElements.Remove(element);
+                        if (removed) SizeLayout.Invoke(layout, null);
+                    }
                 }
                 finally { UnityEngine.Object.Destroy(tab.gameObject); }
             }

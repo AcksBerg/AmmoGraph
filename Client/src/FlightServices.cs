@@ -296,7 +296,7 @@ namespace AmmoGraph.Client
                 Setup(Method(typeof(Player), "ProceedArmorDamaged", typeof(List<ArmorComponent>)),
                     transpiler: nameof(UseOwnedPlateRefresh));
                 Setup(Method(typeof(ArmorComponent), "ApplyDurabilityDamage", typeof(float), typeof(List<ArmorComponent>)),
-                    transpiler: nameof(UseScopedDurabilityEvent), allowPostfixes: true);
+                    transpiler: nameof(UseScopedDurabilityEvent), allowDurabilityCalculation: true);
             }
             catch
             {
@@ -306,29 +306,24 @@ namespace AmmoGraph.Client
         }
 
         void Setup(MethodInfo original, string prefix = null, string transpiler = null, string finalizer = null,
-            bool allowPostfixes = false)
+            bool allowDurabilityCalculation = false)
         {
-            RequireCompatiblePatches(original, allowPostfixes);
+            RequireCompatiblePatches(original, allowDurabilityCalculation);
             harmony.Patch(original,
-                prefix == null ? null : new HarmonyMethod(Method(typeof(FlightHooks), prefix)),
+                prefix == null ? null : new HarmonyMethod(Method(typeof(FlightHooks), prefix)) { priority = Priority.First },
                 transpiler: transpiler == null ? null : new HarmonyMethod(Method(typeof(FlightHooks), transpiler)),
                 finalizer: finalizer == null ? null : new HarmonyMethod(Method(typeof(FlightHooks), finalizer)));
         }
 
-        static void RequireCompatiblePatches(MethodInfo original, bool allowPostfixes)
+        static void RequireCompatiblePatches(MethodInfo original, bool allowDurabilityCalculation)
         {
             var patches = Harmony.GetPatchInfo(original);
             if (patches == null) return;
-            // ApplyDurabilityDamage is a void method. Its native multicast call is
-            // redirected inside the body, while external postfixes can observe its
-            // completed calculation. Other resource hooks have separate contracts.
-            bool conflict = allowPostfixes
-                ? patches.Prefixes.Concat(patches.Transpilers).Concat(patches.Finalizers).Concat(patches.ILManipulators)
-                    .Any(patch => patch.owner != Id)
-                : patches.Owners.Any(owner => owner != Id);
-            if (conflict)
+            // Observers which cannot replace the original or redirect its arguments
+            // compose with the private resource redirects. Retain the required native body.
+            if (!NativePatchBoundary.AllowsObservers(original, Id, allowDurabilityCalculation))
                 throw EffectiveNativeLayout.Unsupported(original,
-                    "Installed patches conflict with a required private flight resource hook");
+                    "A patch can replace or redirect a required private flight resource operation");
         }
 
         static MethodInfo Method(Type type, string name, params Type[] parameters)

@@ -16,7 +16,7 @@ namespace AmmoGraph.Client
         internal static bool CanVerify => Released?.FieldType == typeof(bool) && Unmodified(Release) && Unmodified(Tick);
 
         static bool Unmodified(MethodInfo method) => method?.Module.ModuleVersionId == EftBindings.VerifiedModule &&
-            (Harmony.GetPatchInfo(method)?.Owners.Count ?? 0) == 0;
+            NativePatchBoundary.AllowsObservers(method);
 
         internal static bool ReleaseIfRetained(DependencyGraph<IEasyBundle>.Token owned)
         {
@@ -24,6 +24,8 @@ namespace AmmoGraph.Client
             // A finished token can still be retained. Inspect the acquired token's release state on the Unity thread.
             if (Equals(Released.GetValue(owned), true)) return false;
             owned.Release();
+            if (!Equals(Released.GetValue(owned), true))
+                throw new InvalidOperationException("The native dependency token was not released");
             return true;
         }
     }
