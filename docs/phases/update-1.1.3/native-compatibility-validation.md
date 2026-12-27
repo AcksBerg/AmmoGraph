@@ -58,6 +58,8 @@ The runtime probe is a disposable-test plugin, excluded from the archive. Build 
 
 No release, tag, branch or version on GitHub was updated during this work.
 
+A later [focused test with Improved Customization UI 1.1.2](customization-tab-layout.md) reproduced the compressed row and verified the local correction with the installed client and server components.
+
 ## GitHub prerelease 1.1.3-hotfix-rc.1
 
 The user authorized publishing the compatibility revision as a separate GitHub hotfix release candidate on 23 December. The release branch uses the shared semantic product version `1.1.3-hotfix-rc.1`. The verified BepInEx 5 runtime requires a numeric plugin discovery version, so the client loader attribute uses `1.1.3` as in the earlier release candidates. The server mod metadata and both assembly informational versions use the full prerelease version. This is a GitHub prerelease with the existing supported SPT range.

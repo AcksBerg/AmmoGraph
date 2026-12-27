@@ -223,17 +223,66 @@ namespace AmmoGraph.Client
                 var occupied = native.Select(item => item.GetComponent<TabElement>()).Concat(elements)
                     .Where(item => item != null && item != element);
                 ElementOrder.SetValue(element, occupied.Select(item => (int)ElementOrder.GetValue(item)).DefaultIfEmpty(-1).Max() + 1);
-                elements.Add(element);
+                // A manually arranged row can disable native measurement for every visible
+                // tab. Its cached Width values may all be zero, even on a fully drawn row.
+                // Keep our disabled clone outside the native sizing list in that case.
+                if (element.enabled) elements.Add(element);
+                else AppendToPositionedRow(native, (RectTransform)tabClone.transform);
                 tabClone.OnSelectionChanged += handler;
                 SetMapping(screen, key, tabClone);
                 GroupTabs.SetValue(group, screen._tabDictionary.Values.ToArray());
-                SizeLayout.Invoke(layout, null);
+                if (element.enabled) SizeLayout.Invoke(layout, null);
                 return owned;
             }
             catch
             {
                 owned.Dispose();
                 throw;
+            }
+        }
+
+        void AppendToPositionedRow(Tab[] existing, RectTransform clone)
+        {
+            // Derive the stride from the two trailing visible siblings. The native
+            // OrderNumber can be shared by multiple tabs cloned from the same template.
+            var tail = existing.Where(tab => tab.gameObject.activeSelf && tab.transform.parent == clone.parent)
+                .Select(tab => (RectTransform)tab.transform).Where(rect => rect.rect.width > 0)
+                .OrderByDescending(rect => rect.anchoredPosition.x).Take(2).ToArray();
+            if (tail.Length == 0) throw new InvalidOperationException("The manually positioned tab row has no visible anchors");
+            var last = tail[0];
+            float step = tail.Length == 2 ? last.anchoredPosition.x - tail[1].anchoredPosition.x : last.rect.width;
+            clone.anchoredPosition = last.anchoredPosition + Vector2.right * step;
+            float width = last.rect.width;
+            // Keep the entire Back hit area free, including the padding around its localized caption.
+            if (screen._backButton != null && screen._backButton.gameObject.activeSelf)
+            {
+                var back = (RectTransform)screen._backButton.transform;
+                float backEdge = clone.InverseTransformPoint(back.TransformPoint(new Vector3(back.rect.xMin, 0))).x;
+                float available = backEdge - clone.rect.xMin;
+                if (available > 0) width = Mathf.Min(width, available);
+            }
+            clone.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, width);
+            if (width < last.rect.width) FitCompactCaption(clone);
+        }
+
+        static void FitCompactCaption(RectTransform clone)
+        {
+            // The angled tab ends need clearance on both sides. Centre the cartridge
+            // in the smaller leading inset for both normal and selected artwork.
+            const float iconCenter = 24f, textStart = 34f, endInset = 16f;
+            foreach (var image in clone.GetComponentsInChildren<UnityEngine.UI.Image>(true))
+            {
+                if (image.name != "Icon") continue;
+                var icon = image.rectTransform;
+                icon.anchoredPosition = new Vector2(iconCenter - icon.rect.center.x, icon.anchoredPosition.y);
+            }
+            foreach (var label in clone.GetComponentsInChildren<TMP_Text>(true))
+            {
+                var rect = label.rectTransform;
+                rect.offsetMin = new Vector2(textStart, rect.offsetMin.y);
+                rect.offsetMax = new Vector2(-endInset, rect.offsetMax.y);
+                // Let TMP tighten the letters before reducing the native font height.
+                if (label.enableAutoSizing) label.characterWidthAdjustment = 18f;
             }
         }
 
@@ -402,7 +451,7 @@ namespace AmmoGraph.Client
                     {
                         var liveElements = (List<TabElement>)SizeElements.GetValue(layout);
                         if (!ReferenceEquals(liveElements, elements)) removed |= liveElements.Remove(element);
-                        if (removed) SizeLayout.Invoke(layout, null);
+                        if (removed && element != null && element.enabled) SizeLayout.Invoke(layout, null);
                     }
                 }
                 finally { UnityEngine.Object.Destroy(tab.gameObject); }

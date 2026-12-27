@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.3-hotfix-rc.2
+
+- Fixed overlapping Character tabs when using Improved Customization UI with its Customization tab enabled.
+- The AmmoGraph tab now matches the neighboring tabs’ font size in both its selected and inactive states, while keeping the Back button accessible.
+
 ## 1.1.3-hotfix-rc.1
 
 - Improved compatibility with other mods that customize native equipment previews. Model ownership and cleanup are checked during execution.

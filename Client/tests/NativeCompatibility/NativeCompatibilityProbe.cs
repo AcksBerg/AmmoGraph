@@ -198,6 +198,8 @@ public sealed class NativeCompatibilityProbe : BaseUnityPlugin
         {
             Select(EMenuType.Player);
             yield return Until(HasTab, "Character tab", 30);
+            yield return new WaitForEndOfFrame();
+            CheckManualTabRow();
             yield return RepairForeignTab();
             var liveInventory = LiveInventory();
             var livePresets = LivePresets();
@@ -207,6 +209,7 @@ public sealed class NativeCompatibilityProbe : BaseUnityPlugin
             Call(tabs, "Activate");
             var view = Read(tabs, "View");
             yield return Until(() => Equals(Read(view, "HasCatalog"), true), "reference dataset", 55);
+            CheckTabCaption((Tab)Read(tabs, "AmmoTab"), "selected");
             string version = assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>().InformationalVersion;
             Require(client.Application.Reference.Catalog.Data.ServerVersion == version,
                     "packaged client and server product version " + version);
@@ -413,6 +416,37 @@ public sealed class NativeCompatibilityProbe : BaseUnityPlugin
         }
         public System.Threading.Tasks.Task<bool> TryHide() => System.Threading.Tasks.Task.FromResult(true);
     }
+    void CheckManualTabRow()
+    {
+        var tabs = Read(client, "character");
+        var screen = (InventoryScreen)Read(tabs, "Screen");
+        var own = (Tab)Read(tabs, "AmmoTab");
+        var row = screen._tabDictionary.Values.Where(tab => tab.gameObject.activeInHierarchy &&
+            tab.transform.parent == own.transform.parent).ToArray();
+        if (row.Any(tab => tab.GetComponent<TabElement>()?.enabled == true)) return;
+
+        var visible = row.Select(tab => (RectTransform)tab.transform).ToArray();
+        Require(visible.All(rect => rect.rect.width > 0), "manually sized Character tabs retain positive widths");
+        Require(visible.Zip(visible.Skip(1), (left, right) =>
+            right.anchoredPosition.x - left.anchoredPosition.x > left.rect.width / 2).All(distinct => distinct),
+            "manually positioned Character tabs have distinct click centers");
+        var clone = (RectTransform)own.transform;
+        var back = (RectTransform)screen._backButton.transform;
+        var edge = back.TransformPoint(new Vector3(back.rect.xMin, 0));
+        Require(clone.TransformPoint(new Vector3(clone.rect.xMax, 0)).x <= edge.x + .05f,
+            "AmmoGraph leaves the native Back button free");
+        CheckTabCaption(own, "inactive");
+    }
+
+    void CheckTabCaption(Tab tab, string state)
+    {
+        var labels = tab.GetComponentsInChildren<TMPro.TMP_Text>().Where(t => t.isActiveAndEnabled &&
+            t.text == "AmmoGraph").ToArray();
+        Require(labels.Length > 0 && labels.All(t => t.textInfo.lineCount == 1 && !t.isTextTruncated &&
+            (!t.enableAutoSizing || Mathf.Approximately(t.fontSize, t.fontSizeMax))),
+            "AmmoGraph caption uses the full template font on one line when " + state);
+    }
+
     IEnumerator RepairForeignTab()
     {
         var tabs = Read(client, "character");

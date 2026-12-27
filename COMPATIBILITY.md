@@ -26,4 +26,8 @@ The 1.1.3-hotfix-rc.1 shape importer validates the loaded geometry schema and na
 
 ## 1.1.3 hotfix prerelease
 
-The hotfix verifies equipment model handoff and return during execution and accepts additional compatible native patches. Compatible scalar durability prefixes and non-replacing observers can run alongside scoped resource redirects. The installed EngineFixes assembly no longer needs to match a fixed MVID. Private trajectory and ownership boundaries retain their safeguards. The full local mod fixture and stock SPT passed the focused tests. The reported newer versions of Where’s My Body, EngineFixes, Plates Overhaul and Improved Customization UI remain subject to user testing. [Compatibility validation](docs/phases/update-1.1.3/native-compatibility-validation.md)
+The hotfix verifies equipment model handoff and return during execution and accepts additional compatible native patches. Compatible scalar durability prefixes and non-replacing observers can run alongside scoped resource redirects. The installed EngineFixes assembly no longer needs to match a fixed MVID. Private trajectory and ownership boundaries retain their safeguards. The full local mod fixture and stock SPT passed the focused tests. The reported newer versions of Where’s My Body, EngineFixes and Plates Overhaul remain subject to user testing. [Compatibility validation](docs/phases/update-1.1.3/native-compatibility-validation.md)
+
+### Manually arranged Character tabs
+
+Hotfix RC 2 preserves the Character row arranged by Hj’s Improved Customization UI 1.1.2. AmmoGraph fits after the last visible tab and uses the same font size as its neighbors in the tested layout. [Runtime measurements and scope](docs/phases/update-1.1.3/customization-tab-layout.md)
