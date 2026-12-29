@@ -22,12 +22,12 @@ If the Fika server enforces client mod matching, include `com.acksberg.ammograph
 
 The Realism Common Lib `v1.0.0-test1` bundle with Plates Overhaul 0.1.0 was verified with its prepatcher and matching server modules. These mods are optional. With **Enable Shape Editor** on, the open Reference Target follows changes to the effective geometry. Select a fresh hit point after editing the shape before running a simulation. The isolated native simulator requires **Enable Diagnostic Logging** to be off in Plates Overhaul. [Implementation and dependencies](docs/phases/update-1.1.0/implementation.md)
 
-The 1.1.3-hotfix-rc.1 shape importer validates the loaded geometry schema and native anchor mappings. It relies on the live geometry definitions rather than the inspected DLL fingerprint. It recreates modded collider shapes in the owned scene because the native mod builder retains global references. Its compatibility boundary is independent of the effective native damage calculations.
+The 1.1.4 shape importer validates the loaded geometry schema and native anchor mappings. It relies on the live geometry definitions rather than the inspected DLL fingerprint. It recreates modded collider shapes in the owned scene because the native mod builder retains global references. Its compatibility boundary is independent of the effective native damage calculations.
 
-## 1.1.3 hotfix prerelease
+## Native compatibility in 1.1.4
 
-The hotfix verifies equipment model handoff and return during execution and accepts additional compatible native patches. Compatible scalar durability prefixes and non-replacing observers can run alongside scoped resource redirects. The installed EngineFixes assembly no longer needs to match a fixed MVID. Private trajectory and ownership boundaries retain their safeguards. The full local mod fixture and stock SPT passed the focused tests. The reported newer versions of Where’s My Body, EngineFixes and Plates Overhaul remain subject to user testing. [Compatibility validation](docs/phases/update-1.1.3/native-compatibility-validation.md)
+AmmoGraph 1.1.4 verifies equipment model handoff and return during execution and accepts additional compatible native patches. Compatible scalar durability prefixes and non-replacing observers can run alongside scoped resource redirects. The installed EngineFixes assembly no longer needs to match a fixed MVID. Private trajectory and ownership boundaries retain their safeguards. The full local mod fixture and stock SPT passed the focused tests. The reported newer versions of Where’s My Body, EngineFixes and Plates Overhaul remain subject to user testing. [Compatibility validation](docs/phases/update-1.1.3/native-compatibility-validation.md)
 
 ### Manually arranged Character tabs
 
-Hotfix RC 2 preserves the Character row arranged by Hj’s Improved Customization UI 1.1.2. AmmoGraph fits after the last visible tab and uses the same font size as its neighbors in the tested layout. [Runtime measurements and scope](docs/phases/update-1.1.3/customization-tab-layout.md)
+AmmoGraph 1.1.4 preserves the Character row arranged by Hj’s Improved Customization UI 1.1.2. AmmoGraph fits after the last visible tab and uses the same font size as its neighbors in the tested layout. [Runtime measurements and scope](docs/phases/update-1.1.3/customization-tab-layout.md)

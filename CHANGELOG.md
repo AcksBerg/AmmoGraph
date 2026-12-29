@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.1.4
+
+- Fixed overlapping Character tabs with Improved Customization UI. The AmmoGraph label keeps its full height in the compact layout, and the Back button remains accessible.
+- Restored the AmmoGraph tab when another UI mod temporarily rebuilds the Character tab list.
+- Improved Reference Target compatibility by checking whether equipment models load and return correctly. Failures now identify the operation that failed.
+- Plate geometry now uses the loaded shape definitions and their attachment points, so compatible mod updates can work without a new DLL fingerprint.
+- The Ballistics Simulator accepts additional compatible calculation and observer patches while retaining its private resource safeguards.
+
 ## 1.1.3-hotfix-rc.2
 
 - Fixed overlapping Character tabs when using Improved Customization UI with its Customization tab enabled.
